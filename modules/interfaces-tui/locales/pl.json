@@ -82,7 +82,7 @@
   "module.interfaces-tui.hint.doc.task": "< > stan   c komentarz   j/k przewijaj   esc wstecz",
   "module.interfaces-tui.hint.doc.approval": "a zatwierdź   r odrzuć   w wycofaj   j/k przewijaj   esc wstecz",
   "module.interfaces-tui.home.waiting": "Czeka na Twój stempel: {n}",
-  "module.interfaces-tui.home.modules": "Moduły: działa {running} z {n}",
+  "module.interfaces-tui.home.modules": "Działające moduły: {running}/{n}",
   "module.interfaces-tui.home.work": "Praca: {n}",
   "module.interfaces-tui.home.failures": "Ostatnie błędy",
   "module.interfaces-tui.home.nofailures": "Brak.",
@@ -92,5 +92,5 @@
   "module.interfaces-tui.manual.key": "Klawisz",
   "module.interfaces-tui.manual.does": "Co robi",
   "module.interfaces-tui.manual.commands": "Polecenia palety:",
-  "module.interfaces-tui.greet": "Kombinat: {pending} czeka na stempel, działa {running} z {modules} modułów, {failures} błędów w ostatnich wpisach dziennika."
+  "module.interfaces-tui.greet": "Kombinat · czeka na stempel: {pending} · działające moduły: {running}/{modules} · ostatnie błędy: {failures}"
 }

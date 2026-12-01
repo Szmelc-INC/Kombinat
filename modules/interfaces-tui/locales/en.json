@@ -82,7 +82,7 @@
   "module.interfaces-tui.hint.doc.task": "< > state   c comment   j/k scroll   esc back",
   "module.interfaces-tui.hint.doc.approval": "a approve   r reject   w withdraw   j/k scroll   esc back",
   "module.interfaces-tui.home.waiting": "Waiting for your stamp: {n}",
-  "module.interfaces-tui.home.modules": "Modules: {running} of {n} running",
+  "module.interfaces-tui.home.modules": "Modules running: {running}/{n}",
   "module.interfaces-tui.home.work": "Work: {n}",
   "module.interfaces-tui.home.failures": "Latest failures",
   "module.interfaces-tui.home.nofailures": "None.",
@@ -92,5 +92,5 @@
   "module.interfaces-tui.manual.key": "Key",
   "module.interfaces-tui.manual.does": "What it does",
   "module.interfaces-tui.manual.commands": "Palette commands:",
-  "module.interfaces-tui.greet": "Kombinat: {pending} waiting for a stamp, {running} of {modules} modules running, {failures} failures in the recent log."
+  "module.interfaces-tui.greet": "Kombinat · waiting for a stamp: {pending} · modules running: {running}/{modules} · recent failures: {failures}"
 }

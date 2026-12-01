@@ -1,5 +1,5 @@
 # Terminal interface
-> The Kombinat panel in a terminal: home, the approval inbox, tasks, modules with their lifecycle, runs and docs, the live event log and the merged config, with a command palette, keys and the mouse. Version 0.1.0; entrypoints: cli, ui.
+> The Kombinat panel in a terminal: home, the approval inbox, tasks, modules with their lifecycle, runs and docs, the live event log and the merged config, with a command palette, keys and the mouse. Version 0.1.1; entrypoints: cli, ui.
 
 ## How it works
 - `src/ui/main.go` is a program of its own, installed as `kombinat-tui`. It is an ordinary client of the core API on `127.0.0.1`: on every call it reads the live port from `var/run/api.json` and its token from `secrets/token-tui`, else `secrets/api_token`. With `token-tui` the event log names the actor `tui`. It works while the core and this module run; otherwise it says which one does not and exits 1.
