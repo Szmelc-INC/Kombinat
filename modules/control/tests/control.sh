@@ -153,8 +153,10 @@ expect 2 run stop --now
 expect 3 run logs sshd.service
 
 # processes: only those of the units and of programs under the root
-cp "$(command -v sleep)" "$work/bin/sleeper"
-"$work/bin/sleeper" 300 &
+mkdir -p "$root/sleeper"
+printf 'package main\n\nimport "time"\n\nfunc main() { time.Sleep(5 * time.Minute) }\n' >"$root/sleeper/main.go"
+CGO_ENABLED=0 go build -o "$work/bin/sleeper" "$root/sleeper/main.go"
+"$work/bin/sleeper" &
 mine=$!
 sleep 300 &
 other=$!
