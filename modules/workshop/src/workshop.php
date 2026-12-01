@@ -771,8 +771,13 @@ function op_rebase(array $req): array
     }
     $new = stage() . '/files';
     write_tree($new, $out);
-    to_trash($dir);
-    move($new, $dir);
+    $old = to_trash($dir);
+    try {
+        move($new, $dir);
+    } catch (Failure $e) {
+        move($old, $dir);
+        throw $e;
+    }
     write_json(draft_dir($name) . '/draft.json', ['commit' => $commit, 'digest' => digest($now)] + $meta);
     emit('rebase', $name, "rebased draft $name", ['commit' => $commit, 'changed' => count($changed), 'conflicts' => count($conflicts)]);
     return ['name' => $name, 'commit' => $commit, 'changed' => array_map('strval', $changed), 'conflicts' => array_map('strval', $conflicts)];
