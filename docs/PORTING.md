@@ -14,7 +14,7 @@
 | id | name | what it does | v2 module | depends on | port action | size | priority | state |
 |---|---|---|---|---|---|---|---|---|
 | R01 | Core spine | Config, append-only event log with redaction, SQLite storage, token auth with a Host guard, module discovery and lifecycle, subprocess runs without a shell, a CLI over the same code | core | — | drop: rebuilt as the v2 core (`PROMPTS/CORE.md`) | L | P0 | duplicate |
-| R02 | Locales | English source keys, a Polish pack per module, one lookup function, a check that every module's language packs share one key set; machine translation only drafts, a human commits | locales | — | port | M | P0 | todo |
+| R02 | Locales | English source keys, a Polish pack per module, one lookup function, a check that every module's language packs share one key set; machine translation only drafts, a human commits | locales | — | port | M | P0 | in progress (Claude Code, 2026-12-01) |
 | R03 | Module manager | Create a module from the template, list, edit, enable and disable from the interfaces, export and import with archive vetting, delete into a trash; an agent may enable only a module that is still a bare template | modules-manager | — | port | M | P0 | todo |
 | R04 | Profiles | Named bundles of enabled modules, config overrides and agent sets, switched and switched back in one call, exported and imported; never touches secrets; also holds the human's display name | profiles | R03 | port (new) | M | P0 | todo |
 | R05 | Web interface | The WebUI: five places (inbox, work, agents, machine, log), a dashboard home, a command palette, a status bar, one theme, an EN/PL switch, strict security headers, a browser session with CSRF; pages come from the modules | interfaces-web | R02 | port | L | P0 | todo |
