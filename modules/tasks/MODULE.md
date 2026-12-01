@@ -1,5 +1,5 @@
 # Tasks
-> Keeps tasks, ideas and plans as one type that moves through seven states, with threaded comments, and lets people and agents create, read, update and delete them from the API and the CLI. Version 0.1.0; entrypoints: api, cli.
+> Keeps tasks, ideas and plans as one type that moves through seven states, with threaded comments, and lets people and agents create, read, update and delete them from the API and the CLI. Version 0.2.0; entrypoints: api, cli.
 
 ## How it works
 - Model: a task has `id`, `title` (one line), `status`, `priority` (integer, higher first), `owner` (a lowercase name or empty), `parent` (another task's id or `null`), `body` (a JSON object for anything else, such as a prompt or a working directory), `created_at` and `updated_at`. An idea is a task in `idea`, a plan is a task in `planned`; there is no second type.
@@ -20,6 +20,7 @@
 - Events: after each change commits, one line goes to `KOMBINAT_EVENTS`, subject `task/ID`, so `kombinat log` shows a task's whole history including its comments: `tasks.add` (`{task}`), `tasks.update` (`{id, changes}`), `tasks.delete` (`{deleted, comments}`: the removed task and its comments, so the log alone can rebuild them), `tasks.comment.add` (`{task, comment}`), `tasks.comment.edit` (`{task, comment, from, to}`), `tasks.comment.delete` (`{task, deleted}`). A payload that would pass the core's 64 KiB line limit falls back to a lean one that marks what it left out (`body: {"omitted": true}`, `comments_omitted: N`). A rejected or unchanged request writes nothing and emits nothing. Reads emit no event of their own; the core's `core.module.run` logs every run.
 - Mesh: `POST /api/modules/tasks/run` with `{"entrypoint": "api", "stdin": "REQUEST"}` (the answer is the run result's `stdout`; check its `exit_code`) or `kombinat module run tasks -- VERB ARGS`. The module adds no routes of its own; disabled or stopped, both answer 404 or refuse.
 - Tests: `tests/tasks.sh` (run by `make modules-test`) covers the standalone run, every operation through the CLI and through the HTTP run route with the log checked after each step, config from the store, the lean-event fallback, and the disabled path.
+- Page (`ui/page.js`, `ui/page.css`): a tab in the web interface while the module runs. List with a state filter, one task with its fields, child tasks and threaded comments; a live reload never replaces a form with unsaved typing. It uses only this module's `api` entrypoint.
 
 ## Configuration
 - `enabled` (boolean, default `false`) — whether the module is on before any `kombinat module enable` or `disable` ran; after that the stored lifecycle state wins.

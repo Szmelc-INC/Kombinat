@@ -16,5 +16,12 @@
   "module.tasks.field.body": "Body",
   "module.tasks.comments": "Comments",
   "module.tasks.reply": "Reply",
-  "module.tasks.empty": "No tasks."
+  "module.tasks.empty": "No tasks.",
+  "module.tasks.add": "Add",
+  "module.tasks.save": "Save",
+  "module.tasks.delete": "Delete",
+  "module.tasks.delete.sure": "Delete for good?",
+  "module.tasks.filter.all": "All states",
+  "module.tasks.children": "Child tasks",
+  "module.tasks.comment": "Comment"
 }

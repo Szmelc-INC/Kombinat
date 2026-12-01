@@ -186,6 +186,11 @@ function open(array $cfg): PDO
     if (!is_dir($dir)) {
         fail('config', 'KOMBINAT_DATA is not a directory: ' . $dir);
     }
+    // One run at a time creates the database: switching a new file to WAL does not wait for a busy database.
+    $lock = fopen($dir . '/open.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        fail('config', 'KOMBINAT_DATA is not writable: ' . $dir);
+    }
     $db = new PDO('sqlite:' . $dir . '/' . DB_FILE, null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -194,6 +199,7 @@ function open(array $cfg): PDO
     $db->exec('PRAGMA foreign_keys = ON');
     $db->exec('PRAGMA journal_mode = WAL');
     migrate($db);
+    fclose($lock);
     return $db;
 }
 

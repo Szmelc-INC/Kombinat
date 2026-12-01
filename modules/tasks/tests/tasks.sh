@@ -75,6 +75,18 @@ expect 5 php -f "$here/src/cli.php" -- list
 expect 2 sa add "Bad" --status nope
 expect 2 sa frobnicate
 
+# Parallel first runs create the database once and all succeed.
+for round in 1 2 3; do
+  fresh=$root/fresh$round
+  mkdir -p "$fresh"
+  pids=()
+  for _ in 1 2 3 4 5 6; do
+    KOMBINAT_DATA=$fresh php -f "$here/src/api.php" <<<'{"op":"list"}' >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p" || fail "parallel first run"; done
+done
+
 # ---- mesh: a throwaway root with only this module --------------------------
 mkdir -p "$root/modules" "$root/config"
 cp -R "$here" "$root/modules/tasks"
