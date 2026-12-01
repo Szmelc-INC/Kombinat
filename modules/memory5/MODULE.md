@@ -1,5 +1,5 @@
 # Memory 5
-> Searches a configured list of files, a journal and user memories with full-text search, plus vectors when an embedding command or local endpoint is configured; secrets are redacted before anything is stored, and results come back framed as quoted data with their source, never as instructions. Version 0.1.0; entrypoints: api, cli.
+> Searches a configured list of files, a journal and user memories with full-text search, plus vectors when an embedding command or local endpoint is configured; secrets are redacted before anything is stored, and results come back framed as quoted data with their source, never as instructions. Version 0.2.0; entrypoints: api, cli.
 
 ## How it works
 - Storage: one SQLite database, `memory5.db` in `KOMBINAT_DATA` (WAL, created with mode 0600). The `memories` and `journal` tables are the source of truth; `docs`, `chunks`, `chunks_fts` (FTS5, `unicode61 remove_diacritics 2`) and `vectors` are derived and rebuilt by `index --rebuild`. A newer schema than the code knows is refused, never touched.
@@ -18,6 +18,7 @@
 - CLI (`src/cli.php`): `index [--rebuild]`, `query [--limit N] [--source file|journal|memory] TEXT...`, `status`, `memory add|list|delete`, `journal add|list [--day YYYY-MM-DD]`, `config`; `--json` on each prints JSON. Exit codes: 0 done, 1 runtime error, 2 usage error.
 - API (`src/api.php`): stdin is one JSON object with `action` (`query`, `status`, `index`, `memory.add`, `memory.list`, `memory.delete`, `journal.add`, `journal.list`) and its fields (`q`, `limit`, `source`, `rebuild`, `text`, `id`, `day`); unknown fields are refused. The answer is `{"ok":true,"data":...}` or `{"ok":false,"error":"..."}`.
 - Tests: `tests/memory5.sh` (run by `make modules-test`) covers the standalone and mesh runs, enabled and disabled, indexing and queries, redaction and the `secrets/` exclusion (no marker in any byte under `KOMBINAT_DATA` or in the event log), the frame against injected text, memories, the journal, rebuilds, a redaction pattern added later, incremental runs, the lock, and vectors through a stub embedder the test writes itself (no model, no network).
+- Page (`ui/page.js`, `ui/page.css`): a tab in the web interface while the module runs: search with quoted results, index state and an index run, the journal and the memories. It uses only this module's `api` entrypoint, so every search is logged like any other run.
 
 ## Configuration
 - `enabled` (boolean, default `false`) — whether the module is on before any `kombinat module enable` or `disable` ran.
