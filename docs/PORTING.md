@@ -49,7 +49,7 @@
 | R34 | Windows desktop | Start with Windows through WSL, a desktop widget and a tray icon fed by the local API, WSL that lives as long as the app, and a "what stops if WSL shuts down" check; exists only on an unmerged v1 branch | desktop-windows | R33 | port | M | P3 | todo |
 | R35 | Local overrides | Personal overrides of tracked config files and the human's display name; exists only on unmerged v1 branches | core | — | drop: the core's `config/NAME.local.toml` layer covers overrides (`DECISIONS.md` 8); the display name moves to R04 | S | P3 | duplicate |
 | R36 | Earlier prompt pack | The first draft of the v2 agent prompt pack; exists only on an unmerged v1 branch | — | — | drop: superseded by `PROMPTS/` (`DECISIONS.md` 1) | S | P3 | duplicate |
-| R37 | Control panel | Kombinat's own services, processes, journals, health checks and updates from git, behind F9 in the web interface; acts on closed lists, updates are built and checked before they replace anything | control | R05 | port (new) | M | P1 | in progress (Claude, 2026-12-01) |
+| R37 | Control panel | Kombinat's own services, processes, journals, health checks and updates from git, behind F9 in the web interface; acts on closed lists, updates are built and checked before they replace anything | control | R05 | port (new) | M | P1 | done (#34) |
 
 ## Notes
 - **Core gaps the first ports will hit.** The core has no storage API for module data, no event subscriptions, no daemon supervision, no pre-run approval hook, no browser session or CSRF, and no module routes beyond `run`. Expect `core-change` issues from R07 (module data), R08 (approval hook), R09 (daemons), R11 and R12 (event subscriptions) and R05 (session, CSRF, pages); the master rules on each (`PROMPTS/MASTER.md` 5).
