@@ -100,9 +100,11 @@ func newFixture() fixture {
 	on := &modules.Module{Name: "on", Manifest: &modules.Manifest{Name: "on", Version: "0.1.0"}, Config: map[string]any{"enabled": true}}
 	bad := &modules.Module{Name: "bad", Problems: []string{"module.json: invalid JSON"}}
 	srv := &Server{
-		Config: &config.Registry{
-			Core:    config.Table{"api": map[string]any{"port": int64(port)}},
-			Modules: map[string]config.Table{"on": {"enabled": true, "api_token": "s3cret"}},
+		Config: func() *config.Registry {
+			return &config.Registry{
+				Core:    config.Table{"api": map[string]any{"port": int64(port)}},
+				Modules: map[string]config.Table{"on": {"enabled": true, "api_token": "s3cret"}},
+			}
 		},
 		Log:     events.New(log),
 		Modules: &modules.Manager{Modules: []*modules.Module{bad, off, on}, Store: &memStates{states: map[string]store.ModuleState{}, log: log}, Log: events.New(log)},

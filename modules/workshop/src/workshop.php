@@ -430,7 +430,7 @@ function from_repository(string $name): array
     return [$commit, $files];
 }
 
-const RESTART = 'restart kombinat serve so it sees the files, then enable the plugin yourself';
+const NEXT = 'enable the plugin yourself; a running core sees it at once'; // decision 29
 
 function op_install(array $req): array
 {
@@ -441,7 +441,7 @@ function op_install(array $req): array
     [$commit, $files] = from_repository($name);
     place($name, $files, ['source' => 'repository', 'commit' => $commit]);
     emit('install', $name, "installed $name " . version(manifest($files)), ['version' => version(manifest($files)), 'commit' => $commit]);
-    return ['name' => $name, 'version' => version(manifest($files)), 'commit' => $commit, 'next' => RESTART];
+    return ['name' => $name, 'version' => version(manifest($files)), 'commit' => $commit, 'next' => NEXT];
 }
 
 function op_update(array $req): array
@@ -455,7 +455,7 @@ function op_update(array $req): array
     $was = installed()[$name]['version'];
     place($name, $files, ['source' => 'repository', 'commit' => $commit]);
     emit('update', $name, "updated $name to " . version(manifest($files)), ['from' => $was, 'version' => version(manifest($files)), 'commit' => $commit]);
-    return ['name' => $name, 'from' => $was, 'version' => version(manifest($files)), 'commit' => $commit, 'next' => 'restart kombinat serve'];
+    return ['name' => $name, 'from' => $was, 'version' => version(manifest($files)), 'commit' => $commit, 'next' => 'a running core uses the new version at once; programs of the plugin that run on their own need a restart'];
 }
 
 function op_remove(array $req): array
@@ -473,7 +473,7 @@ function op_remove(array $req): array
     unset($all[$name]);
     save_installed($all);
     emit('remove', $name, "removed $name", ['version' => $was, 'trash' => $trash]);
-    return ['name' => $name, 'trash' => $trash, 'next' => 'restart kombinat serve; run kombinat module disable before a removal, the core remembers the state by name'];
+    return ['name' => $name, 'trash' => $trash, 'next' => 'run kombinat module disable before a removal next time: the core remembers the state by name'];
 }
 
 // ---- drafts ----------------------------------------------------------------------
@@ -795,7 +795,7 @@ function op_apply(array $req): array
     need_valid(problems($name, $files));
     place($name, $files, ['source' => 'draft', 'commit' => meta($name)['commit']]);
     emit('apply', $name, "applied draft $name", ['version' => version(manifest($files))]);
-    return ['name' => $name, 'version' => version(manifest($files)), 'next' => RESTART];
+    return ['name' => $name, 'version' => version(manifest($files)), 'next' => NEXT];
 }
 
 function op_discard(array $req): array

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/Szmelc-INC/Kombinat/core/events"
 	"github.com/Szmelc-INC/Kombinat/core/store"
@@ -71,14 +72,32 @@ func ViewOf(m *Module, st State) View {
 
 // Manager runs the lifecycle of discovered modules.
 type Manager struct {
+	// Modules is the first discovery; after that use List and Replace.
 	Modules []*Module
 	Store   StateStore
 	Log     *events.Log
+
+	mu sync.RWMutex
+}
+
+// List returns the modules as of the last discovery. A module in it never
+// changes; a new discovery makes new ones.
+func (mg *Manager) List() []*Module {
+	mg.mu.RLock()
+	defer mg.mu.RUnlock()
+	return mg.Modules
+}
+
+// Replace puts a new discovery in place; runs in flight keep their module.
+func (mg *Manager) Replace(mods []*Module) {
+	mg.mu.Lock()
+	defer mg.mu.Unlock()
+	mg.Modules = mods
 }
 
 // Find returns the module named name.
 func (mg *Manager) Find(name string) (*Module, error) {
-	for _, m := range mg.Modules {
+	for _, m := range mg.List() {
 		if m.Name == name {
 			return m, nil
 		}
@@ -92,8 +111,9 @@ func (mg *Manager) States(ctx context.Context) (map[string]State, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]State, len(mg.Modules))
-	for _, m := range mg.Modules {
+	mods := mg.List()
+	out := make(map[string]State, len(mods))
+	for _, m := range mods {
 		if st, ok := stored[m.Name]; ok {
 			out[m.Name] = State{Enabled: st.Enabled, Running: st.Running, Source: "store"}
 			continue
@@ -165,7 +185,7 @@ func (mg *Manager) Disable(ctx context.Context, name, actor string) (Result, err
 		return Result{}, err
 	}
 	var dependents []string
-	for _, o := range mg.Modules {
+	for _, o := range mg.List() {
 		if o.Manifest != nil && contains(o.Manifest.Depends, name) && states[o.Name].Enabled {
 			dependents = append(dependents, o.Name)
 		}
@@ -210,7 +230,7 @@ func (mg *Manager) Boot(ctx context.Context, actor string) ([]Result, error) {
 		return nil, err
 	}
 	var out []Result
-	for _, m := range mg.Modules {
+	for _, m := range mg.List() {
 		st := states[m.Name]
 		if m.Valid() && st.Enabled && !st.Running {
 			r, err := mg.set(ctx, m, st, State{Enabled: true, Running: true}, actor, "core.module.start", "started "+m.Name+" at boot")

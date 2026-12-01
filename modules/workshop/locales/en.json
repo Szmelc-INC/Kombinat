@@ -26,7 +26,7 @@
   "module.workshop.remove": "Remove",
   "module.workshop.fork": "Edit a copy",
   "module.workshop.sure": "Sure?",
-  "module.workshop.restart": "Done. Restart kombinat serve so it sees the change, then enable the plugin in Modules.",
+  "module.workshop.done": "Done, no restart needed. Switch plugins on and off in Modules.",
   "module.workshop.create": "New plugin",
   "module.workshop.field.name": "Name, for example my-plugin",
   "module.workshop.field.title": "Title",

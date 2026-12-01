@@ -23,6 +23,8 @@ type Core struct {
 	Log     *events.Log
 	Modules *modules.Manager
 	Runner  *modules.Runner
+
+	prints map[string]string
 }
 
 // Close releases the store.
@@ -41,6 +43,7 @@ func (env *Env) OpenCore() *Core {
 		env.Errorf("%v", err)
 		return nil
 	}
+	prints := modules.Prints(reg)
 	mods, err := modules.Discover(reg)
 	if err != nil {
 		st.Close()
@@ -56,7 +59,7 @@ func (env *Env) OpenCore() *Core {
 		Timeout:  time.Duration(config.Int(reg.Core, "runtime.timeout_seconds")) * time.Second,
 		Path:     env.Getenv("PATH"),
 	}
-	return &Core{Config: reg, Store: st, Log: log, Modules: mgr, Runner: runner}
+	return &Core{Config: reg, Store: st, Log: log, Modules: mgr, Runner: runner, prints: prints}
 }
 
 // CacheDir holds built Go entrypoints, relative to the root.

@@ -145,10 +145,10 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// logInvalid records every invalid module once per server start, so the
-// event log says why a module is skipped.
-func (env *Env) logInvalid(ctx context.Context, core *Core) {
-	for _, m := range core.Modules.Modules {
+// logInvalid records every invalid module of mods, so the event log says why a
+// module is skipped.
+func (env *Env) logInvalid(ctx context.Context, core *Core, mods []*modules.Module) {
+	for _, m := range mods {
 		if m.Valid() {
 			continue
 		}

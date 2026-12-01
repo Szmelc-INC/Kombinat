@@ -26,7 +26,7 @@
   "module.workshop.remove": "Usuń",
   "module.workshop.fork": "Edytuj kopię",
   "module.workshop.sure": "Na pewno?",
-  "module.workshop.restart": "Gotowe. Zrestartuj kombinat serve, żeby zobaczył zmianę, a potem włącz plugin w Modułach.",
+  "module.workshop.done": "Gotowe, bez restartu. Pluginy włączasz i wyłączasz w Modułach.",
   "module.workshop.create": "Nowy plugin",
   "module.workshop.field.name": "Nazwa, na przykład moj-plugin",
   "module.workshop.field.title": "Tytuł po angielsku",
