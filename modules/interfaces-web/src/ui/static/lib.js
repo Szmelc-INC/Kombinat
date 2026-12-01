@@ -103,9 +103,12 @@ const FALLBACK = {
 
 // --- Small widgets.
 
+const toasts = document.getElementById('toasts');
 export function toast(msg, bad = false) {
   const el = h(bad ? 'div.toast.bad' : 'div.toast', {}, String(msg));
-  document.getElementById('toasts').append(el);
+  // An open dialog covers the rest of the page, so the messages move into it.
+  (document.querySelector('dialog[open]') ?? document.body).append(toasts);
+  toasts.append(el);
   setTimeout(() => el.remove(), bad ? 8000 : 3500);
 }
 
