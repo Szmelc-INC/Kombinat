@@ -1,5 +1,5 @@
 // The panel: places, one pulse for the whole page, command palette, keys.
-import { ApiError, call, copyBox, guarded, h, lang, loadTexts, moduleText, pageContext, panel, status, store, t, toast, when } from '/static/lib.js';
+import { ApiError, call, copyBox, guarded, h, lang, loadTexts, moduleText, pageContext, panel, placeToasts, status, store, t, toast, when } from '/static/lib.js';
 
 const $ = (id) => document.getElementById(id);
 const LANGS = ['en', 'pl'];
@@ -189,7 +189,7 @@ function statusbar() {
       h('button', { type: 'button', onclick: guarded(switchLang) }, lang === 'pl' ? 'EN' : 'PL'), ' · ',
       PANELS.map((id, i) => {
         const a = ACTIONS.find((x) => x.id === id);
-        return [i ? ' · ' : '', h('button', { type: 'button', onclick: guarded(async () => { await a.run(); $('dialog').dataset.panel = id; }) }, `${bound(id)} ${t('bar.' + id)}`)];
+        return [i ? ' · ' : '', h('button', { type: 'button', onclick: guarded(() => a.run()) }, `${bound(id)} ${t('bar.' + id)}`)];
       }).flat()));
 }
 
@@ -266,6 +266,7 @@ function showDialog(heading, ...kids) {
   delete d.dataset.panel;
   d.replaceChildren(h('div.head', {}, h('h2', {}, heading), h('div.push', {}, h('button.btn', { type: 'button', onclick: closeDialog }, t('close')))), ...kids);
   d.showModal();
+  placeToasts();
 }
 
 let dialogCleanup = null; // what the open dialog undoes when it goes
@@ -277,6 +278,7 @@ function closeDialog() {
   dialogCleanup = null;
   undo?.();
   if ($('dialog').open) $('dialog').close();
+  placeToasts();
 }
 
 // --- Views.
@@ -489,6 +491,7 @@ function palette() {
   d.className = 'palette';
   d.replaceChildren(input, list);
   d.showModal();
+  placeToasts();
   draw();
   input.focus();
 }
@@ -564,6 +567,7 @@ function helpPanel() {
   };
   showDialog(t('key.help'), h('div.helpgrid', {}, h('div', {}, filter, side), body));
   $('dialog').className = 'wide';
+  $('dialog').dataset.panel = 'help';
   at = '.about';
   about();
   draw();
@@ -607,6 +611,7 @@ function keysPanel() {
     h('tr', {}, h('td', {}, h('kbd', {}, '1–9')), h('td', {}, t('key.places')), h('td')), h('tr', {}, h('td', {}, h('kbd', {}, 'Esc')), h('td', {}, t('close')), h('td'))))),
   h('p', {}, h('button.btn', { type: 'button', onclick: () => { store.del('binds'); redraw(); } }, t('key.reset'))));
   showDialog(t('key.keys'), body);
+  $('dialog').dataset.panel = 'keys';
   dialogCleanup = () => { recording = null; };
 }
 
@@ -624,6 +629,7 @@ function settingsPanel() {
   h('p.small.mute', {}, t('settings.help')),
   h('div.inline', {}, go('#/config', t('nav.config')), go('#/modules', t('nav.modules')), h('button.btn', { type: 'button', onclick: keysPanel }, t('key.keys')),
     h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
+  $('dialog').dataset.panel = 'settings';
 }
 
 // F9: the page of the module that runs the machine room, as a panel over the page.
@@ -633,6 +639,7 @@ async function controlPanel() {
   const body = h('div');
   showDialog(m ? title(m) : t('key.control'), body);
   $('dialog').className = 'wide';
+  $('dialog').dataset.panel = 'control';
   if (!runningPages().includes(name)) {
     body.replaceChildren(h('p', {}, t(m ? 'control.off' : 'control.missing', { name })), m && m.status !== 'invalid'
       ? h('button.btn.primary', { type: 'button', onclick: guarded(async () => {
@@ -672,7 +679,6 @@ document.addEventListener('keydown', (e) => {
     // The same key closes its panel again.
     if (PANELS.includes(a.id) && $('dialog').open && $('dialog').dataset.panel === a.id) return closeDialog();
     Promise.resolve(a.run()).catch((err) => toast(err.message, true));
-    if (PANELS.includes(a.id)) $('dialog').dataset.panel = a.id;
     return;
   }
   if (typing || $('dialog').open || !/^[1-9]$/.test(key)) return;
