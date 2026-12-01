@@ -16,5 +16,12 @@
   "module.tasks.field.body": "Treść",
   "module.tasks.comments": "Komentarze",
   "module.tasks.reply": "Odpowiedz",
-  "module.tasks.empty": "Brak zadań."
+  "module.tasks.empty": "Brak zadań.",
+  "module.tasks.add": "Dodaj",
+  "module.tasks.save": "Zapisz",
+  "module.tasks.delete": "Usuń",
+  "module.tasks.delete.sure": "Usunąć na dobre?",
+  "module.tasks.filter.all": "Wszystkie stany",
+  "module.tasks.children": "Zadania podrzędne",
+  "module.tasks.comment": "Skomentuj"
 }

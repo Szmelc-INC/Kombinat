@@ -1,7 +1,7 @@
 {
   "name": "tasks",
   "display_name": "Tasks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tasks, ideas and plans as one type with seven states and threaded comments, with full create, read, update and delete from the API and the CLI.",
   "depends": [],
   "provides": {
