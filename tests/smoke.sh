@@ -149,6 +149,40 @@ expect 0 "$bin" log --tail 1
 [[ $out == *"core.module.disable"*"hello"* ]] || fail "disable not logged: $out"
 expect 1 "$bin" module enable broken
 
+step "live: a new, edited or removed module and its config need no restart"
+pid_before=$(jq -r .pid "$root/var/run/api.json")
+cp -R modules/hello "$root/modules/fresh"
+sed -i 's/"name": "hello"/"name": "fresh"/' "$root/modules/fresh/module.json"
+sed -i 's/hello\./fresh./g' "$root/modules/fresh/module.json"
+sed -i 's/module\.hello\./module.fresh./g' "$root"/modules/fresh/locales/*.json
+sed -i 's/^name: hello$/name: fresh/' "$root/modules/fresh/SKILL.md"
+api GET /api/modules
+[[ $(jq -r '.data[] | select(.name == "fresh") | .status' <<<"$out") == disabled ]] || fail "a new module must appear, off: $out"
+expect 0 "$bin" --json log --tail 1
+[[ $(jq -r '.[0] | .action + " " + (.payload.added | join(","))' <<<"$out") == "core.module.rescan fresh" ]] || fail "rescan event: $out"
+api POST /api/modules/fresh/enable '{}'
+[[ $status == 200 ]] || fail "enable a new module: $status $out"
+printf '[module]\nname = "Live"\n' >"$root/config/fresh.local.toml"
+api POST /api/modules/fresh/run '{}'
+[[ $(jq -r .data.stdout <<<"$out") == "Hello, Live!" ]] || fail "new config without a restart: $out"
+api GET /api/config
+[[ $(jq -r .data.modules.fresh.module.name <<<"$out") == Live ]] || fail "GET /api/config after a change: $out"
+printf 'broken = ' >"$root/config/fresh.local.toml"
+api GET /api/modules/fresh
+[[ $status == 404 ]] || fail "a module with a broken config must not run: $status"
+rm "$root/config/fresh.local.toml"
+api GET /api/modules/fresh
+[[ $status == 200 ]] || fail "the module must come back: $status"
+rm -r "$root/modules/fresh"
+api POST /api/modules/fresh/run '{}'
+[[ $status == 404 ]] || fail "a removed module must not run: $status"
+expect 0 "$bin" --json log --tail 20
+before=$(jq 'map(select(.action == "core.module.rescan")) | length' <<<"$out")
+api GET /api/modules
+expect 0 "$bin" --json log --tail 20
+[[ $(jq 'map(select(.action == "core.module.rescan")) | length' <<<"$out") == "$before" ]] || fail "no change, no event"
+[[ $(jq -r .pid "$root/var/run/api.json") == "$pid_before" ]] || fail "the server restarted"
+
 step "API surface: every route answers the right status; no token means 401"
 [[ $(stat -c %a "$root/secrets/api_token") == 600 ]] || fail "secrets/api_token must be mode 0600"
 for route in "GET /api/config" "GET /api/events" "GET /api/modules" "GET /api/modules/hello" "POST /api/modules/hello/enable"; do

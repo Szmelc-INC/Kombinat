@@ -30,11 +30,14 @@ const MaxBody = 1 << 20
 
 // Server serves the API for one Kombinat root.
 type Server struct {
-	Config  *config.Registry
+	Config  func() *config.Registry
 	Log     *events.Log
 	Modules *modules.Manager
 	Runner  *modules.Runner
 	Tokens  Tokens
+	// Refresh, when set, runs before every authenticated request, so the
+	// request sees modules and module config as they are on disk.
+	Refresh func(context.Context)
 }
 
 // Routes lists every route the core serves, for docs and tests.
@@ -67,7 +70,12 @@ func (s *Server) Handler(port int) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, "no such route: "+r.Method+" "+r.URL.Path)
 	})
-	return guard(port, authenticate(s.Tokens, mux))
+	return guard(port, authenticate(s.Tokens, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Refresh != nil {
+			s.Refresh(r.Context())
+		}
+		mux.ServeHTTP(w, r)
+	})))
 }
 
 // guard enforces the loopback-only browser rules before any route runs.
@@ -201,11 +209,12 @@ func (s *Server) addEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
-	mods := make(map[string]any, len(s.Config.Modules))
-	for name, t := range s.Config.Modules {
+	cfg := s.Config()
+	mods := make(map[string]any, len(cfg.Modules))
+	for name, t := range cfg.Modules {
 		mods[name] = events.Redact(t)
 	}
-	JSON(w, http.StatusOK, map[string]any{"core": events.Redact(s.Config.Core), "modules": mods})
+	JSON(w, http.StatusOK, map[string]any{"core": events.Redact(cfg.Core), "modules": mods})
 }
 
 // listModules answers every discovered module, valid or not, with its state.
@@ -215,8 +224,9 @@ func (s *Server) listModules(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	views := make([]modules.View, 0, len(s.Modules.Modules))
-	for _, m := range s.Modules.Modules {
+	mods := s.Modules.List()
+	views := make([]modules.View, 0, len(mods))
+	for _, m := range mods {
 		views = append(views, modules.ViewOf(m, states[m.Name]))
 	}
 	JSON(w, http.StatusOK, views)

@@ -73,13 +73,14 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	if created {
 		env.Okf("created %s/%s (mode 0600); API clients send it as a bearer token", SecretsDir, api.TokenFile)
 	}
+	lv := newLive(env, core)
 	srv := &http.Server{
-		Handler:           (&api.Server{Config: core.Config, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens}).Handler(port),
+		Handler:           (&api.Server{Config: lv.Config, Refresh: lv.Refresh, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens}).Handler(port),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	env.event(ctx, core, "core.api.start", fmt.Sprintf("API on %s:%d", api.Host, port),
 		map[string]any{"port": port, "actors": tokens.Actors()})
-	env.logInvalid(ctx, core)
+	env.logInvalid(ctx, core, core.Modules.List())
 	if _, err := core.Modules.Boot(ctx, cliActor); err != nil {
 		env.Warnf("boot modules: %v", err)
 	}

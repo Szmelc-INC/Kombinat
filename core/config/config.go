@@ -94,6 +94,12 @@ func Load(root string) (*Registry, error) {
 	if len(errs) > 0 {
 		return nil, errs
 	}
+	return (&Registry{Root: root, Core: core}).Reload()
+}
+
+// Reload reads every module config again under the same core config.
+func (r *Registry) Reload() (*Registry, error) {
+	root, core := r.Root, r.Core
 	reg := &Registry{Root: root, Core: core, Modules: map[string]Table{}, ModuleProblems: map[string]Errors{}}
 
 	dir := String(core, "modules.dir")

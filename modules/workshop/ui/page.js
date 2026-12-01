@@ -83,7 +83,7 @@ export default async function mount(root, ctx) {
     if (mine !== seq) return;
     const act = (op, extra = {}) => async () => {
       await api({ op, name, ...extra });
-      toast(t('restart'));
+      toast(t('done'));
       await load();
       await plugin(name).catch(() => details.replaceChildren());
     };
@@ -173,7 +173,7 @@ export default async function mount(root, ctx) {
           toast(t('rebased', { changed: r.changed.length, conflicts: r.conflicts.join(', ') || '0' }));
           await draft(name, path);
         }),
-        twice('apply', async () => { leave(); await api({ op: 'apply', name }); toast(t('restart')); }, ''),
+        twice('apply', async () => { leave(); await api({ op: 'apply', name }); toast(t('done')); }, ''),
         twice('discard', async () => {
           await api({ op: 'discard', name });
           dirty = false;
