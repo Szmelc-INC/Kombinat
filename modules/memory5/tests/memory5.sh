@@ -18,6 +18,18 @@ unset KOMBINAT_EVENTS KOMBINAT_CONFIG KOMBINAT_DATA
 cli() { php -f "$here/src/cli.php" -- "$@"; }
 api() { php -f "$here/src/api.php"; }
 
+# Parallel first runs create the database once and all succeed.
+for round in 1 2 3; do
+  fresh=$root/fresh$round
+  mkdir -p "$fresh"
+  pids=()
+  for _ in 1 2 3 4 5 6; do
+    KOMBINAT_DATA=$fresh php -f "$here/src/api.php" <<<'{"action":"status"}' >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p" || fail "parallel first run"; done
+done
+
 # Fixtures, built at runtime: secret-shaped values are assembled here, so none sits in the repo.
 docs=$root/docs
 mkdir -p "$docs/notes/secrets" "$docs/secrets" "$docs/notes/.hidden"

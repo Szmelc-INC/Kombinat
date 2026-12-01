@@ -320,6 +320,12 @@ function redaction_rules(Ctx $x): array
 function open_db(string $file): \PDO
 {
     umask(0077);
+    // One run at a time creates the database: switching a new file to WAL does not wait, and the
+    // schema version is read before the schema is written.
+    $lock = fopen($file . '.open.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        fail('KOMBINAT_DATA is not writable');
+    }
     $pdo = new \PDO('sqlite:' . $file, null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
     $pdo->exec('PRAGMA busy_timeout = 5000');
     $pdo->exec('PRAGMA journal_mode = WAL');
@@ -358,6 +364,7 @@ function open_db(string $file): \PDO
             throw $e;
         }
     }
+    fclose($lock);
     return $pdo;
 }
 
