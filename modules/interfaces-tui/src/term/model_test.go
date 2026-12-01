@@ -174,7 +174,7 @@ func has(t *testing.T, s string, wants ...string) {
 
 func TestPlaces(t *testing.T) {
 	m, _ := start(t)
-	has(t, frame(t, m), "Waiting for your stamp: 1", "3 of 4 running", "Planned: 1", "bad run")
+	has(t, frame(t, m), "Waiting for your stamp: 1", "Modules running: 3/4", "Planned: 1", "bad run")
 	wants := map[string]string{"inbox": "Deploy", "work": "Ship evil", "modules": "hello", "log": "tasks.add", "config": "modules"}
 	for i, p := range base.Places {
 		press(m, fmt.Sprint(i+1))

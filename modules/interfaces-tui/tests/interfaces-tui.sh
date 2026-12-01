@@ -87,7 +87,7 @@ expect 0 "$tui" config
 
 expect 0 "$tui" status
 expect 0 "$tui" greet
-[[ $out == *"1 of 2 modules running"* ]] || fail "greet: $out"
+[[ $out == *"modules running: 1/2"* ]] || fail "greet: $out"
 expect 0 "$tui" --json greet
 [[ $(jq -r .running <<<"$out") == 1 ]] || fail "greet json: $out"
 for p in home inbox work modules log config; do

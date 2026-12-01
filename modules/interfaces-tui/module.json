@@ -1,7 +1,7 @@
 {
   "name": "interfaces-tui",
   "display_name": "Terminal interface",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The Kombinat panel in a terminal: home, the approval inbox, tasks, modules with their lifecycle and docs, the live event log and the config, with a command palette.",
   "depends": [],
   "provides": {

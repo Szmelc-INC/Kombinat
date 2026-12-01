@@ -15,7 +15,7 @@ import (
 const Name = "interfaces-tui"
 
 // Version is the module version (module.json).
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // Places in tab order.
 var Places = []string{"home", "inbox", "work", "modules", "log", "config"}
