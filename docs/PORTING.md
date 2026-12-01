@@ -32,7 +32,7 @@
 | R17 | Tokens router | Free-token backends as read-level agents without tools (a local multi-provider endpoint, a keyless public model), marked as sharing prompts, each with its own service install; wrapper APIs land here as adapters | tokens-router | R10 | port | M | P2 | todo |
 | R18 | Discord bot | A two-way owner channel: rich embeds and components, owner commands in, notifications out, channels for logs, controls and tickets | discord | R08, R12 | port (new) | L | P2 | todo |
 | R19 | Co-op | Agent-to-agent and operator-to-operator messaging between Kombinat instances, shared goals and dashboards, per-user permissions | coop | R18 | port (new) | L | P2 | todo |
-| R20 | Workshop (KUR market) | List, search, install, update and remove plugins from the plugins repository on GitHub, pinned to a commit and checked before install; create, fork and edit own plugins as drafts; contribute a draft as a pull request that a human reviews | workshop | — | port (new) | L | P2 | in progress (sernik77, 2026-12-01) |
+| R20 | Workshop (KUR market) | List, search, install, update and remove plugins from the plugins repository on GitHub, pinned to a commit and checked before install; create, fork and edit own plugins as drafts; contribute a draft as a pull request that a human reviews | workshop | — | port (new) | L | P2 | in review (#PRNUM) |
 | R21 | Ask | One prompt to many agents with the answers side by side; the CLI exits 0 when all answered, 1 on a failure, 3 while some still wait | ask | R10 | port | M | P3 | todo |
 | R22 | Evaluations | Sensors first (closing report, commits, the diff), then a tool-less judge from another pool; pass, partial with fixes, or failed; a regulator whose every change is one event with its evidence | evaluations | R16 | port | L | P3 | todo |
 | R23 | Workflows | A library of workflows (agent steps, loops, checks, gates), a block editor, live runs, built-in definitions and a CLI; a workflow can be a dispatch target | workflows | R10 | port | L | P3 | todo |
@@ -58,4 +58,4 @@
 - **Branch-only features.** R24, R29, R30, R34, R35 and R36 exist only on unmerged v1 branches. The branch that carries most of them lacks main's workflows, proposer, dispatcher and evaluator, and its WebUI redesign conflicts with main's styles; R05 picks one look for v2.
 - **Not found.** No v1 branch holds job-search helpers; if they are wanted, they need a new row.
 - **Covered by the core already.** Host-header guard, token bootstrap (mode 0600), append-only log with DB triggers, key-based redaction, WAL storage with forward-only migrations, shell-free subprocess runs; v1 wrote module enable state into tracked manifests, v2 keeps it in the store (`DECISIONS.md` 12).
-- **Counts:** 36 rows — `todo` 24, `done` 7, `unclear` 2, `duplicate` 3; by priority `P0` 6, `P1` 10, `P2` 4, `P3` 16.
+- **Counts:** 36 rows — `todo` 23, `done` 7, `unclear` 2, `duplicate` 3; by priority `P0` 6, `P1` 10, `P2` 4, `P3` 16.
