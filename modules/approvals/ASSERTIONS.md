@@ -3,7 +3,7 @@
 
 - Precondition: every request is rejected (exit 2) unless `op` is one of `request`, `list`, `show`, `approve`, `reject`, `withdraw`, `claim` and every other field is one that op takes, with its type and size; text holds no control, invisible or bidirectional character, and no caller may use the name `policy`.
 - Precondition: `approve` and `reject` are rejected (exit 4) unless the request is `pending`; `approve` is rejected (exit 4) when `by` is the requester and not `stamp.default_by`; `reject` is rejected (exit 2) without a reason while `stamp.reject_needs_reason` is on.
-- Precondition: `claim` is rejected (exit 4) unless the request is `approved`, not expired, and `digest` equals the stored one.
+- Precondition: `claim` is rejected (exit 4) unless the request is `approved`, not expired, and `tier` and `digest` equal the stored ones.
 - Precondition: `request` is rejected (exit 4) while its requester has `request.max_pending` requests waiting.
 - Precondition: every operation is rejected (exit 5) unless the merged config passes validation and `KOMBINAT_DATA` names an existing directory.
 - Invariant: one approval is claimed at most once, also under parallel claims; check: `tests/approvals.sh`.

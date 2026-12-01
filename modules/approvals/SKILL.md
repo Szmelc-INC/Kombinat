@@ -9,7 +9,7 @@ license: MIT
 
 1. Ask: `kombinat module run --stdin approvals -- --json request exec "TITLE" - --requester NAME [--subject task/12]` with the exact command, prompt or diff on stdin, or API op `request` with `tier`, `title`, `detail`, `requester`. Keep `data.request.id` and `data.request.digest`. Logs `approvals.request`.
 2. Watch: `kombinat module run approvals -- --json show ID`; API op `show`. `pending` means wait, `rejected` carries the reason in the last stamp.
-3. Start: `kombinat module run approvals -- claim ID --digest HEX --by NAME`; API op `claim`. Exit code 0 means start now, once; 4 means do not start.
+3. Start: `kombinat module run approvals -- claim ID TIER --digest HEX --by NAME`; API op `claim`. Exit code 0 means start now, once; 4 means do not start.
 4. Take back: `kombinat module run approvals -- withdraw ID --reason "TEXT"`; API op `withdraw`.
 5. Queue: `kombinat module run approvals -- --json list --state pending`; API op `list`.
 6. Stamp, only when the human tells you to stamp that one request: `kombinat module run approvals -- approve ID --digest HEX --reason "TEXT"` or `reject ID --reason "TEXT"`.

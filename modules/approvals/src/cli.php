@@ -20,7 +20,7 @@ const VERBS = [
     'approve' => [['id'], ['reason', 'by', 'digest']],
     'reject' => [['id'], ['reason', 'by', 'digest']],
     'withdraw' => [['id'], ['reason', 'by']],
-    'claim' => [['id'], ['digest', 'by']],
+    'claim' => [['id', 'tier'], ['digest', 'by']],
 ];
 
 const USAGE = <<<'TXT'
@@ -31,7 +31,7 @@ Usage: approvals [--json] VERB ARGS...
   approve ID [--reason TEXT] [--by NAME] [--digest HEX]
   reject ID --reason TEXT [--by NAME] [--digest HEX]
   withdraw ID [--reason TEXT] [--by NAME]
-  claim ID --digest HEX [--by NAME]
+  claim ID TIER --digest HEX [--by NAME]
   config      print the effective configuration as JSON
   help        print this help
 Tiers: read, write, exec. States: pending, approved, rejected, withdrawn, claimed, expired.

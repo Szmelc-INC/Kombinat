@@ -538,10 +538,15 @@ function op_withdraw(PDO $db, array $cfg, array $req): array
 // op_claim spends an approval: exactly one caller gets exit 0, and only for what was stamped.
 function op_claim(PDO $db, array $cfg, array $req): array
 {
-    only($req, ['id', 'by', 'digest']);
+    only($req, ['id', 'by', 'tier', 'digest']);
     $r = find($db, id_field($req));
+    // The requester names the tier, so whoever does the work says which tier it really needs.
+    $tier = choice($req['tier'] ?? fail('invalid', 'tier is required: the tier this work needs'), 'tier', TIERS);
     $by = name_field($req['by'] ?? $cfg['request']['default_requester'], 'by');
     digest_field($req, $r, true);
+    if ($tier !== $r['tier']) {
+        fail('conflict', "request #{$r['id']} asked for {$r['tier']}, this work needs $tier");
+    }
     if ($r['state'] !== 'approved') {
         fail('conflict', "request #{$r['id']} is not approved (state: {$r['state']})");
     }
