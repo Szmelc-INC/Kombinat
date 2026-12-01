@@ -19,7 +19,7 @@ Lives at [Szmelc-INC/Kombinat](https://github.com/Szmelc-INC/Kombinat), part of 
 - One central API and backend, used by everything.
 - Everything besides the absolutely essential hardcoded backbone is a toggleable, importable module with its own JSON/TOML config: maximum modularity, customizability and configurability.
 - The **Ultimate Module Format**: every module bundles proper naming and versioning, templates, code, documentation, and its own embedded agent prompts for autonomous setup, configuration, debugging and use ([`templates/module/`](templates/module/)).
-- Modules are shared as **`KUR`** (Kombinat User Repositories) — a GitHub-based market for modules, presets and configs.
+- Modules are shared as **`KUR`** (Kombinat User Repositories) — a GitHub-based market for modules, presets and configs. The first one is [Kombinat-Plugins](https://github.com/Szmelc-INC/Kombinat-Plugins); the [`workshop`](modules/workshop/MODULE.md) module installs plugins from it, edits your own and contributes them as pull requests.
 - Agents work as a team from one prompt set: [`AGENTS.md`](AGENTS.md) is the law, [`PROMPTS/`](PROMPTS/README.md) drives the build — so every contributor's agent works independently on shared goods without conflicts or duplicated work.
 
 ## Status
