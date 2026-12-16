@@ -102,6 +102,18 @@ expect 0 "$bin" log --tail 1
 expect 0 "$bin" --json log --tail 1
 [[ $(jq -r '.[0].actor' <<<"$out") == api ]] || fail "log --json: $out"
 
+api GET '/api/events?action=smoke&actor=api&q=HELLO'
+[[ $(jq -r '.data | length' <<<"$out") == 1 ]] || fail "filtered GET /api/events: $out"
+expect 0 "$bin" log --action smoke --grep hello
+[[ $out == *"smoke.note"* && $out != *"core.api.start"* ]] || fail "log --action filter printed: $out"
+"$bin" --json log --follow --action smoke.live >"$root/follow.out" 2>/dev/null &
+follow=$!
+sleep 0.5
+api POST /api/events '{"action":"smoke.live","summary":"live one"}'
+for _ in $(seq 40); do [[ -s $root/follow.out ]] && break; sleep 0.1; done
+kill "$follow" 2>/dev/null; wait "$follow" 2>/dev/null || true
+[[ $(jq -r .summary <"$root/follow.out") == "live one" ]] || fail "log --follow printed: $(cat "$root/follow.out")"
+
 api POST /api/events '{"action":"core.module.enable","summary":"forged"}'
 [[ $status == 403 ]] || fail "a client wrote a core.* event: $status $out"
 

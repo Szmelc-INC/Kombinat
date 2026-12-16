@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,5 +106,54 @@ func TestEventsAreAppendOnly(t *testing.T) {
 	}
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM events"); err == nil || !strings.Contains(err.Error(), "append-only") {
 		t.Fatalf("delete: %v", err)
+	}
+}
+
+func TestEventFilters(t *testing.T) {
+	s := open(t)
+	ctx := context.Background()
+	for _, e := range []events.Event{
+		{Actor: "cli", Action: "core.module.run", Subject: "tasks", Summary: "ran tasks"},
+		{Actor: "web", Action: "tasks.created", Subject: "t1", Summary: "Buy milk", Payload: map[string]any{"title": "Milk_100%"}},
+		{Actor: "web", Action: "tasksx.other", Subject: "t2", Summary: "not a tasks event"},
+		{Actor: "tui", Action: "tasks", Subject: "t3", Summary: "bare namespace"},
+	} {
+		e.TS = time.Now()
+		if _, err := s.InsertEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(q events.Query) string {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = 50
+		}
+		list, err := s.ListEvents(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range list {
+			out = append(out, fmt.Sprint(e.ID))
+		}
+		return strings.Join(out, ",")
+	}
+	for name, c := range map[string]struct {
+		q    events.Query
+		want string
+	}{
+		"action prefix":      {events.Query{Action: "tasks"}, "2,4"},
+		"action dotted":      {events.Query{Action: "core.module"}, "1"},
+		"actor":              {events.Query{Actor: "web"}, "2,3"},
+		"subject":            {events.Query{Subject: "t3"}, "4"},
+		"text in payload":    {events.Query{Text: "milk_100%"}, "2"},
+		"text is literal":    {events.Query{Text: "_1%"}, ""},
+		"before":             {events.Query{Before: 3}, "1,2"},
+		"before last one":    {events.Query{Before: 4, Limit: 1}, "3"},
+		"after with filters": {events.Query{After: 1, Actor: "web"}, "2,3"},
+	} {
+		if got := ids(c.q); got != c.want {
+			t.Errorf("%s: got %q want %q", name, got, c.want)
+		}
 	}
 }

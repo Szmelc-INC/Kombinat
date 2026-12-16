@@ -9,7 +9,7 @@ _kombinat() {
   p="${(j: :)typed}"
   if [[ $PREFIX == -* ]]; then
     case $p in
-      'log') vals=('--tail:Show the last N events (default 20, max 1000)' '--after:Show events with an id above ID instead') ;;
+      'log') vals=('--tail:Show the last N events (default 20, max 1000)' '--after:Show events with an id above ID instead' '--before:Show the last N events with an id below ID (paging back)' '--actor:Only events of this actor' '--action:Only this action or its dotted children (tasks, core.module)' '--subject:Only events about this subject' '--grep:Only events whose summary, subject or payload hold TEXT (any case)' '--follow:Keep printing new matching events until interrupted (JSON lines with --json)') ;;
       'module run') vals=('--entrypoint:Entrypoint to run: cli (default) or api' '--stdin:Forward this process'\''s stdin to the module (max 1 MiB)') ;;
     esac
     vals+=('--json:Print data as JSON')
@@ -19,7 +19,7 @@ _kombinat() {
     return
   fi
   case $p in
-    '') vals=('completion:Print the shell completion script (bash, zsh, fish)' 'config:Inspect the merged configuration' 'help:Show help for kombinat or one command' 'log:Show the event log, oldest first' 'module:List, check and run the lifecycle of modules' 'serve:Serve the HTTP JSON API on 127.0.0.1 until interrupted' 'version:Print the core version') ;;
+    '') vals=('completion:Print the shell completion script (bash, zsh, fish)' 'config:Inspect the merged configuration' 'help:Show help for kombinat or one command' 'log:Show the event log, oldest first; filter it or follow it live' 'module:List, check and run the lifecycle of modules' 'serve:Serve the HTTP JSON API on 127.0.0.1 until interrupted' 'version:Print the core version') ;;
     'completion') vals=('bash' 'zsh' 'fish') ;;
     'config') vals=('show:Print the merged config as JSON: core plus every module, or one of them') ;;
     'help') vals=('completion' 'config' 'help' 'log' 'module' 'serve' 'version') ;;

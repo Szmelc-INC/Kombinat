@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Szmelc-INC/Kombinat/core/config"
 	"github.com/Szmelc-INC/Kombinat/core/events"
@@ -295,5 +296,20 @@ func TestListenFallsBackWhenBusy(t *testing.T) {
 	}
 	if host := ln.Addr().(*net.TCPAddr).IP.String(); host != Host {
 		t.Fatalf("bound to %s, want %s", host, Host)
+	}
+}
+
+func TestEventQueryParams(t *testing.T) {
+	f := newFixture()
+	for _, target := range []string{"/api/events?wait=31", "/api/events?before=-1", "/api/events?limit=x", "/api/events?actor=" + strings.Repeat("a", 257)} {
+		if code, _ := do(t, f.h, "GET", target, "", nil); code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", target, code)
+		}
+	}
+	start := time.Now()
+	code, env := do(t, f.h, "GET", "/api/events?after=999&wait=1", "", nil)
+	list, _ := json.Marshal(env.Data)
+	if code != http.StatusOK || string(list) != "[]" || time.Since(start) < 900*time.Millisecond {
+		t.Fatalf("an empty wait answers [] after the wait: %d %s in %s", code, list, time.Since(start))
 	}
 }
