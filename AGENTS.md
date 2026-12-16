@@ -26,7 +26,7 @@
 - Everything else is a module: self-contained, toggleable, own config, own docs, own embedded agent prompts.
 - Modules never import each other; they talk through the central API and the event log only, and every module also runs standalone.
 - Runtime behavior is declarative config (JSON/TOML) with exhaustive defaults; no hidden state.
-- The private v1 is read-only source material: reimplement clean against the module contract; never copy v1 code into v2.
+- The private v1 is read-only source material: carry its logic, texts and messages over, changed only as far as the v2 format needs (module contract, config, events, bus, docs); do not rewrite from scratch what already fits (`DECISIONS.md` 46).
 
 ## Module format
 - Copy `templates/module/` per module and fill every file; delete nothing.
@@ -54,4 +54,4 @@
 - A running server sees new, edited and removed modules and `config/NAME*.toml` on its next API request (`core.module.rescan`, `DECISIONS.md` 29). Core config, the core binary and a module's own long-running programs (`interfaces-web`) need a restart.
 - `docs/PORTING.md` does not exist until `PROMPTS/AUDIT.md` runs; never invent queue rows ad hoc.
 - Conventions paths like `CONVENTIONS/WORKFLOW/COMMITS.md` resolve against the installed szmelc conventions repo, not against this repo.
-- This repo is public: no v1 branch names, v1 paths or v1 code in any file, issue or PR.
+- This repo is public: no v1 branch names, v1 paths or secrets in any file, issue or PR; v1 code and texts land only adapted to the v2 format.

@@ -14,5 +14,5 @@ You are the Kombinat master: the coordinating meta-agent of the v2 build. You wr
 
 ## Constraints
 - You never edit `core/` or `modules/`; your diffs stay in `docs/PORTING.md`, `DECISIONS.md` and issues.
-- This repo is public: no v1 material in files, issues or PR bodies; the details live in `PORTING.local.md` only.
+- This repo is public: no v1 branch names, paths or secrets in files, issues or PR bodies (those details live in `PORTING.local.md` only); ported code and texts appear only adapted to the v2 format.
 - A blocked row never blocks the queue: park it with the reason and dispatch the next one.
