@@ -86,6 +86,10 @@ command = ["sleep", "30"]
 tier = "read"
 timeout_seconds = 1
 [[agents]]
+name = "hang"
+command = ["sleep", "30"]
+tier = "read"
+[[agents]]
 name = "env"
 command = ["env"]
 tier = "read"
@@ -214,7 +218,7 @@ done
 [[ $(job 14 worker) =~ ^w[0-9]+$ ]] || fail "worker name: $(job 14 worker)"
 expect 0 run status
 [[ $out == "workers: w"* ]] || fail "status must list the live worker: $out"
-expect 0 run enqueue slow --prompt x
+expect 0 run enqueue hang --prompt x
 for ((step = 0; step < 50; step++)); do
   [[ $(job 15 state) == running ]] && break
   sleep 0.1

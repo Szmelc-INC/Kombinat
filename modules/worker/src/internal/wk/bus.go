@@ -245,6 +245,11 @@ func (b *Bus) watchStamps(ctx context.Context, wake chan<- struct{}, logf func(s
 	if len(latest) > 0 {
 		after = latest[0].ID
 	}
+	// A stamp that landed before this baseline would wait for the recheck: look once now.
+	select {
+	case wake <- struct{}{}:
+	default:
+	}
 	for ctx.Err() == nil {
 		var got []struct {
 			ID int64 `json:"id"`
