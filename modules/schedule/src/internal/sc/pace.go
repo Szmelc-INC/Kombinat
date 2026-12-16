@@ -111,6 +111,7 @@ type Counts struct {
 	InFlight      int    `json:"in_flight"`
 	WaitingStamp  int    `json:"waiting_stamp"`
 	LastHour      int    `json:"last_hour"`
+	Today         int    `json:"today"`
 	LastSent      string `json:"last_sent,omitempty"`
 	lastSentAt    time.Time
 	hasLastSentAt bool
@@ -136,6 +137,9 @@ func count(d *storeDoc, now time.Time) Counts {
 		}
 		if t.After(now.Add(-time.Hour)) {
 			c.LastHour++
+		}
+		if localDay(t) == localDay(now) {
+			c.Today++
 		}
 		if !c.hasLastSentAt || t.After(c.lastSentAt) {
 			c.lastSentAt, c.hasLastSentAt, c.LastSent = t, true, s.SentAt
@@ -164,6 +168,9 @@ func Gate(c Config, n Counts, now time.Time) string {
 	}
 	if n.LastHour >= p.PerHour {
 		return fmt.Sprintf("%d sent in the last hour (pace.per_hour %d)", n.LastHour, p.PerHour)
+	}
+	if n.Today >= p.PerDay {
+		return fmt.Sprintf("%d sent today (pace.per_day %d)", n.Today, p.PerDay)
 	}
 	if n.hasLastSentAt && n.lastSentAt.After(now.Add(-time.Duration(p.MinGapMinutes)*time.Minute)) {
 		return fmt.Sprintf("the last send was %d min ago (pace.min_gap_minutes %d)", int(now.Sub(n.lastSentAt).Minutes()), p.MinGapMinutes)

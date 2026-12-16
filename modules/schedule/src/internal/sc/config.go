@@ -114,7 +114,7 @@ func (c *Config) check() error {
 		k         string
 		v, lo, hi int
 	}{
-		{"pace.per_hour", c.Pace.PerHour, 1, 60}, {"pace.min_gap_minutes", c.Pace.MinGapMinutes, 0, 1440},
+		{"pace.per_hour", c.Pace.PerHour, 1, 12}, {"pace.min_gap_minutes", c.Pace.MinGapMinutes, 0, 1440},
 		{"pace.per_day", c.Pace.PerDay, 1, 1000}, {"pace.max_in_flight", c.Pace.MaxInFlight, 1, 100},
 		{"pace.max_waiting_stamp", c.Pace.MaxWaitingStamp, 1, 100},
 		{"plan.max_proposals", c.Plan.MaxProposals, 1, 10000}, {"keep.slots", c.Keep.Slots, 10, 100000},

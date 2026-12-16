@@ -54,7 +54,7 @@
     {
       "entrypoint": "cli",
       "args": ["tick"],
-      "every_seconds": 60
+      "every_seconds": 300
     }
   ]
 }

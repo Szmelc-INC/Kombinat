@@ -1,15 +1,15 @@
 # Schedule — exhaustive defaults.
 # Every key the code reads appears here (`AGENTS.md`: no hidden state); runtime values come from the core config store.
 enabled = false
-# off | plan | auto, default "plan" — off: nothing is planned or sent; plan: slots are laid out, only the human's `send` sends; auto: due slots go out under the pace. Switch it in config/schedule.toml.
+# off | plan | auto, default "plan" — off: nothing is planned or sent (plan and send refuse); plan: slots are laid out, only the human's `send` sends; auto: due slots go out under the pace. Switch it in config/schedule.toml.
 mode = "plan"
 
 [pace]
-# integer 1-60, default 2 — at most this many sends in any hour; slots are at least 60/per_hour minutes apart.
+# integer 1-12, default 2 — at most this many sends in any hour; slots are at least 60/per_hour minutes apart (the tick runs every 5 minutes).
 per_hour = 2
 # integer 0-1440, default 20 — the least minutes between two slots and between two automatic sends.
 min_gap_minutes = 20
-# integer 1-1000, default 16 — at most this many slots on one local calendar day.
+# integer 1-1000, default 16 — at most this many slots, and automatic sends, on one local calendar day.
 per_day = 16
 # integer 1-100, default 3 — no automatic send while this many sent jobs are queued or running.
 max_in_flight = 3

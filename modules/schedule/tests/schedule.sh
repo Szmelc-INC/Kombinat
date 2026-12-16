@@ -153,6 +153,7 @@ expect 4 run send 2
 sched off
 expect 0 run --json tick
 [[ $(jq -r '"\(.gate):\(.plan)"' <<<"$out") == "the schedule is off:null" ]] || fail "off tick: $out"
+expect 4 run plan
 pr add "Late idea" --category wild >/dev/null
 expect 4 run hold 5
 [[ $(stat -c %a "$root/var/modules/schedule/schedule.json") == 600 ]] || fail "state file mode"

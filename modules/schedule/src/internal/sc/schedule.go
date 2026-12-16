@@ -107,6 +107,9 @@ type PlanResult struct {
 // of approved ones came back whole).
 func (m *Module) Plan(now time.Time) (PlanResult, error) {
 	res := PlanResult{Planned: []int64{}, Held: []int64{}, Cancelled: []int64{}, ForHuman: []int64{}}
+	if m.Cfg.Mode == ModeOff {
+		return res, fail(exitConflict, "the schedule is off (mode = \"off\"): nothing is planned")
+	}
 	ps, complete, err := m.approved()
 	if err != nil {
 		return res, err
@@ -361,6 +364,10 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 		if !manual {
 			if t, ok := parseStamp(s.At); !ok || t.After(now) {
 				return false, fail(exitConflict, "slot %d is not due before %s", id, s.At)
+			}
+			// The pace again, under the lock: two ticks at once send one slot.
+			if g := Gate(m.Cfg, count(d, now), now); g != "" {
+				return false, fail(exitConflict, "not sending: %s", g)
 			}
 		}
 		s.Status, s.Claim = StSending, claim

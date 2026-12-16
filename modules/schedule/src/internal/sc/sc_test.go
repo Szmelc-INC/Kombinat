@@ -116,6 +116,9 @@ func TestGate(t *testing.T) {
 	if g := Gate(c, n, now); !strings.Contains(g, "wait for a stamp") {
 		t.Errorf("stamps: %s", g)
 	}
+	if g := Gate(c, Counts{Today: 10}, now); g != "10 sent today (pace.per_day 10)" {
+		t.Errorf("per_day: %s", g)
+	}
 	c.Pace.MaxInFlight = 1
 	if g := Gate(c, Counts{InFlight: 1}, now); !strings.Contains(g, "max_in_flight") {
 		t.Errorf("in flight: %s", g)
