@@ -9,4 +9,5 @@ grants = [
   "live-terminal:events.read",
   "memory5:schedule",
   "notifications:env",
+  "profiles:modules.lifecycle",
 ]
