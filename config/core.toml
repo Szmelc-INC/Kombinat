@@ -6,5 +6,6 @@
 # plugin installed by the workshop gets nothing until a human adds it here or
 # in config/core.local.toml.
 grants = [
+  "live-terminal:events.read",
   "notifications:env",
 ]
