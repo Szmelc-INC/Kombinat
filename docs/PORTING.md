@@ -50,7 +50,7 @@
 | R35 | Local overrides | Personal overrides of tracked config files and the human's display name; exists only on unmerged v1 branches | core | — | drop: the core's `config/NAME.local.toml` layer covers overrides (`DECISIONS.md` 8); the display name moves to R04 | S | P3 | duplicate |
 | R36 | Earlier prompt pack | The first draft of the v2 agent prompt pack; exists only on an unmerged v1 branch | — | — | drop: superseded by `PROMPTS/` (`DECISIONS.md` 1) | S | P3 | duplicate |
 | R37 | Control panel | Kombinat's own services, processes, journals, health checks and updates from git, behind F9 in the web interface; acts on closed lists, updates are built and checked before they replace anything | control | R05 | port (new) | M | P1 | done (#34) |
-| R38 | Actor gates for modules | The parts of R03 that need to know who calls: only the human imports a module archive, and an agent enables only a module that is still a bare template | workshop | R03 | port | S | P1 | in review (#PR) |
+| R38 | Actor gates for modules | The parts of R03 that need to know who calls: only the human imports a module archive, and an agent enables only a module that is still a bare template | workshop | R03 | port | S | P1 | done (#44) |
 
 ## Notes
 - **Core gaps the first ports will hit.** The core has no storage API for module data, no event subscriptions, no daemon supervision, no pre-run approval hook, no browser session or CSRF, and no module routes beyond `run`. Expect `core-change` issues from R07 (module data), R08 (approval hook), R09 (daemons), R11 and R12 (event subscriptions) and R05 (session, CSRF, pages); the master rules on each (`PROMPTS/MASTER.md` 5).
@@ -61,4 +61,4 @@
 - **Branch-only features.** R24, R29, R30, R34, R35 and R36 exist only on unmerged v1 branches. The branch that carries most of them lacks main's workflows, proposer, dispatcher and evaluator, and its WebUI redesign conflicts with main's styles; R05 picks one look for v2.
 - **Not found.** No v1 branch holds job-search helpers; if they are wanted, they need a new row.
 - **Covered by the core already.** Host-header guard, token bootstrap (mode 0600), append-only log with DB triggers, key-based redaction, WAL storage with forward-only migrations, shell-free subprocess runs; v1 wrote module enable state into tracked manifests, v2 keeps it in the store (`DECISIONS.md` 12).
-- **Counts:** 38 rows — `todo` 24, `in review` 1, `done` 10, `duplicate` 3; by priority `P0` 6, `P1` 12, `P2` 4, `P3` 16.
+- **Counts:** 38 rows — `todo` 24, `done` 11, `duplicate` 3; by priority `P0` 6, `P1` 12, `P2` 4, `P3` 16.
