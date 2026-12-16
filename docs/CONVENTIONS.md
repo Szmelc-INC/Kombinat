@@ -8,6 +8,7 @@
 ## 1. ONTOLOGY (What It Is)
 * **Minimalist Kernel + Infinite Plugin Topology:** A single, central API & backend spine surrounded by an ecosystem of hot-swappable, toggleable modules (`JSON`/`TOML` configured). Everything beyond the bare-metal core is a plugin.
 * **The "Ultimate" Self-Contained Module Format:** Every module is a complete, atomic micro-ecosystem bundling code, versioned templates, documentation, and embedded meta-agent prompts (`AGENTS.md` / `SKILL.md`) for autonomous setup, debugging, and operation.
+* **Granted Powers ("super modules"):** A plain module runs once and sees only its own config and data. Powers beyond that are grants from a closed list — `env` (desktop session), `events.read` (the log, live), `modules.call` (other modules), `schedule` (timed runs), `worker` (a supervised daemon) — that a module asks for in its manifest and only the operator grants in core config. A module holding several, such as the live terminal, is a "super module": still standalone, still isolated, but wired into the core through the per-run module bus (`DECISIONS.md` 34–36).
 * **Substrate-Agnostic Compute ("Infinite Tokens"):** Compute is treated as a fungible, routed utility. Via `szmelc-router` and wrapper APIs (`WrAPI` interfacing Google AI Mode, Meta AI, etc.), the system abstracts away vendor lock-in and token scarcity.
 
 ---
