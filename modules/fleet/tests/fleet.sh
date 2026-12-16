@@ -114,8 +114,9 @@ for f in MODULE.md ASSERTIONS.md; do printf '# Kit\n' >"$kit/$f"; done
 printf -- '---\nname: kit\ndescription: Ships agents for the fleet test.\nlicense: MIT\n---\n\n# Kit\n' >"$kit/SKILL.md"
 for l in en pl; do printf '{"module.kit.title": "Kit", "module.kit.description": "Test."}\n' >"$kit/locales/$l.json"; done
 cat >"$kit/src/cli.sh" <<'EOF'
-#!/usr/bin/env bash
-[[ "$*" == "--json fleet-agents" ]] || exit 2
+#!/bin/sh
+# The core runs a shell entrypoint with POSIX sh: no bashisms here.
+[ "$*" = "--json fleet-agents" ] || exit 2
 printf '[{"name": "kit-cat", "command": ["cat"], "tier": "read", "pool": "kit"}]\n'
 EOF
 chmod 755 "$kit/src/cli.sh"
