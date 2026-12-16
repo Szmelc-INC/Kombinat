@@ -1,5 +1,5 @@
 # Profiles
-> Named bundles of enabled modules with the human's display name, switched and switched back in one call, exported and imported as JSON; never touches secrets. Version 0.1.0; entrypoints: cli.
+> Named bundles of enabled modules with the human's display name, switched and switched back in one call, exported and imported as JSON; never touches secrets. Version 0.1.1; entrypoints: cli.
 
 ## How it works
 - A profile is a name (kebab-case), an optional display name and a list of modules, each `on` or `off`. Modules a profile does not list are never touched. Profiles live in `KOMBINAT_DATA/profiles.json`, replaced by one rename on every change.
@@ -23,4 +23,4 @@
 - Enable: `kombinat module enable profiles`, then `kombinat module run profiles -- save work --display-name Ala` and `kombinat module run profiles -- list`.
 
 ## Agent setup
-An agent may read profiles (`list`, `show`, `whoami`, `export`, with `--json` first). Switching changes which modules run for everyone: an agent switches only when the human asked for that profile by name, and says what changed and that `back` undoes it. Config overrides and agent sets per profile are not part of 0.1.0 (queue notes).
+An agent may read profiles (`list`, `show`, `whoami`, `export`, with `--json` first). Switching changes which modules run for everyone: an agent switches only when the human asked for that profile by name, and says what changed and that `back` undoes it. Config overrides and agent sets per profile are not part of 0.1.x (queue notes).
