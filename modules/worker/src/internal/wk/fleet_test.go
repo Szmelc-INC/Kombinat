@@ -181,3 +181,18 @@ func TestStartKeepsTheChosenDirectory(t *testing.T) {
 		t.Errorf("the scratch directory %s was left behind: %v", scratch, err)
 	}
 }
+
+// A spinner's frames and escapes leave only the lines a human would read.
+func TestTermText(t *testing.T) {
+	in := "\x1b[?25l⠙ \x1b[?25h\x1b[?25l\x1b[2K\x1b[1G⠹ \x1b[2K\x1b[1Gpulling manifest\r50%\r100%\n\x1b[31mError: model \"x\" not found\x1b[0m\n"
+	want := "100%\nError: model \"x\" not found"
+	if got := termText(in); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := termText("plain\nlines\n"); got != "plain\nlines" {
+		t.Fatalf("plain text changed: %q", got)
+	}
+	if got := lastLine(termText("⠋ ⠙ ⠹\n")); got != "" {
+		t.Fatalf("a spinner alone left %q", got)
+	}
+}

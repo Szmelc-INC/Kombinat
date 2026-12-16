@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -142,7 +143,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		timer.Stop()
 		close(r.stopped)
 		_ = syscall.Kill(-r.pgid, syscall.SIGKILL) // leftovers of the group
-		res := result{wall: time.Since(began), output: strings.TrimSpace(string(out.buf)), truncated: out.extra, stderr: strings.TrimSpace(string(errTail.buf))}
+		res := result{wall: time.Since(began), output: strings.TrimSpace(string(out.buf)), truncated: out.extra, stderr: termText(string(errTail.buf))}
 		code := cmd.ProcessState.ExitCode()
 		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 			code = 128 + int(ws.Signal())
@@ -169,6 +170,30 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		done <- finished{id: c.job.ID, res: res}
 	}()
 	return r, nil
+}
+
+// termCtl matches terminal escape sequences: CSI (cursor, erase, colour)
+// and OSC (titles), which progress spinners write even off a terminal.
+var termCtl = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
+
+// termText turns what a program wrote for a terminal into plain lines:
+// a carriage return or an erase-line overwrites what came before on its
+// line, escapes go, and lines of only spinner frames are dropped.
+func termText(s string) string {
+	s = strings.NewReplacer("\x1b[2K", "\r", "\x1b[1G", "\r", "\x1b[0G", "\r").Replace(s)
+	s = termCtl.ReplaceAllString(s, "")
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if i := strings.LastIndexByte(strings.TrimRight(line, "\r"), '\r'); i >= 0 {
+			line = line[i+1:]
+		}
+		line = strings.TrimRight(line, "\r \t")
+		if strings.TrimFunc(line, func(r rune) bool { return r == ' ' || (r >= 0x2800 && r <= 0x28ff) }) == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func lastLine(s string) string {

@@ -275,6 +275,12 @@ expect 0 run run --once
 expect 3 run enqueue nobody --prompt hi
 [[ $err == *"fleet registry"* ]] || fail "the fleet's not-found is final: $err"
 expect 3 run enqueue shout --prompt hi # only in the worker's list: the fleet answered, so it is not used
+# a disabled fleet cannot answer: the worker's own list stands in
+"$bin" module disable fleet >/dev/null 2>&1 || fail "disable fleet"
+expect 0 run --json enqueue echo --prompt 'own list'
+[[ $(jq -r .source <<<"$out") == worker && $err == *"did not answer"* ]] || fail "fallback with the fleet disabled: $out; $err"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+"$bin" module enable fleet >/dev/null 2>&1 || fail "enable fleet"
 expect 2 run enqueue coder --prompt x --model haiku
 [[ $err == *"allowed: opus"* ]] || fail "model allow-list: $err"
 expect 2 run enqueue plain --prompt x --model opus

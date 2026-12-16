@@ -21,8 +21,8 @@ var valueRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$`)
 const fleetExitNotFound = 3
 
 // RunCLI runs another module's cli entrypoint with args. It returns the
-// stdout and exit code of a run that happened; err means the module could
-// not be run at all (no bus, a refusal by the core, a run that did not end).
+// stdout and exit code of a run that ended; a run the core could not make
+// or finish (no bus, a refusal, a timeout) is an error with exit code -1.
 func (b *Bus) RunCLI(module string, args []string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -34,10 +34,10 @@ func (b *Bus) RunCLI(module string, args []string) (string, int, error) {
 		Error    string `json:"error"`
 	}
 	if _, err := b.do(ctx, http.MethodPost, "/modules/"+module+"/run", map[string]any{"entrypoint": "cli", "args": args}, &res); err != nil {
-		return "", 0, err
+		return "", -1, err
 	}
 	if res.Error != "" {
-		return res.Stdout, res.ExitCode, fmt.Errorf("%s: %s", module, res.Error)
+		return res.Stdout, -1, fmt.Errorf("%s: %s", module, res.Error)
 	}
 	if res.ExitCode != 0 {
 		return res.Stdout, res.ExitCode, fmt.Errorf("%s: exit %d: %s", module, res.ExitCode, lastLine(res.Stderr))
