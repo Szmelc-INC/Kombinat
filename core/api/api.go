@@ -38,6 +38,8 @@ type Server struct {
 	// Refresh, when set, runs before every authenticated request, so the
 	// request sees modules and module config as they are on disk.
 	Refresh func(context.Context)
+	// Workers, when set, describes supervised workers for module views.
+	Workers func() map[string]map[string]any
 }
 
 // Routes lists every route the core serves, for docs and tests.
@@ -211,8 +213,14 @@ func (s *Server) listModules(w http.ResponseWriter, r *http.Request) {
 	}
 	mods := s.Modules.List()
 	views := make([]modules.View, 0, len(mods))
+	var workers map[string]map[string]any
+	if s.Workers != nil {
+		workers = s.Workers()
+	}
 	for _, m := range mods {
-		views = append(views, modules.ViewOf(m, states[m.Name]))
+		v := modules.ViewOf(m, states[m.Name])
+		v.Worker = workers[m.Name]
+		views = append(views, v)
 	}
 	JSON(w, http.StatusOK, views)
 }
