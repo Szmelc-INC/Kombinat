@@ -52,5 +52,12 @@
   "module.workshop.discard": "Discard",
   "module.workshop.contribute": "Contribute",
   "module.workshop.contributed": "Pull request #{number}. Nothing is merged here: the plugins repository decides.",
-  "module.workshop.unsaved": "Save or reopen the file first."
+  "module.workshop.unsaved": "Save or reopen the file first.",
+  "module.workshop.copy": "Copy in the repository: {version} ({state})",
+  "module.workshop.copy.same": "copy in step",
+  "module.workshop.copy.behind": "copy behind",
+  "module.workshop.copy.ahead": "copy newer",
+  "module.workshop.copy.differs": "copy differs, same version",
+  "module.workshop.copy.missing": "no copy",
+  "module.workshop.sync": "Send this version"
 }
