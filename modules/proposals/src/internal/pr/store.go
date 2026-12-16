@@ -45,6 +45,9 @@ type Fields struct {
 	AgentHint string   `json:"agent_hint"`
 	Tags      []string `json:"tags"`
 	Sources   []string `json:"sources"`
+	// Project is the directory the work belongs to: empty or an absolute,
+	// clean path (DECISIONS.md 52).
+	Project string `json:"project"`
 }
 
 // Comment is one note on a proposal, by anyone.
@@ -120,6 +123,7 @@ type Run struct {
 	PackBytes   int      `json:"pack_bytes,omitempty"`
 	PackSHA     string   `json:"pack_sha256,omitempty"`
 	Manifest    []Source `json:"manifest,omitempty"`
+	Projects    []string `json:"projects,omitempty"`
 	Created     string   `json:"created_at"`
 	Finished    string   `json:"finished_at,omitempty"`
 	Error       string   `json:"error,omitempty"`

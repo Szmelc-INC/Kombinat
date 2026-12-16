@@ -357,3 +357,88 @@ func TestReadmeLinkRefused(t *testing.T) {
 		t.Fatalf("projects: %q", s.body)
 	}
 }
+
+func TestProjectShapeAndResolve(t *testing.T) {
+	m := testModule(t, "local")
+	for _, bad := range []string{"relative/dir", "/a/../b", "/a/b/", "/a\x01b", "~/x"} {
+		f := Fields{Title: "Some title", Category: "build", Project: bad}
+		if err := Clean(&f, &m.Cfg, false); err == nil {
+			t.Errorf("project %q passed Clean", bad)
+		}
+	}
+	f := Fields{Title: "Some title", Category: "build", Project: "/srv/app"}
+	if err := Clean(&f, &m.Cfg, false); err != nil || f.Project != "/srv/app" {
+		t.Errorf("a clean absolute project failed: %v", err)
+	}
+	home, _ := os.UserHomeDir()
+	listed := []string{"/srv/a/app", "/srv/b/app", "/srv/a/tool", filepath.Join(home, "Projects", "site")}
+	for in, want := range map[string]string{
+		"": "", "/srv/a/app": "/srv/a/app", "/srv/a/tool/": "/srv/a/tool", "tool": "/srv/a/tool",
+		"~/Projects/site": filepath.Join(home, "Projects", "site"), "site": filepath.Join(home, "Projects", "site"),
+	} {
+		if got, ok := resolveProject(in, listed); !ok || got != want {
+			t.Errorf("resolve %q = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"app", "/srv/c/app", "elsewhere", "/"} {
+		if got, ok := resolveProject(in, listed); ok {
+			t.Errorf("resolve %q = %q, want not listed", in, got)
+		}
+	}
+}
+
+func TestKeepProject(t *testing.T) {
+	m := testModule(t, "local")
+	item := func(title, project string) map[string]any {
+		return map[string]any{"title": title, "summary": "s", "why": "w", "first_step": "f", "category": "build",
+			"horizon": "new", "effort": "S", "impact": float64(3), "agent_hint": "code", "project": project}
+	}
+	items := []map[string]any{item("Fix the tool build", "tool"), item("Invent a new thing", "/etc"), item("Write the notes", "")}
+	_ = m.Store.Update(func(d *storeDoc) (bool, error) {
+		kept, skipped := m.keep(d, &Run{ID: 1, Count: 5, Projects: []string{"/srv/a/tool"}}, items)
+		if len(kept) != 3 || len(skipped) != 0 {
+			t.Fatalf("kept %d, skipped %+v", len(kept), skipped)
+		}
+		if kept[0].Project != "/srv/a/tool" || kept[1].Project != "" || kept[2].Project != "" {
+			t.Errorf("projects: %q %q %q", kept[0].Project, kept[1].Project, kept[2].Project)
+		}
+		var dropped any
+		for _, e := range d.History {
+			if e.Proposal == kept[1].ID {
+				dropped = e.Data["project_dropped"]
+			}
+		}
+		if s, _ := dropped.(string); !strings.HasPrefix(s, "/etc") {
+			t.Errorf("the dropped project was not noted: %v", dropped)
+		}
+		return false, nil
+	})
+	p, err := m.Add(Fields{Title: "Human project idea", Category: "build", Project: "/srv/a/tool"})
+	if err != nil || p.Project != "/srv/a/tool" {
+		t.Fatalf("add with project: %v", err)
+	}
+	empty := ""
+	if p, _, err = m.Edit(p.ID, Change{Project: &empty}); err != nil || p.Project != "" {
+		t.Errorf("clearing the project: %v", err)
+	}
+}
+
+func TestBuildAsksForProjectOnlyWithRepos(t *testing.T) {
+	m := testModule(t, "local")
+	m.Root = t.TempDir()
+	m.Cfg.Pack.Files = nil
+	var fb section
+	_ = m.Store.View(func(d *storeDoc) error { fb = m.feedback(d); return nil })
+	if p := m.Build(fb, 3, "", nil, m.rng(), 12000); strings.Contains(p.Prompt, "and project (") || len(p.Projects) != 0 {
+		t.Error("the prompt asks for a project with no repositories")
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "app", ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.Cfg.Pack.ProjectRoots = []string{root}
+	p := m.Build(fb, 3, "", nil, m.rng(), 12000)
+	if !strings.Contains(p.Prompt, "and project (") || len(p.Projects) != 1 || p.Projects[0] != filepath.Join(root, "app") {
+		t.Errorf("projects %v; prompt asks: %v", p.Projects, strings.Contains(p.Prompt, "and project ("))
+	}
+}

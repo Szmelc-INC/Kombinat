@@ -43,6 +43,17 @@ expect 5 pr propose
 [[ $err == *"module bus"* ]] || fail "propose without a bus: $err"
 [[ $(stat -c %a "$root/sa/proposals.json") == 600 ]] || fail "state file mode"
 expect 5 env KOMBINAT_CONFIG='{"gates": {"agent_tiers": ["root"]}}' "$root/pr" list
+# a project directory: absolute or ~/, checked in shape only; edit --project "" clears it
+expect 2 pr add "Relative project" --category build --project some/dir
+[[ $err == *"absolute, clean path"* ]] || fail "relative project: $err"
+# shellcheck disable=SC2088 # the literal ~/ is the input under test
+expect 0 pr --json add "Project idea" --category build --project "~/src/app"
+[[ $(jq -r .project <<<"$out") == "$HOME/src/app" ]] || fail "home-relative project: $out"
+pid=$(jq -r .id <<<"$out")
+expect 0 pr show "$pid"
+[[ $out == *"project     ~/src/app"* ]] || fail "show project: $out"
+expect 0 pr --json edit "$pid" --project ""
+[[ $(jq -r '"\(.proposal.project)|\(.changes.project.before)"' <<<"$out") == "|$HOME/src/app" ]] || fail "clear project: $out"
 
 # ---- mesh ------------------------------------------------------------------------------
 mkdir -p "$root/modules" "$root/config" "$root/secrets" "$root/projects"
@@ -60,10 +71,10 @@ cat >"$root/answer.json" <<'EOF'
 Here are my ideas:
 ```json
 {"proposals": [
- {"title": "Sound of the event log", "summary": "Turn a day of events into a short piece of music.", "why": "The log is never looked at.", "first_step": "Map actions to notes.", "category": "art", "horizon": "new", "effort": "S", "impact": 2, "agent_hint": "code", "tags": ["sound"], "sources": ["log"]},
+ {"title": "Sound of the event log", "summary": "Turn a day of events into a short piece of music.", "why": "The log is never looked at.", "first_step": "Map actions to notes.", "category": "art", "horizon": "new", "effort": "S", "impact": 2, "agent_hint": "code", "tags": ["sound"], "sources": ["log"], "project": "/etc"},
  {"title": "A glitch gallery made of the log!", "summary": "s", "why": "w", "first_step": "f", "category": "art", "horizon": "new", "effort": "S", "impact": 2},
  {"title": "Cook dinner", "summary": "s", "why": "w", "first_step": "f", "category": "cooking", "horizon": "new", "effort": "S", "impact": 1},
- {"title": "Revive the forgotten app", "summary": "Ship the smallest release of app.", "why": "It was close.", "first_step": "Run its tests.", "category": "upkeep", "horizon": "continue", "effort": "M", "impact": 3, "agent_hint": "code", "sources": ["projects/app"]},
+ {"title": "Revive the forgotten app", "summary": "Ship the smallest release of app.", "why": "It was close.", "first_step": "Run its tests.", "category": "upkeep", "horizon": "continue", "effort": "M", "impact": 3, "agent_hint": "code", "sources": ["projects/app"], "project": "app"},
  {"title": "One more beyond the count", "summary": "s", "why": "w", "first_step": "f", "category": "wild", "horizon": "new", "effort": "S", "impact": 1}
 ]}
 ```
@@ -136,9 +147,12 @@ prompt=$(wk --json show 1 | jq -r .prompt)
 [[ $prompt == *"<<<DATA feedback"*"Glitch gallery made of the log"* ]] || fail "feedback block"
 [[ $prompt == *"The plain line stays."* && $prompt != *SHOULDNOTLEAK123* ]] || fail "redaction of NOTES.md"
 [[ $prompt != *TOPSECRETVALUE* ]] || fail "a denied file reached the pack"
-[[ $prompt == *"proposals 1.0.0"* || $prompt == *"proposals 0.1.0"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
+[[ $prompt == *"proposals 0.2.0"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
 if command -v git >/dev/null; then
   [[ $prompt == *"## app ("*"first commit of app"*"A tiny app for the test."* ]] || fail "git repository digest"
+  [[ $prompt == *"and project ("* ]] || fail "the prompt asks for no project"
+  expect 0 run --json run 1
+  [[ $(jq -r '.projects | join(",")' <<<"$out") == "$root/projects/app" ]] || fail "run 1 projects: $out"
 fi
 (($(printf %s "$prompt" | wc -c) <= 12000)) || fail "pack over the worker's cap"
 [[ $(wk --json show 1 | jq -r .requested_by) == module:proposals ]] || fail "job requester"
@@ -150,6 +164,12 @@ expect 0 run --json run 1
 [[ $(jq -r '"\(.status):\(.kept | join("+")):\(.skipped | length)"' <<<"$out") == "done:2+3:3" ]] || fail "run 1 done: $out"
 reasons=$(jq -r '[.skipped[].reason] | join("|")' <<<"$out")
 [[ $reasons == *"repeats proposal 1"* && $reasons == *cooking* && $reasons == *"over the 2 asked for"* ]] || fail "skip reasons: $reasons"
+if command -v git >/dev/null; then
+  expect 0 run --json show 3
+  [[ $(jq -r .project <<<"$out") == "$root/projects/app" ]] || fail "an agent's project resolves to the listed repository: $out"
+  expect 0 run --json show 2
+  [[ $(jq -r '"\(.project)|\(.history[0].data.project_dropped)"' <<<"$out") == "|/etc: not a repository the pack named" ]] || fail "an unlisted project is dropped and noted: $out"
+fi
 expect 0 run --json sync
 [[ $(jq -r .checked <<<"$out") == 0 ]] || fail "a finished run is not read twice: $out"
 

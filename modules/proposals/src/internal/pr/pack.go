@@ -131,6 +131,7 @@ type section struct {
 	name, body string
 	items      int
 	note       string
+	named      []string // the projects block: the repositories it names
 }
 
 // neutralize keeps the frame markers out of data.
@@ -534,6 +535,7 @@ func (m *Module) projects(rng *rand.Rand) section {
 	sort.Slice(repos, func(i, j int) bool { return repos[i].last.After(repos[j].last) })
 	var b strings.Builder
 	shown := map[string]bool{}
+	var named []string
 	readme := func(dir string, n int) string {
 		for _, f := range []string{"README.md", "README", "readme.md", "README.txt"} {
 			p := filepath.Join(dir, f)
@@ -551,6 +553,7 @@ func (m *Module) projects(rng *rand.Rand) section {
 	for i := 0; i < len(repos) && i < k.ProjectsRecent; i++ {
 		r := repos[i]
 		shown[r.path] = true
+		named = append(named, r.path)
 		fmt.Fprintf(&b, "\n## %s (%s), last commit %s\n", filepath.Base(r.path), homeShort(r.path), r.last.Format("2006-01-02"))
 		if log := m.gitOut(r.path, "log", "-5", "--format=%cs %s"); log != "" {
 			b.WriteString(log + "\n")
@@ -571,6 +574,7 @@ func (m *Module) projects(rng *rand.Rand) section {
 		b.WriteString("\nForgotten repositories, picked at random:\n")
 		for _, r := range forgotten[:n] {
 			shown[r.path] = true
+			named = append(named, r.path)
 			fmt.Fprintf(&b, "- %s (%s), untouched since %s", filepath.Base(r.path), homeShort(r.path), r.last.Format("2006-01-02"))
 			if rd := readme(r.path, 200); rd != "" {
 				b.WriteString(" — " + rd)
@@ -582,27 +586,30 @@ func (m *Module) projects(rng *rand.Rand) section {
 	for _, r := range repos {
 		if !shown[r.path] && len(shown)+len(rest) < k.ProjectsMax {
 			rest = append(rest, fmt.Sprintf("%s (%s)", filepath.Base(r.path), r.last.Format("2006-01")))
+			named = append(named, r.path)
 		}
 	}
 	if len(rest) > 0 {
 		b.WriteString("\nOther repositories: " + strings.Join(rest, ", ") + "\n")
 	}
-	return section{name: "projects", body: b.String(), items: len(repos), note: strings.Join(notes, "; ")}
+	return section{name: "projects", body: b.String(), items: len(repos), note: strings.Join(notes, "; "), named: named}
 }
 
 // ---- the prompt ---------------------------------------------------------------------------
 
-// Pack is a built prompt with its manifest.
+// Pack is a built prompt with its manifest and the repositories it named,
+// against which the answer's project is resolved.
 type Pack struct {
 	Prompt   string
 	Manifest []Source
 	Lenses   []string
+	Projects []string
 }
 
 // imaginative are the categories the mix rule asks one proposal from.
 var imaginative = []string{"art", "concept", "wild"}
 
-func (m *Module) instructions(count int, focus string, lenses []string) string {
+func (m *Module) instructions(count int, focus string, lenses []string, projects bool) string {
 	c := &m.Cfg
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are the proposer of Kombinat, a workshop where a human and AI agents work together on one machine. "+
@@ -650,14 +657,19 @@ func (m *Module) instructions(count int, focus string, lenses []string) string {
 	fmt.Fprintf(&b, "Answer with one JSON object and nothing else: its key \"proposals\" holds an array of at most %d objects with the keys "+
 		"title (3–%d characters), summary (what and how, at most %d), why (at most %d), first_step (at most %d), category, "+
 		"horizon (continue or new), effort (S, M, L or XL), impact (1–5), agent_hint (%s), tags (at most %d short lowercase words) and "+
-		"sources (at most %d short references).\n\n", count, maxTitle, maxSummary, maxWhy, maxFirstStep, strings.Join(AgentHints, ", "), maxTags, maxSources)
+		"sources (at most %d short references)", count, maxTitle, maxSummary, maxWhy, maxFirstStep, strings.Join(AgentHints, ", "), maxTags, maxSources)
+	if projects {
+		b.WriteString(", and project (the repository the work happens in, exactly as the projects block shows its path or name; \"\" when the work belongs to none of them)")
+	}
+	b.WriteString(".\n\n")
 	return b.String()
 }
 
 // Build reads every other source and packs them with the feedback into at
 // most limit bytes.
 func (m *Module) Build(fb section, count int, focus string, lenses []string, rng *rand.Rand, limit int) Pack {
-	head := m.instructions(count, focus, lenses)
+	proj := m.projects(rng)
+	head := m.instructions(count, focus, lenses, len(proj.named) > 0)
 	tail := fmt.Sprintf("Now answer with the JSON object holding %d proposals.\n", count)
 	secs := []section{fb}
 	if m.Bus.Has() {
@@ -666,11 +678,12 @@ func (m *Module) Build(fb section, count int, focus string, lenses []string, rng
 		secs = append(secs, section{name: "kombinat", note: "no module bus"}, section{name: "log", note: "no module bus"})
 	}
 	secs = append(secs, m.files()...)
-	secs = append(secs, m.projects(rng))
+	secs = append(secs, proj)
 	var b strings.Builder
 	b.WriteString(head)
 	room := limit - len(head) - len(tail)
 	var man []Source
+	var projects []string
 	for _, s := range secs {
 		src := Source{Name: s.name, Items: s.items, Note: s.note}
 		body := strings.TrimSpace(neutralize(Redact(s.body)))
@@ -696,9 +709,10 @@ func (m *Module) Build(fb section, count int, focus string, lenses []string, rng
 		room -= len(f)
 		src.Bytes = len(f)
 		man = append(man, src)
+		projects = append(projects, s.named...)
 	}
 	b.WriteString(tail)
-	return Pack{Prompt: b.String(), Manifest: man, Lenses: lenses}
+	return Pack{Prompt: b.String(), Manifest: man, Lenses: lenses, Projects: projects}
 }
 
 // drawLenses picks n lenses at random.

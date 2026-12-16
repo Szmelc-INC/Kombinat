@@ -63,7 +63,8 @@ const help = `proposals — ideas for work: the proposer thinks them up, the hum
 
   FIELDS: --title T --summary S --why W --first-step F --category C --horizon continue|new
           --effort S|M|L|XL --impact 1-5 --hint code|research|write|ops|art|human
-          --tag T (repeat) --source S (repeat); edit --tags "" and --sources "" clear them.
+          --tag T (repeat) --source S (repeat) --project DIR (absolute or ~/);
+          edit --tags "", --sources "" and --project "" clear them.
   States: new, approved, rejected; taken and done belong to the dispatcher.
   --json before the command prints JSON. propose, sync and tick need the module bus (grants
   modules.call and events.read); list, show, runs and status read finished answers on the way.
@@ -298,7 +299,7 @@ func (c *cli) lazySync() {
 	}
 }
 
-var fieldFlags = []string{"--title", "--summary", "--why", "--first-step", "--category", "--horizon", "--effort", "--impact", "--hint", "--tags", "--sources"}
+var fieldFlags = []string{"--title", "--summary", "--why", "--first-step", "--category", "--horizon", "--effort", "--impact", "--hint", "--tags", "--sources", "--project"}
 
 func (c *cli) list(args []string) error {
 	f, _, pos, err := flags(args, []string{"--status", "--category", "--grep", "--limit"}, nil)
@@ -407,6 +408,9 @@ func (c *cli) show(args []string) error {
 			line("impact", strconv.Itoa(p.Impact))
 		}
 		line("hint", p.AgentHint)
+		if p.Project != "" {
+			line("project", homeShort(p.Project))
+		}
 		by := p.ProposedBy
 		if p.Run > 0 {
 			by += fmt.Sprintf(" (run %d)", p.Run)
@@ -444,6 +448,16 @@ func fieldsFrom(f map[string]string, many map[string][]string) (Change, error) {
 	}
 	ch.Title, ch.Summary, ch.Why, ch.FirstStep = ptr("--title"), ptr("--summary"), ptr("--why"), ptr("--first-step")
 	ch.Category, ch.Horizon, ch.Effort, ch.AgentHint = ptr("--category"), ptr("--horizon"), ptr("--effort"), ptr("--hint")
+	if v, ok := f["--project"]; ok {
+		if strings.HasPrefix(v, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil || home == "" {
+				return ch, fail(exitUsage, "--project %q: no home directory to expand ~/ against", v)
+			}
+			v = filepath.Join(home, v[2:])
+		}
+		ch.Project = &v
+	}
 	if v, ok := f["--impact"]; ok {
 		n, err := strconv.Atoi(v)
 		if err != nil {
@@ -496,6 +510,7 @@ func (c *cli) add(args []string) error {
 	}
 	fl.Title, fl.Summary, fl.Why, fl.FirstStep = deref(ch.Title), deref(ch.Summary), deref(ch.Why), deref(ch.FirstStep)
 	fl.Category, fl.Horizon, fl.Effort, fl.AgentHint = deref(ch.Category), deref(ch.Horizon), deref(ch.Effort), deref(ch.AgentHint)
+	fl.Project = deref(ch.Project)
 	if ch.Impact != nil {
 		fl.Impact = *ch.Impact
 	}
@@ -665,7 +680,7 @@ func (c *cli) pack(args []string) error {
 		}
 	}
 	p := c.m.Build(fb, o.Count, focus, drawLenses(c.m.Cfg.LensesList, c.m.Cfg.Proposer.Lenses, rng), rng, limit)
-	return c.print(map[string]any{"prompt": p.Prompt, "bytes": len(p.Prompt), "limit": limit, "manifest": p.Manifest, "lenses": p.Lenses}, func() {
+	return c.print(map[string]any{"prompt": p.Prompt, "bytes": len(p.Prompt), "limit": limit, "manifest": p.Manifest, "lenses": p.Lenses, "projects": p.Projects}, func() {
 		fmt.Fprint(c.out, p.Prompt)
 	})
 }
