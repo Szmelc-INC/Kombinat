@@ -133,9 +133,8 @@ caps = ["echo=2/10"]
 EOF
 expect 0 run --json agents
 [[ $(jq -r '[.agents[] | "\(.name):\(.source)"] | join(",")' <<<"$out") == "echo:config,kit-cat:module:kit" ]] || fail "module agent: $out"
-# the worker runs the fleet's echo agent as its own until it reads the registry
-cmd=$(jq -c '.agents[0].command' <<<"$out")
-printf '[[agents]]\nname = "echo"\ncommand = %s\nadapter = "echo"\ntier = "read"\n' "$cmd" >"$root/config/worker.toml"
+# the worker's own list has only its cat echo: what runs comes from the registry
+printf '[[agents]]\nname = "echo"\ncommand = ["false"]\ntier = "read"\n' >"$root/config/worker.toml"
 
 expect 0 run --json probe echo
 [[ $(jq -r '.verdict' <<<"$out") == pending && $(jq -r '.job' <<<"$out") == 1 ]] || fail "probe: $out"
@@ -145,8 +144,6 @@ expect 0 wk run --once
 expect 0 run --json probes
 [[ $(jq -r '.[0].verdict' <<<"$out") == ready ]] || fail "probe verdict: $out"
 expect 3 run probe nobody
-# the worker does not know kit-cat yet: its exit code comes through
-expect 3 run probe kit-cat
 log=$("$bin" --json log --action fleet)
 [[ $(jq -r '[.[].action] | join(",")' <<<"$log") == "fleet.probe.requested,fleet.probe.checked" ]] || fail "fleet events: $log"
 if "$bin" --json log --action fleet | grep -q 'READY'; then fail "a probe answer reached an event"; fi
@@ -158,4 +155,17 @@ wk enqueue echo --prompt again >/dev/null
 expect 0 run --json meter
 [[ $(jq -r '.pools[] | select(.pool == "echo") | "\(.hour)/\(.per_hour):\(.state)"' <<<"$out") == "2/2:out" ]] || fail "meter cap: $out"
 [[ $(jq -r '.pools[] | select(.pool == "kit") | .state' <<<"$out") == ok ]] || fail "meter kit: $out"
+# an agent only a module ships: fleet -> worker -> fleet -> kit, the deepest chain the core allows
+expect 0 run --json probe kit-cat
+kid=$(jq -r .job <<<"$out")
+[[ $(wk --json show "$kid" | jq -r '"\(.source):\(.adapter):\(.command[0])"') == "fleet:module:kit:kit:cat" ]] || fail "kit-cat job: $(wk --json show "$kid")"
+expect 0 wk run --once
+expect 0 run --json probes
+[[ $(jq -r --argjson id "$kid" 'map(select(.job == $id))[0].verdict' <<<"$out") == ready ]] || fail "kit-cat probe: $out"
+# per-job values are for driver agents only
+expect 0 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "models": ["a", "b:7b"], "tier": "read"}]}' --json show m
+[[ $(jq -c .models <<<"$out") == '["a","b:7b"]' ]] || fail "models: $out"
+expect 5 cfl '{"agents": [{"name": "m", "command": ["cat"], "models": ["a"], "tier": "read"}]}' agents
+expect 5 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "models": ["-rf"], "tier": "read"}]}' agents
+expect 5 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "efforts": ["x", "x"], "tier": "read"}]}' agents
 printf 'Fleet tests passed.\n'

@@ -55,6 +55,10 @@ type Spec struct {
 	TimeoutSeconds int      `json:"timeout_seconds"`
 	PassEnv        []string `json:"pass_env"`
 	Pool           string   `json:"pool"`
+	// Models and Efforts are the values a job may pick instead of Model and
+	// Effort (the worker's --model and --effort); empty = none.
+	Models  []string `json:"models"`
+	Efforts []string `json:"efforts"`
 }
 
 // Cap is a per-pool job cap of the allowance meter; 0 means no cap.
@@ -117,7 +121,7 @@ func Defaults() Config {
 	c.Gates.ScanActors = []string{"cli", "web", "tui"}
 	c.Agents = []Spec{{Name: "echo", Description: "Test agent: answers with its prompt.", Kind: "test",
 		Driver: "echo", Model: "", Effort: "", Access: "read", Command: []string{}, Tier: "read",
-		TimeoutSeconds: 60, PassEnv: []string{}, Pool: "echo"}}
+		TimeoutSeconds: 60, PassEnv: []string{}, Pool: "echo", Models: []string{}, Efforts: []string{}}}
 	return c
 }
 
@@ -281,6 +285,27 @@ func (a *Spec) normalize() error {
 		}
 		if v != "" && a.Driver == "" {
 			return fmt.Errorf("%s: %s needs a driver; put it in the command instead", a.Name, k)
+		}
+	}
+	for k, list := range map[string]*[]string{"models": &a.Models, "efforts": &a.Efforts} {
+		if *list == nil {
+			*list = []string{}
+		}
+		if len(*list) > 0 && a.Driver == "" {
+			return fmt.Errorf("%s: %s needs a driver; a command agent takes no per-job values", a.Name, k)
+		}
+		if len(*list) > 32 {
+			return fmt.Errorf("%s: %s holds %d values, more than 32", a.Name, k, len(*list))
+		}
+		seen := map[string]bool{}
+		for _, v := range *list {
+			if !valueRe.MatchString(v) {
+				return fmt.Errorf("%s: %s value %q must be letters, digits and ._:/@+- and not start with -", a.Name, k, v)
+			}
+			if seen[v] {
+				return fmt.Errorf("%s: %s names %q twice", a.Name, k, v)
+			}
+			seen[v] = true
 		}
 	}
 	if a.TimeoutSeconds < 0 || a.TimeoutSeconds > 86400 {

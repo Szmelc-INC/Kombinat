@@ -1,7 +1,7 @@
 {
   "name": "fleet",
   "display_name": "Fleet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The agent registry: configured, discovered and module-shipped agents with the exact command each runs as, probes through the worker, statistics, an allowance meter and who works now.",
   "depends": [],
   "provides": {

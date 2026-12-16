@@ -8,6 +8,7 @@
 - Invariant: the registry merges config, then `sources.modules`, then `discovered.json`; the first source wins a name and a shadowed entry is a warning, never a replacement.
 - Precondition: `scan --write` and `scan --clear` are refused with exit 7, before anything is written, unless `KOMBINAT_ACTOR` is empty (a run by hand) or in `gates.scan_actors`.
 - Invariant: `scan` reads `PATH` and the loopback Ollama URL only; it writes `KOMBINAT_DATA/discovered.json` only with `--write` or `--clear`, and each such write emits one `fleet.scanned`.
+- Invariant: `models` and `efforts` hold at most 32 distinct values each, only on driver agents, each matching the adapters' value rule (no leading `-`); an agent that breaks this is refused like any invalid agent.
 - Invariant: `stats`, `meter` and `now` only read (worker events and worker lists); the meter blocks nothing.
 - Invariant: state files (`discovered.json`, `probes.json`) change only under an exclusive `flock` and are replaced by a rename, mode 0600.
 - Fallback: a module of `sources.modules` that fails, answers invalid JSON or ships an invalid agent is skipped with a warning; the rest of the registry stands.
