@@ -1,8 +1,8 @@
 {
   "name": "worker",
   "display_name": "Worker",
-  "version": "0.1.0",
-  "description": "Claims queued agent jobs and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with heartbeats; agent answers are stored as data, never run.",
+  "version": "0.2.0",
+  "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices and a human-chosen directory for full-access agents; agent answers are stored as data, never run.",
   "depends": [],
   "provides": {
     "api": [],
@@ -33,6 +33,9 @@
       "gate.recheck_seconds",
       "tasks.sync",
       "redact.patterns",
+      "fleet.module",
+      "workdir.roots",
+      "workdir.actors",
       "agents"
     ]
   },

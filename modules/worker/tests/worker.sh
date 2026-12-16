@@ -8,10 +8,11 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 mods=$(cd "$here/.." && pwd)
 bin=${KOMBINAT_BIN:?KOMBINAT_BIN must point at the built kombinat binary}
 root=$(mktemp -d)
+proj=$(mktemp -d) # a human's projects, outside the Kombinat root
 server_pid=""
 cleanup() {
   if [[ -n $server_pid ]]; then kill "$server_pid" 2>/dev/null || true; fi
-  rm -rf "$root"
+  rm -rf "$root" "$proj"
 }
 trap cleanup EXIT
 export KOMBINAT_ROOT=$root NO_COLOR=1
@@ -55,7 +56,7 @@ expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$r
 mkdir -p "$root/modules" "$root/config"
 for m in worker tasks approvals; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show worker)
-for k in limits run queue gate tasks redact agents; do
+for k in limits run queue gate tasks redact fleet workdir agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/wk" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 cat >"$root/config/worker.toml" <<'EOF'
@@ -232,4 +233,82 @@ done
 kill -TERM "$server_pid"
 wait "$server_pid" || fail "server exited non-zero on SIGTERM"
 server_pid=""
-printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned and supervised loop tests passed\n'
+
+# ---- the fleet registry: snapshots, per-job values, a chosen directory ----------------
+# Until now no fleet module was installed, so every agent came from the worker's list.
+cp -R "$mods/fleet" "$root/modules/fleet"
+"$bin" module enable fleet >/dev/null 2>&1 || fail "enable fleet"
+printf '[modules]\ngrants = ["worker:*", "fleet:*"]\n' >"$root/config/core.toml"
+mkdir -p "$root/fakebin" "$proj/app"
+proj=$(cd "$proj" && pwd -P)
+echo mine >"$proj/app/keep.txt"
+# a fake claude: leaves a file and answers with where it ran and its flags
+cat >"$root/fakebin/claude" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+echo made >made.txt
+printf '%s|' "$(pwd)" "$@"
+EOF
+chmod 755 "$root/fakebin/claude"
+export PATH="$root/fakebin:$PATH"
+cat >"$root/config/fleet.toml" <<'EOF'
+[[agents]]
+name = "coder"
+driver = "claude"
+access = "full"
+tier = "exec"
+model = "sonnet"
+models = ["opus"]
+efforts = ["high"]
+[[agents]]
+name = "plain"
+driver = "echo"
+tier = "read"
+EOF
+printf '[workdir]\nroots = ["%s"]\n[gate]\ntiers = []\n' "$proj" >"$root/config/worker.local.toml"
+
+expect 0 run --json enqueue plain --prompt 'from the registry'
+fid=$(jq -r .id <<<"$out")
+[[ $(jq -r .source <<<"$out") == fleet:config && $(jq -r '.command[0]' <<<"$out") == */fleet/adapters/echo.sh ]] || fail "fleet agent snapshot: $out"
+expect 0 run run --once
+[[ $(job "$fid" state) == "done" && $(run output "$fid") == "from the registry" ]] || fail "fleet agent run: $(run --json show "$fid")"
+expect 3 run enqueue nobody --prompt hi
+[[ $err == *"fleet registry"* ]] || fail "the fleet's not-found is final: $err"
+expect 3 run enqueue shout --prompt hi # only in the worker's list: the fleet answered, so it is not used
+expect 2 run enqueue coder --prompt x --model haiku
+[[ $err == *"allowed: opus"* ]] || fail "model allow-list: $err"
+expect 2 run enqueue plain --prompt x --model opus
+expect 2 run enqueue plain --prompt x --dir "$proj/app"
+expect 5 run enqueue coder --prompt x --dir "$root"
+expect 5 run enqueue coder --prompt x --dir /
+expect 2 run enqueue coder --prompt x --dir app
+
+# gate.tiers is empty, yet a job in a chosen directory waits for a stamp
+ln -s "$proj/app" "$proj/link"
+expect 0 run --json enqueue coder --prompt 'build it' --model opus --effort high --dir "$proj/link"
+cid=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+[[ $(jq -r .state <<<"$out") == pending_approval && $(jq -r .dir <<<"$out") == "$proj/app" ]] || fail "dir job: $out"
+[[ $(jq -c '.command[1:]' <<<"$out") == '["--access","full","--model","opus","--effort","high"]' ]] || fail "one flag each: $out"
+detail=$("$bin" module run approvals -- --json show "$ap" | jq -r .data.request.detail)
+[[ $detail == *"directory: $proj/app"* && $detail == *'"--model","opus"'* ]] || fail "the stamp must show the directory and command: $detail"
+# a later change in the fleet changes nothing that was stamped
+sed -i 's/models = \["opus"\]/models = ["haiku"]/; s/model = "sonnet"/model = "haiku"/' "$root/config/fleet.toml"
+expect 0 "$bin" module run approvals -- approve "$ap"
+expect 0 run run --once
+[[ $(job "$cid" state) == "done" ]] || fail "dir job: $(run --json show "$cid")"
+[[ $(run output "$cid") == "$proj/app|-p|--no-session-persistence|--dangerously-skip-permissions|--model|opus|--effort|high|" ]] || fail "dir job ran as: $(run output "$cid")"
+[[ $(cat "$proj/app/keep.txt") == mine && -f $proj/app/made.txt ]] || fail "the chosen directory must stay as the agent left it"
+pl=$("$bin" --json log --action worker.enqueued | jq -c --argjson id "$cid" 'map(select(.payload.job == $id))[0].payload')
+[[ $(jq -r '"\(.dir):\(.model):\(.source)"' <<<"$pl") == "$proj/app:opus:fleet:config" ]] || fail "enqueued payload: $pl"
+# a directory swapped after the stamp is refused at claim
+expect 0 run --json enqueue coder --prompt again --dir "$proj/link"
+sid=$(jq -r .id <<<"$out")
+expect 0 "$bin" module run approvals -- approve "$(jq -r .approval <<<"$out")"
+mkdir "$proj/other"
+mv "$proj/app" "$proj/app.old"
+ln -s "$proj/other" "$proj/app"
+expect 0 run run --once
+[[ $(job "$sid" state) == failed && $(job "$sid" error) == *"changed since the job was queued"* ]] || fail "swapped dir: $(run --json show "$sid")"
+[[ ! -e $proj/other/made.txt ]] || fail "the swapped directory was used"
+printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop and fleet tests passed\n'

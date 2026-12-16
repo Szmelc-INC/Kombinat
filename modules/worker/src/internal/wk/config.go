@@ -25,7 +25,8 @@ var (
 	secretNameRe = regexp.MustCompile(`(?i)(token|secret|passw|api_?key|private|credential|auth)`)
 )
 
-// Agent is one configured adapter until the fleet module keeps the registry.
+// Agent is one agent the worker can run: an entry of its own agents list
+// (the fallback) or one the fleet registry answered with (DECISIONS.md 43).
 type Agent struct {
 	Name           string   `json:"name"`
 	Command        []string `json:"command"`
@@ -33,6 +34,13 @@ type Agent struct {
 	Tier           string   `json:"tier"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
 	PassEnv        []string `json:"pass_env"`
+
+	// Known only for fleet agents; never read from the worker's own config.
+	Source  string   `json:"-"`
+	Driver  string   `json:"-"`
+	Access  string   `json:"-"`
+	Models  []string `json:"-"`
+	Efforts []string `json:"-"`
 }
 
 // Config mirrors config.default.toml.
@@ -65,6 +73,13 @@ type Config struct {
 	Redact struct {
 		Patterns []string `json:"patterns"`
 	} `json:"redact"`
+	Fleet struct {
+		Module string `json:"module"`
+	} `json:"fleet"`
+	Workdir struct {
+		Roots  []string `json:"roots"`
+		Actors []string `json:"actors"`
+	} `json:"workdir"`
 	Agents []Agent `json:"agents"`
 
 	redact     []*regexp.Regexp
@@ -82,6 +97,8 @@ func Defaults() Config {
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
+	c.Fleet.Module = "fleet"
+	c.Workdir.Roots, c.Workdir.Actors = []string{}, []string{"cli", "web", "tui"}
 	c.Agents = []Agent{{Name: "echo", Command: []string{"cat"}, Adapter: "cat", Tier: "read", TimeoutSeconds: 60, PassEnv: []string{}}}
 	return c
 }
@@ -150,45 +167,70 @@ func (c *Config) check() error {
 		}
 		c.redact = append(c.redact, re)
 	}
+	if c.Fleet.Module != "" && !nameRe.MatchString(c.Fleet.Module) {
+		return bad("fleet.module", "%q must be a module name or \"\"", c.Fleet.Module)
+	}
+	for _, r := range c.Workdir.Roots {
+		if !filepath.IsAbs(r) || filepath.Clean(r) != r {
+			return bad("workdir.roots", "%q must be a clean absolute path", r)
+		}
+	}
+	for _, a := range c.Workdir.Actors {
+		if a == "" || strings.ContainsAny(a, " \t\n") {
+			return bad("workdir.actors", "%q is not an actor name", a)
+		}
+	}
 	c.agents = map[string]Agent{}
 	for i, a := range c.Agents {
-		name := a.Name
 		key := fmt.Sprintf("agents[%d]", i)
-		if !nameRe.MatchString(name) {
-			return bad(key+".name", "%q is not a kebab-case name", name)
+		a.Source, a.Driver, a.Access, a.Models, a.Efforts = "worker", "", "", nil, nil
+		if err := checkAgent(&a, c.Run.TimeoutSeconds); err != nil {
+			return bad(key, "%v", err)
 		}
-		if _, dup := c.agents[name]; dup {
-			return bad(key+".name", "%q is used twice", name)
+		if _, dup := c.agents[a.Name]; dup {
+			return bad(key+".name", "%q is used twice", a.Name)
 		}
-		if len(a.Command) == 0 || a.Command[0] == "" {
-			return bad(key+".command", "needs a program")
+		c.agents[a.Name] = a
+	}
+	return nil
+}
+
+// checkAgent applies the worker's rules to one agent, from its own config or
+// from the fleet, and fills the adapter label and the timeout.
+func checkAgent(a *Agent, defTimeout int) error {
+	if !nameRe.MatchString(a.Name) {
+		return fmt.Errorf("name %q is not a kebab-case name", a.Name)
+	}
+	if len(a.Command) == 0 || a.Command[0] == "" {
+		return fmt.Errorf("%s: command needs a program", a.Name)
+	}
+	for _, arg := range a.Command {
+		if strings.ContainsRune(arg, 0) {
+			return fmt.Errorf("%s: command holds a NUL byte", a.Name)
 		}
-		for _, arg := range a.Command {
-			if strings.ContainsRune(arg, 0) {
-				return bad(key+".command", "holds a NUL byte")
-			}
+	}
+	if a.Adapter == "" {
+		a.Adapter = filepath.Base(a.Command[0])
+	}
+	if !labelRe.MatchString(a.Adapter) {
+		return fmt.Errorf("%s: adapter %q is not a label", a.Name, a.Adapter)
+	}
+	if !slices.Contains(Tiers, a.Tier) {
+		return fmt.Errorf("%s: tier %q is not read, write or exec", a.Name, a.Tier)
+	}
+	if a.TimeoutSeconds < 0 || a.TimeoutSeconds > 86400 {
+		return fmt.Errorf("%s: timeout_seconds must be 0-86400", a.Name)
+	}
+	if a.TimeoutSeconds == 0 {
+		a.TimeoutSeconds = defTimeout
+	}
+	if a.PassEnv == nil {
+		a.PassEnv = []string{}
+	}
+	for _, v := range a.PassEnv {
+		if !envNameRe.MatchString(v) || strings.HasPrefix(v, "KOMBINAT_") || secretNameRe.MatchString(v) || v == "PATH" {
+			return fmt.Errorf("%s: pass_env %q is refused (KOMBINAT_*, PATH and secret-shaped names never pass)", a.Name, v)
 		}
-		if a.Adapter == "" {
-			a.Adapter = filepath.Base(a.Command[0])
-		}
-		if !labelRe.MatchString(a.Adapter) {
-			return bad(key+".adapter", "%q is not a label", a.Adapter)
-		}
-		if !slices.Contains(Tiers, a.Tier) {
-			return bad(key+".tier", "%q is not read, write or exec", a.Tier)
-		}
-		if a.TimeoutSeconds < 0 || a.TimeoutSeconds > 86400 {
-			return bad(key+".timeout_seconds", "must be 0-86400")
-		}
-		if a.TimeoutSeconds == 0 {
-			a.TimeoutSeconds = c.Run.TimeoutSeconds
-		}
-		for _, v := range a.PassEnv {
-			if !envNameRe.MatchString(v) || strings.HasPrefix(v, "KOMBINAT_") || secretNameRe.MatchString(v) || v == "PATH" {
-				return bad(key+".pass_env", "%q is refused (KOMBINAT_*, PATH and secret-shaped names never pass)", v)
-			}
-		}
-		c.agents[name] = a
 	}
 	return nil
 }

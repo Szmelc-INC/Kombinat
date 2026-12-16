@@ -55,6 +55,32 @@ type Job struct {
 	CancelBy     string   `json:"cancel_requested_by,omitempty"`
 	CancelReason string   `json:"cancel_reason,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
+
+	// The snapshot of what runs, frozen when the job is queued, so an
+	// approval stamps exactly that (DECISIONS.md 43). Jobs queued before it
+	// have no Command and look their agent up in the worker's list.
+	Command        []string `json:"command,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	PassEnv        []string `json:"pass_env,omitempty"`
+	Source         string   `json:"source,omitempty"`
+	Dir            string   `json:"dir,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
+}
+
+// snapshotPayload adds what the job froze to an event's payload.
+func (j *Job) snapshotPayload(p map[string]any) map[string]any {
+	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort} {
+		if v != "" {
+			p[k] = v
+		}
+	}
+	return p
+}
+
+// snapshot is the agent a job froze when it was queued.
+func (j *Job) snapshot() Agent {
+	return Agent{Name: j.Agent, Command: j.Command, Adapter: j.Adapter, Tier: j.Tier, TimeoutSeconds: j.TimeoutSeconds, PassEnv: j.PassEnv}
 }
 
 // Active reports whether the job still waits or runs.

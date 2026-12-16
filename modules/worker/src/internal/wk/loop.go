@@ -98,8 +98,8 @@ func (r *running) reason() string {
 
 // adapterEnv is the minimal environment of an adapter: no core secrets,
 // no tokens, only what the agent's pass_env names.
-func adapterEnv(a Agent, workdir string, id int64) []string {
-	env := []string{"KOMBINAT_JOB=" + strconv.FormatInt(id, 10), "KOMBINAT_WORKDIR=" + workdir, "TMPDIR=" + workdir}
+func adapterEnv(a Agent, workdir, scratch string, id int64) []string {
+	env := []string{"KOMBINAT_JOB=" + strconv.FormatInt(id, 10), "KOMBINAT_WORKDIR=" + workdir, "TMPDIR=" + scratch}
 	for _, k := range append([]string{"PATH", "HOME", "LANG", "LC_ALL", "TZ"}, a.PassEnv...) {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
@@ -108,16 +108,22 @@ func adapterEnv(a Agent, workdir string, id int64) []string {
 	return env
 }
 
-// start runs one adapter in its own process group and an empty work
-// directory; done receives its result.
+// start runs one adapter in its own process group, in an empty work
+// directory or the job's chosen one; done receives its result. Only the
+// scratch directory under KOMBINAT_DATA/work is ever created or removed:
+// a chosen directory is the human's and stays as the agent left it.
 func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
-	workdir := w.Store.path("work", "job-"+strconv.FormatInt(c.job.ID, 10))
-	_ = os.RemoveAll(workdir)
-	if err := os.MkdirAll(workdir, 0o700); err != nil {
+	scratch := w.Store.path("work", "job-"+strconv.FormatInt(c.job.ID, 10))
+	_ = os.RemoveAll(scratch)
+	if err := os.MkdirAll(scratch, 0o700); err != nil {
 		return nil, err
 	}
+	workdir := scratch
+	if c.job.Dir != "" {
+		workdir = c.job.Dir
+	}
 	cmd := exec.Command(c.agent.Command[0], c.agent.Command[1:]...)
-	cmd.Dir, cmd.Env = workdir, adapterEnv(c.agent, workdir, c.job.ID)
+	cmd.Dir, cmd.Env = workdir, adapterEnv(c.agent, workdir, scratch, c.job.ID)
 	cmd.Stdin = strings.NewReader(c.prompt)
 	out := &capped{max: w.Cfg.Run.OutputMaxBytes}
 	errTail := &tail{max: 2000}
@@ -125,7 +131,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	began := time.Now()
 	if err := cmd.Start(); err != nil {
-		os.RemoveAll(workdir)
+		os.RemoveAll(scratch)
 		return nil, err
 	}
 	r := &running{id: c.job.ID, pgid: cmd.Process.Pid, stopped: make(chan struct{})}
@@ -159,7 +165,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		case res.output == "":
 			res.err = "the agent returned no answer"
 		}
-		os.RemoveAll(workdir)
+		os.RemoveAll(scratch)
 		done <- finished{id: c.job.ID, res: res}
 	}()
 	return r, nil
