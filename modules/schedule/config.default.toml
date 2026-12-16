@@ -22,18 +22,20 @@ from = "09:00"
 to = "23:30"
 
 [send]
-# kebab-case agent name, default "claude" — the fleet agent a slot is queued for unless the slot names its own (until the dispatcher, queue R16, picks).
+# kebab-case agent name, default "claude" — the agent a slot is queued for unless the slot names its own; with modules.worker = "dispatcher", "auto" lets the dispatcher pick.
 agent = "claude"
 # string, default "" — the worker's --model for a send (from the agent's models list); "" = the agent's own.
 model = ""
 # string, default "" — the worker's --effort for a send (from the agent's efforts list); "" = the agent's own.
 effort = ""
+# boolean, default false — pass the proposal's need along as --hint (agent_hint), --category and --size (effort), each only when set; only for a target that takes them (modules.worker = "dispatcher"), the plain worker refuses them.
+need = false
 
 [plan]
 # array of agent hints, default ["human"] — approved proposals with these hints are never planned: they are the human's own work.
 skip_hints = ["human"]
-# array of agent hints, default ["code"] — planned as held: the schedule cannot choose a working directory (the worker's --dir is the human's).
-hold_hints = ["code"]
+# array of agent hints, default ["code", "ops"] — planned as held: the schedule cannot choose a working directory (the worker's --dir is the human's), and the dispatcher maps both to work that needs full tools.
+hold_hints = ["code", "ops"]
 # integer 1-10000, default 500 — the most approved proposals read per pass; a longer list skips the orphan check.
 max_proposals = 500
 

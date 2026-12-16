@@ -57,6 +57,7 @@ type Config struct {
 		Agent  string `json:"agent"`
 		Model  string `json:"model"`
 		Effort string `json:"effort"`
+		Need   bool   `json:"need"`
 	} `json:"send"`
 	Plan struct {
 		SkipHints    []string `json:"skip_hints"`
@@ -82,8 +83,8 @@ func Defaults() Config {
 	c.Mode = ModePlan
 	c.Pace = Pace{PerHour: 2, MinGapMinutes: 20, PerDay: 16, MaxInFlight: 3, MaxWaitingStamp: 3}
 	c.Hours = Hours{From: "09:00", To: "23:30"}
-	c.Send.Agent, c.Send.Model, c.Send.Effort = "claude", "", ""
-	c.Plan.SkipHints, c.Plan.HoldHints, c.Plan.MaxProposals = []string{"human"}, []string{"code"}, 500
+	c.Send.Agent, c.Send.Model, c.Send.Effort, c.Send.Need = "claude", "", "", false
+	c.Plan.SkipHints, c.Plan.HoldHints, c.Plan.MaxProposals = []string{"human"}, []string{"code", "ops"}, 500
 	c.Modules.Proposals, c.Modules.Worker = "proposals", "worker"
 	c.Gates.HumanActors = []string{"cli", "web", "tui"}
 	c.Gates.TickActors = []string{"core:schedule"}

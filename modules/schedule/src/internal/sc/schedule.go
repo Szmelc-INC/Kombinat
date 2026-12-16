@@ -389,15 +389,8 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 		err = fmt.Errorf("proposal %d is %s now (approved at %s, the slot holds %s)", p.ID, p.Status, p.DecidedAt, snap.Approved)
 	}
 	if err == nil {
-		args := []string{"--json", "enqueue", agent, "--stdin", "--title", short(fmt.Sprintf("proposal %d: %s", p.ID, p.Title), 120)}
-		if m.Cfg.Send.Model != "" {
-			args = append(args, "--model", m.Cfg.Send.Model)
-		}
-		if m.Cfg.Send.Effort != "" {
-			args = append(args, "--effort", m.Cfg.Send.Effort)
-		}
 		var out string
-		out, err = m.Bus.RunCLI(m.Cfg.Modules.Worker, args, Prompt(p, snap.Note))
+		out, err = m.Bus.RunCLI(m.Cfg.Modules.Worker, SendArgs(m.Cfg, p, agent), Prompt(p, snap.Note))
 		if err == nil {
 			if jerr := json.Unmarshal([]byte(out), &job); jerr != nil || job.ID == 0 {
 				err = fmt.Errorf("the worker's answer to enqueue holds no job")
@@ -440,6 +433,28 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 		return out, fail(exitConflict, "slot %d held: %v", id, err)
 	}
 	return out, nil
+}
+
+// SendArgs is the enqueue call a send makes at modules.worker. With
+// send.need on (a target that takes them: the dispatcher) the proposal's
+// agent hint, category and effort go along as --hint, --category and --size,
+// each only when the proposal has it, so the router picks by the proposal.
+func SendArgs(c Config, p Proposal, agent string) []string {
+	args := []string{"--json", "enqueue", agent, "--stdin", "--title", short(fmt.Sprintf("proposal %d: %s", p.ID, p.Title), 120)}
+	if c.Send.Model != "" {
+		args = append(args, "--model", c.Send.Model)
+	}
+	if c.Send.Effort != "" {
+		args = append(args, "--effort", c.Send.Effort)
+	}
+	if c.Send.Need {
+		for _, f := range [][2]string{{"--hint", p.AgentHint}, {"--category", p.Category}, {"--size", p.Effort}} {
+			if f[1] != "" {
+				args = append(args, f[0], f[1])
+			}
+		}
+	}
+	return args
 }
 
 // TickResult is what one scheduled turn did.

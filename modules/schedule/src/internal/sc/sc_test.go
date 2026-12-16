@@ -199,3 +199,23 @@ func TestConfigChecks(t *testing.T) {
 		t.Errorf("valid: %+v %v", c, err)
 	}
 }
+
+func TestSendArgs(t *testing.T) {
+	p := Proposal{ID: 7, Title: "Tidy the logs", Category: "upkeep", Effort: "M", AgentHint: "write"}
+	base := "--json enqueue claude --stdin --title proposal 7: Tidy the logs"
+	c := Defaults()
+	if got := strings.Join(SendArgs(c, p, "claude"), " "); got != base {
+		t.Fatalf("plain worker gets no need flags: %q", got)
+	}
+	c.Send.Need, c.Send.Model = true, "m1"
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); got != "--json enqueue auto --stdin --title proposal 7: Tidy the logs --model m1 --hint write --category upkeep --size M" {
+		t.Fatalf("dispatcher gets the need: %q", got)
+	}
+	p.AgentHint, p.Effort = "", ""
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); !strings.HasSuffix(got, "--model m1 --category upkeep") {
+		t.Fatalf("empty fields are left out: %q", got)
+	}
+	if d := Defaults(); strings.Join(d.Plan.HoldHints, ",") != "code,ops" || d.Send.Need {
+		t.Fatalf("defaults: hold %v need %v", d.Plan.HoldHints, d.Send.Need)
+	}
+}
