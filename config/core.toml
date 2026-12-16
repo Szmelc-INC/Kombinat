@@ -13,5 +13,6 @@ grants = [
   "notifications:env",
   "profiles:modules.lifecycle",
   "proposals:*",
+  "schedule:*",
   "worker:*",
 ]
