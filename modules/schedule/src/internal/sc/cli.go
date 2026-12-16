@@ -504,7 +504,7 @@ func (c *cli) status(args []string) error {
 	st.Gate = Gate(m.Cfg, st.Sends, now)
 	st.CanSend = st.Gate == ""
 	if st.CanSend {
-		st.Gate = "ready: the first due slot goes out on the next tick"
+		st.Gate = "open: a due slot leaves on the next tick"
 	}
 	if m.Bus.Has() {
 		if ps, _, err := m.approved(); err != nil {

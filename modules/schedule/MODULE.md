@@ -42,7 +42,7 @@ An invalid value stops every command with exit code 5 and a message naming the k
 - Prerequisites: the proposals and worker modules enabled, the fleet holding `send.agent`, and the approvals module when the worker stamps that agent's tier.
 - Privacy: a send gives the proposal's text (title, summary, why, first step, tags, sources) and the human's note to the agent's provider.
 - Enable: `kombinat module enable schedule`; then `kombinat module run schedule -- plan` and `-- list` show what would go when. Switch to `mode = "auto"` in `config/schedule.toml` once the plan looks right.
-- Verify: `kombinat module run schedule -- status` prints `mode plan — plan mode: nothing is sent until the human sends a slot or sets mode = "auto"`.
+- Verify: `kombinat module run schedule -- status` prints `mode plan — mode plan: only a send by hand goes out; set mode = "auto" to let the pace send`.
 - Standalone: from `modules/schedule`, `KOMBINAT_DATA=DIR go run ./src/cli list` works without the core; `plan`, `send`, `tick` and `sync` need the bus.
 
 ## Agent setup

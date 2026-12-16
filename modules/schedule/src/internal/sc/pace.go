@@ -152,28 +152,28 @@ func count(d *storeDoc, now time.Time) Counts {
 func Gate(c Config, n Counts, now time.Time) string {
 	switch c.Mode {
 	case ModeOff:
-		return "the schedule is off"
+		return "mode off: the schedule neither plans nor sends"
 	case ModePlan:
-		return "plan mode: nothing is sent until the human sends a slot or sets mode = \"auto\""
+		return "mode plan: only a send by hand goes out; set mode = \"auto\" to let the pace send"
 	}
 	if !InHours(now, c.Hours) {
-		return fmt.Sprintf("outside the hours %s–%s", c.Hours.From, c.Hours.To)
+		return fmt.Sprintf("now is not within hours %s–%s", c.Hours.From, c.Hours.To)
 	}
 	p := c.Pace
 	if n.InFlight >= p.MaxInFlight {
-		return fmt.Sprintf("%d sent jobs are queued or running (pace.max_in_flight %d)", n.InFlight, p.MaxInFlight)
+		return fmt.Sprintf("in flight: %d of pace.max_in_flight %d", n.InFlight, p.MaxInFlight)
 	}
 	if n.WaitingStamp >= p.MaxWaitingStamp {
-		return fmt.Sprintf("%d sent jobs wait for a stamp (pace.max_waiting_stamp %d)", n.WaitingStamp, p.MaxWaitingStamp)
+		return fmt.Sprintf("awaiting a stamp: %d of pace.max_waiting_stamp %d", n.WaitingStamp, p.MaxWaitingStamp)
 	}
 	if n.LastHour >= p.PerHour {
-		return fmt.Sprintf("%d sent in the last hour (pace.per_hour %d)", n.LastHour, p.PerHour)
+		return fmt.Sprintf("this hour: %d of pace.per_hour %d", n.LastHour, p.PerHour)
 	}
 	if n.Today >= p.PerDay {
-		return fmt.Sprintf("%d sent today (pace.per_day %d)", n.Today, p.PerDay)
+		return fmt.Sprintf("today: %d of pace.per_day %d", n.Today, p.PerDay)
 	}
 	if n.hasLastSentAt && n.lastSentAt.After(now.Add(-time.Duration(p.MinGapMinutes)*time.Minute)) {
-		return fmt.Sprintf("the last send was %d min ago (pace.min_gap_minutes %d)", int(now.Sub(n.lastSentAt).Minutes()), p.MinGapMinutes)
+		return fmt.Sprintf("pace.min_gap_minutes %d: %d min since the previous send", p.MinGapMinutes, int(now.Sub(n.lastSentAt).Minutes()))
 	}
 	return ""
 }

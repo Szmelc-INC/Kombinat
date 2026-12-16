@@ -91,14 +91,14 @@ func TestNextSlot(t *testing.T) {
 func TestGate(t *testing.T) {
 	c := cfg("09:00", "17:00", 2, 20, 10)
 	now := at("2026-12-16 12:00")
-	if g := Gate(c, Counts{}, now); !strings.HasPrefix(g, "plan mode") {
+	if g := Gate(c, Counts{}, now); !strings.HasPrefix(g, "mode plan") {
 		t.Errorf("plan: %s", g)
 	}
 	c.Mode = ModeAuto
 	if g := Gate(c, Counts{}, now); g != "" {
 		t.Errorf("open: %s", g)
 	}
-	if g := Gate(c, Counts{}, at("2026-12-16 18:00")); !strings.HasPrefix(g, "outside the hours") {
+	if g := Gate(c, Counts{}, at("2026-12-16 18:00")); !strings.HasPrefix(g, "now is not within hours") {
 		t.Errorf("hours: %s", g)
 	}
 	d := &storeDoc{Slots: []*Slot{
@@ -109,14 +109,14 @@ func TestGate(t *testing.T) {
 	if n.WaitingStamp != 1 || n.LastHour != 1 || n.InFlight != 0 {
 		t.Fatalf("counts %+v", n)
 	}
-	if g := Gate(c, n, now); !strings.HasPrefix(g, "the last send was 10 min ago") {
+	if g := Gate(c, n, now); !strings.HasSuffix(g, ": 10 min since the previous send") {
 		t.Errorf("gap: %s", g)
 	}
 	c.Pace.MaxWaitingStamp = 1
-	if g := Gate(c, n, now); !strings.Contains(g, "wait for a stamp") {
+	if g := Gate(c, n, now); !strings.HasPrefix(g, "awaiting a stamp: 1 of") {
 		t.Errorf("stamps: %s", g)
 	}
-	if g := Gate(c, Counts{Today: 10}, now); g != "10 sent today (pace.per_day 10)" {
+	if g := Gate(c, Counts{Today: 10}, now); g != "today: 10 of pace.per_day 10" {
 		t.Errorf("per_day: %s", g)
 	}
 	c.Pace.MaxInFlight = 1
@@ -124,7 +124,7 @@ func TestGate(t *testing.T) {
 		t.Errorf("in flight: %s", g)
 	}
 	c.Mode = ModeOff
-	if g := Gate(c, Counts{}, now); g != "the schedule is off" {
+	if g := Gate(c, Counts{}, now); g != "mode off: the schedule neither plans nor sends" {
 		t.Errorf("off: %s", g)
 	}
 }

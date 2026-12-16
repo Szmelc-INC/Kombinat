@@ -108,7 +108,7 @@ type PlanResult struct {
 func (m *Module) Plan(now time.Time) (PlanResult, error) {
 	res := PlanResult{Planned: []int64{}, Held: []int64{}, Cancelled: []int64{}, ForHuman: []int64{}}
 	if m.Cfg.Mode == ModeOff {
-		return res, fail(exitConflict, "the schedule is off (mode = \"off\"): nothing is planned")
+		return res, fail(exitConflict, "mode off: no planning")
 	}
 	ps, complete, err := m.approved()
 	if err != nil {
@@ -249,7 +249,7 @@ func (m *Module) Sync(now time.Time) (SyncResult, error) {
 			}
 			if t, ok := parseStamp(s.Updated); s.Status == StSending && ok && now.Sub(t) >= sendingStale {
 				s.Status, s.Claim = StHeld, ""
-				s.Reason = "the send was interrupted (the process stopped mid-way): check the worker, then resume or cancel"
+				s.Reason = "no outcome recorded for the claim within 10 minutes (its process likely died): look at the worker, then resume or cancel"
 				s.step(now, m.Actor, "hold", s.Reason)
 				res.Reaped = append(res.Reaped, s.ID)
 				evs = append(evs, slotEvent("schedule.held", s, fmt.Sprintf("Held slot %d: %s", s.ID, s.Reason), map[string]any{"reason": s.Reason}))
@@ -346,7 +346,7 @@ func Prompt(p Proposal, note string) string {
 // send, which ignores the pace, the hours and plan mode, but not mode off.
 func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 	if manual && m.Cfg.Mode == ModeOff {
-		return nil, fail(exitConflict, "the schedule is off (mode = \"off\"): nothing is sent")
+		return nil, fail(exitConflict, "mode off: no send, not even by hand")
 	}
 	if !m.Bus.Has() {
 		return nil, fail(exitConfig, "no module bus: send needs the grant modules.call (config/core.toml: modules.grants = [\"schedule:*\"])")

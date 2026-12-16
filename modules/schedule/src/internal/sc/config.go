@@ -1,9 +1,9 @@
-// Package sc is the schedule module: it decides when each approved proposal
-// goes to an agent, so the work spreads over the day instead of starting all
-// at once. Slots keep a gap, stay inside the hours, respect a daily cap and
-// the human's pins; a send happens only in mode auto and under the pace
-// (DECISIONS.md 45). Who takes the work is the dispatcher's question (R16);
-// until then one configured agent does.
+// Package sc is the schedule module. It gives every approved proposal a time
+// slot (apart from its neighbours, within the configured hours, below a daily
+// cap, or where the human pinned it) and, in mode auto, hands due slots to the
+// worker one at a time under the pace (DECISIONS.md 45). It answers "when";
+// "who" belongs to the dispatcher (R16), and until that exists the config
+// names the agent.
 package sc
 
 import (
