@@ -214,4 +214,17 @@ job=$("$bin" module run dispatcher -- --json show "$dispatch" | jq -r .job)
 [[ $(wk --json show "$job" | jq -r '"\(.state):\(.agent):\(.dir):\(.requested_by)"') == "pending_approval:coder:$proj/app:module:dispatcher" ]] ||
   fail "the worker holds the job in the project for a stamp: $(wk --json show "$job")"
 [[ $("$bin" --json log --action schedule.sent --tail 1 | jq -r '.[0].payload.dir') == "$proj/app" ]] || fail "the sent event names the directory"
+# a slot planned with a project: pinned while held, the pin stays; the project cleared before the send holds it
+pid=$(pr --json add "Tidy the app" --category upkeep --impact 2 --hint ops | jq -r .id)
+pr approve "$pid" >/dev/null
+expect 0 run --json --now 2030-01-09T11:00:00Z plan
+slot=$(jq -r '.held[0]' <<<"$out")
+expect 0 run --json edit "$slot" --at "2030-01-09 15:00"
+pr edit "$pid" --project "$proj/app" >/dev/null
+expect 0 run --json --now 2030-01-09T11:01:00Z plan
+[[ $(run --json show "$slot" | jq -r '"\(.status):\(.scheduled_at):\(.pinned):\(.dir)"') == "planned:2030-01-09T15:00:00Z:true:$proj/app" ]] || fail "the pin of a held slot stays: $(run --json show "$slot")"
+pr edit "$pid" --project "" >/dev/null
+expect 0 run --json --now 2030-01-09T15:00:00Z tick
+expect 0 run --json show "$slot"
+[[ $(jq -r .status <<<"$out") == held && $(jq -r .reason <<<"$out") == *"names no project now"* ]] || fail "a cleared project holds the slot at send: $out"
 echo "✓ schedule"

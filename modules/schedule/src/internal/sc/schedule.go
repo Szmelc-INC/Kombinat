@@ -163,9 +163,13 @@ func (m *Module) Plan(now time.Time) (PlanResult, error) {
 			if !ok || s.Status != StHeld || p.DecidedAt != s.Approved || !strings.HasPrefix(s.Reason, holdPrefix(s.Hint)) || dirFor(m.Cfg, p) == "" {
 				continue
 			}
-			at := NextSlot(now, tk, m.Cfg)
-			tk = append(tk, at)
-			s.Status, s.At, s.Dir, s.Reason = StPlanned, stamp(at), p.Project, ""
+			// A pin the human set on the held slot stays, as at resume.
+			if !s.Pinned || s.At == "" {
+				at := NextSlot(now, tk, m.Cfg)
+				tk = append(tk, at)
+				s.At, s.Pinned = stamp(at), false
+			}
+			s.Status, s.Dir, s.Reason = StPlanned, p.Project, ""
 			s.step(now, m.Actor, "plan", "the proposal names its project: "+p.Project)
 			res.Planned = append(res.Planned, s.ID)
 			evs = append(evs, slotEvent("schedule.planned", s, fmt.Sprintf("Planned held slot %d of proposal %d in %s, slot %s", s.ID, p.ID, p.Project, s.At), map[string]any{"agent_hint": s.Hint, "dir": s.Dir}))
