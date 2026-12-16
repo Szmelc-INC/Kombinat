@@ -4,7 +4,8 @@
 [modules]
 # Grants for the modules shipped in this repository (DECISIONS.md 34). A
 # plugin installed by the workshop gets nothing until a human adds it here or
-# in config/core.local.toml.
+# in config/core.local.toml. Arrays are replaced, not merged: a grants list in
+# config/core.local.toml must repeat every entry below it still wants.
 grants = [
   "live-terminal:events.read",
   "memory5:schedule",
