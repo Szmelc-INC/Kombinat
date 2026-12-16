@@ -280,7 +280,8 @@ function rule_skip(array $r, string $rel): ?string
 /** argv run without a shell, minimal env, bounded time; stdout or null. */
 function git(string $dir, array $args, ?string &$err): ?string
 {
-    return run_cmd(array_merge(['git', '-C', $dir, '-c', 'core.quotepath=off'], $args), '', 20, $err, 'git',
+    // core.fsmonitor and hooks never run: a repository's own config must not start programs here.
+    return run_cmd(array_merge(['git', '-C', $dir, '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'], $args), '', 20, $err, 'git',
         ['GIT_OPTIONAL_LOCKS' => '0', 'GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1']);
 }
 
@@ -516,6 +517,9 @@ function unit_files(Ctx $x, array $u, array $r, bool $keyOnly = false): array
 /** One conditional GET: ['status' => 200|304|0, 'body', 'type', 'etag', 'modified', 'error']. */
 function http_get(Ctx $x, string $url, array $prev): array
 {
+    if (!function_exists('curl_init')) {
+        return ['status' => 0, 'error' => 'this PHP has no curl extension; url sources need it'];
+    }
     $max = $x->int('source_defaults.url_max_kb', 1) * 1024;
     $hdr = ['etag' => '', 'modified' => '', 'type' => ''];
     $body = '';
@@ -666,6 +670,10 @@ function drop_source_docs(\PDO $db, string $src): int
     foreach ($s->fetchAll(\PDO::FETCH_NUM) as [$kind, $ref]) {
         $n += drop_doc($db, $kind, $ref) ? 1 : 0;
     }
+    if ($n > 0) {
+        // Files it held may sit in other sources' projects too: their next pass lists every project again.
+        $db->exec('DELETE FROM source_keys');
+    }
     $db->prepare('DELETE FROM source_keys WHERE source = ?')->execute([$src]);
     $db->prepare('DELETE FROM scan_seen WHERE source = ?')->execute([$src]);
     $db->prepare('DELETE FROM source_state WHERE id = ?')->execute([$src]);
@@ -727,10 +735,10 @@ function scan_one(Ctx $x, array $s, string $sig, array $st, callable $over, arra
     $r = source_rules($x, $s);
     if ($st['sig'] !== $sig || $st['cursor'] === '') {
         $db->prepare('DELETE FROM scan_seen WHERE source = ?')->execute([$id]);
-        $st = array_merge($st, ['sig' => $sig, 'cursor' => json_encode(['i' => 0, 'queue' => [], 'done' => []]), 'pass_started_at' => now_utc(),
+        $st = array_merge($st, ['sig' => $sig, 'cursor' => json_encode(['after' => '', 'f' => 0, 'queue' => [], 'done' => []]), 'pass_started_at' => now_utc(),
             'stats' => json_encode(['units' => 0, 'unchanged_units' => 0, 'files' => 0, 'indexed' => 0, 'pages' => 0, 'not_modified' => 0, 'shared' => 0])]);
     }
-    $cur = json_decode($st['cursor'], true) ?: ['i' => 0, 'queue' => [], 'done' => []];
+    $cur = json_decode($st['cursor'], true) ?: ['after' => '', 'f' => 0, 'queue' => [], 'done' => []];
     $stats = json_decode($st['stats'], true) ?: [];
     $notes = [];
     $finished = false;
@@ -740,7 +748,16 @@ function scan_one(Ctx $x, array $s, string $sig, array $st, callable $over, arra
     } else {
         $units = $s['kind'] === 'path' ? path_units($x, $s, $r, $notes) : keyword_units($x, $s, $r, $notes);
         $finished = true;
-        for ($i = (int) $cur['i']; $i < count($units); $i++) {
+        // Resume after the last finished unit by its label, so folders added or removed meanwhile shift nothing.
+        $startAt = 0;
+        if (($cur['after'] ?? '') !== '') {
+            $pos = array_search($cur['after'], array_column($units, 'label'), true);
+            $startAt = $pos === false ? 0 : $pos + 1;
+            if ($pos === false) {
+                $cur['f'] = 0;
+            }
+        }
+        for ($i = $startAt; $i < count($units); $i++) {
             if ($over()) {
                 $finished = false;
                 break;
@@ -751,7 +768,7 @@ function scan_one(Ctx $x, array $s, string $sig, array $st, callable $over, arra
             if (!isset($u['only']) && !isset($u['depth']) && str_starts_with($k['key'], 'git:') && $key === $k['key'] . ':' . $sig) {
                 seen_under($db, $id, (string) realpath($u['dir']));
                 $stats['unchanged_units'] = ($stats['unchanged_units'] ?? 0) + 1;
-                $cur['i'] = $i + 1;
+                $cur['after'] = $u['label'];
                 $cur['f'] = 0;
                 continue;
             }
@@ -787,7 +804,7 @@ function scan_one(Ctx $x, array $s, string $sig, array $st, callable $over, arra
             if ($f['error'] === '') {
                 key_put($db, $id, $u['label'], $f['key'] . ':' . $sig);
             }
-            $cur['i'] = $i + 1;
+            $cur['after'] = $u['label'];
         }
     }
     $st['stats'] = json_encode($stats);

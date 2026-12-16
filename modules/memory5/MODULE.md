@@ -66,7 +66,7 @@
 - `output.locale` (string, default `"en"`) — language of the frame notice: `en` or `pl`.
 
 ## Setup
-- Prerequisites: PHP 8.1 or newer with `pdo_sqlite` and SQLite built with FTS5 (stock Debian, Ubuntu and Arch packages have it). For vectors, any local embedding program or a loopback endpoint such as Ollama's `/api/embed`.
+- Prerequisites: PHP 8.1 or newer with `pdo_sqlite` and SQLite built with FTS5 (stock Debian, Ubuntu and Arch packages have it). `url` sources need the `curl` and `dom` extensions (without curl only those sources fail); `git` on `PATH` lets a project be skipped while unchanged (without it, projects are walked). Git runs without a shell, with `core.fsmonitor` and hooks off, and takes no locks (`GIT_OPTIONAL_LOCKS=0`). For vectors, any local embedding program or a loopback endpoint such as Ollama's `/api/embed`.
 - Configure: add sources with `kombinat module run memory5 -- source add projects '~/Projects*/' --about "My projects"` (try it first with `source test projects`), or in the web page's Sources panel; `[index] files` in `config/memory5.local.toml` still works for a fixed list.
 - Enable: `kombinat module enable memory5`.
 - Verify: `kombinat module run memory5 -- index` prints `memory5 index: complete`, then `kombinat module run memory5 -- query WORD` prints the frame, and `kombinat log --tail 2` shows `memory5.queried` and `core.module.run`. Standalone: `KOMBINAT_DATA=/abs/dir php -f modules/memory5/src/cli.php -- status`, with `KOMBINAT_CONFIG` holding a JSON overlay of the config.
