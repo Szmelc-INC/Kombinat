@@ -47,7 +47,21 @@ sync = true
 # array of strings, default [] — extra RE2 patterns whose matches are redacted from answers, on top of the built-in secret shapes.
 patterns = []
 
-# The agents, until the fleet module (queue R10) keeps the registry. An array of tables: a list in
+[fleet]
+# string, default "fleet" — the module asked for an agent when a job is queued (`--json show NAME` over the bus);
+# its answer is final. "" = off: only the agents list below. The list is also used when there is no bus or that
+# module cannot answer (disabled, missing, failed). A queued job keeps what it was given (DECISIONS.md 43).
+module = "fleet"
+
+[workdir]
+# array of clean absolute paths, default [] (off) — directories under which a full-access agent may work
+# (`enqueue --dir PATH`); never the Kombinat root, anything inside it or above it. Such a job always waits for an approval.
+roots = []
+# array of actor names, default ["cli", "web", "tui"] — the actors (KOMBINAT_ACTOR) that may choose a directory;
+# a run by hand without the core counts as the human.
+actors = ["cli", "web", "tui"]
+
+# The worker's own agents: used when fleet.module is "" or cannot answer. An array of tables: a list in
 # config/worker.toml or config/worker.local.toml replaces this one whole (keep echo if you want it).
 #   name            kebab-case, unique
 #   command         argv, run without a shell; the prompt arrives on stdin, the answer is stdout

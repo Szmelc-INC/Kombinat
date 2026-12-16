@@ -17,8 +17,10 @@ type Worker struct {
 	Store Store
 	Bus   *Bus
 	Actor string
-	Name  string
-	Logf  func(format string, a ...any)
+	// RawActor is KOMBINAT_ACTOR as given; "" is a run by hand (the human).
+	RawActor string
+	Name     string
+	Logf     func(format string, a ...any)
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -70,7 +72,14 @@ type EnqueueRequest struct {
 	Task     int64
 	Title    string
 	Priority int
+	Model    string
+	Effort   string
+	Dir      string
 }
+
+// gated reports whether a job waits for an approval: its tier is gated, or
+// it runs in a directory of its own.
+func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" }
 
 func cleanPrompt(p string, max int) (string, error) {
 	p = strings.TrimSpace(p)
@@ -119,9 +128,27 @@ func TaskPrompt(t task) string {
 }
 
 func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
-	a, ok := w.Cfg.Agent(r.Agent)
-	if !ok {
-		return nil, fail(exitNotFound, "no agent %q in the worker's config (agents)", r.Agent)
+	a, note, err := w.LookupAgent(r.Agent)
+	if err != nil {
+		return nil, err
+	}
+	if note != "" {
+		w.Logf("agent %s from the worker's own list: %s", a.Name, note)
+	}
+	if err := checkParams(a, r.Model, r.Effort); err != nil {
+		return nil, err
+	}
+	dir := ""
+	if r.Dir != "" {
+		switch {
+		case a.Access != "full":
+			return nil, fail(exitUsage, "--dir: agent %s is not a full-access fleet agent; it runs in an empty directory", a.Name)
+		case !w.Human():
+			return nil, fail(exitConfig, "--dir: actor %s may not choose a directory (workdir.actors)", w.Actor)
+		}
+		if dir, err = w.CheckDir(r.Dir); err != nil {
+			return nil, err
+		}
 	}
 	if r.Priority < -100 || r.Priority > 100 {
 		return nil, fail(exitUsage, "--priority must be -100..100")
@@ -151,12 +178,14 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if title == "" {
 		title = cleanLine(w.Cfg.Scrub(strings.SplitN(prompt, "\n", 2)[0]), 80)
 	}
-	gated := w.Cfg.Gated(a.Tier)
+	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, Title: title, Priority: r.Priority,
+		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
+		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
+		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort}
+	gated := w.gated(j)
 	if gated && !w.Bus.Has() {
 		return nil, fail(exitConfig, "agent %s has tier %s, which waits for an approval: run through kombinat with the modules.call grant", r.Agent, a.Tier)
 	}
-	j := &Job{Agent: r.Agent, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, Title: title, Priority: r.Priority,
-		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now()}
 	if gated {
 		j.State = StatePending
 	}
@@ -185,8 +214,13 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		return nil, err
 	}
 	if gated {
-		cmd, _ := json.Marshal(a.Command)
-		detail := fmt.Sprintf("worker job %d\nagent: %s (adapter %s, tier %s)\ncommand: %s\n", j.ID, j.Agent, j.Adapter, j.Tier, cmd)
+		cmd, _ := json.Marshal(j.Command)
+		detail := fmt.Sprintf("worker job %d\nagent: %s (adapter %s, tier %s, from %s)\ncommand: %s\n", j.ID, j.Agent, j.Adapter, j.Tier, j.Source, cmd)
+		if j.Dir != "" {
+			detail += fmt.Sprintf("directory: %s (the agent works here with full access)\n", j.Dir)
+		} else {
+			detail += "directory: an empty one of its own\n"
+		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)
 		}
@@ -226,7 +260,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			return nil, err
 		}
 	}
-	w.emit("enqueued", j, fmt.Sprintf("job %d for agent %s queued: %s", j.ID, j.Agent, j.Title), map[string]any{"prompt_bytes": j.PromptBytes, "priority": j.Priority})
+	w.emit("enqueued", j, fmt.Sprintf("job %d for agent %s queued: %s", j.ID, j.Agent, j.Title), j.snapshotPayload(map[string]any{"prompt_bytes": j.PromptBytes, "priority": j.Priority}))
 	w.syncTask(j, StateQueued)
 	return j, nil
 }
@@ -279,17 +313,20 @@ func (w *Worker) Cancel(id int64, reason string) (*Job, bool, error) {
 // ---- limits and claims ------------------------------------------------------------
 
 type counts struct {
-	total          int
-	agent, adapter map[string]int
+	total               int
+	agent, adapter, dir map[string]int
 }
 
 func countRunning(d *storeDoc) counts {
-	c := counts{agent: map[string]int{}, adapter: map[string]int{}}
+	c := counts{agent: map[string]int{}, adapter: map[string]int{}, dir: map[string]int{}}
 	for _, j := range d.Jobs {
 		if j.State == StateRunning {
 			c.total++
 			c.agent[j.Agent]++
 			c.adapter[j.Adapter]++
+			if j.Dir != "" {
+				c.dir[j.Dir]++
+			}
 		}
 	}
 	return c
@@ -306,6 +343,9 @@ func (w *Worker) waitReason(j *Job, c counts) string {
 	}
 	if n, ok := w.Cfg.AdapterLimit(j.Adapter); ok && c.adapter[j.Adapter] >= n {
 		return fmt.Sprintf("adapter %s runs %d job(s) (limits.per_adapter)", j.Adapter, c.adapter[j.Adapter])
+	}
+	if j.Dir != "" && c.dir[j.Dir] > 0 {
+		return fmt.Sprintf("another job runs in %s", j.Dir)
 	}
 	return ""
 }
@@ -347,13 +387,26 @@ func (w *Worker) claim() (*claimed, error) {
 			}
 			j.State, j.Worker, j.Started = StateRunning, w.Name, now()
 			c = &claimed{job: *j}
-			a, ok := w.Cfg.Agent(j.Agent)
+			a, ok := j.snapshot(), true
+			if len(j.Command) == 0 { // queued before snapshots: the worker's own list
+				a, ok = w.Cfg.Agent(j.Agent)
+			}
+			dirErr := ""
+			if j.Dir != "" {
+				if got, err := w.CheckDir(j.Dir); err != nil {
+					dirErr = err.Error()
+				} else if got != j.Dir {
+					dirErr = "it now resolves to " + got
+				}
+			}
 			switch {
 			case !ok:
 				c.refused = fmt.Sprintf("agent %s is no longer configured", j.Agent)
 			case a.Tier != j.Tier:
 				c.refused = fmt.Sprintf("agent %s changed tier from %s to %s since the job was queued", j.Agent, j.Tier, a.Tier)
-			case w.Cfg.Gated(j.Tier) && j.Approval == 0:
+			case dirErr != "":
+				c.refused = fmt.Sprintf("directory %s changed since the job was queued: %s", j.Dir, dirErr)
+			case w.gated(j) && j.Approval == 0:
 				c.refused = fmt.Sprintf("tier %s now waits for an approval, and this job has none", j.Tier)
 			default:
 				c.agent = a

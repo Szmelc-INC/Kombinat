@@ -53,9 +53,13 @@ func exitCode(err error) int {
 
 const help = `worker — claims queued agent jobs and runs them within limits; answers are data, never run
 
-  agents                                       the configured agents and whether their program is found
+  agents                                       the worker's own agents (used when the fleet cannot answer)
   enqueue AGENT (--prompt TEXT | --stdin | --task ID) [--title TEXT] [--priority N]
-                                               queue a job; a gated tier asks approvals first
+          [--model M] [--effort E] [--dir PATH]
+                                               queue a job for an agent of the fleet registry; a gated
+                                               tier asks approvals first; --model/--effort pick from the
+                                               agent's allow-lists; --dir runs a full-access agent there
+                                               (humans only, inside workdir.roots, always approved first)
   list [--state STATE] [--limit N]             jobs, newest first
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
@@ -81,11 +85,12 @@ func setup(stderr io.Writer) (*Worker, error) {
 	if err != nil {
 		return nil, err
 	}
-	actor := os.Getenv("KOMBINAT_ACTOR")
+	raw := os.Getenv("KOMBINAT_ACTOR")
+	actor := raw
 	if actor == "" {
 		actor = "local"
 	}
-	return &Worker{Cfg: cfg, Store: Store{Dir: os.Getenv("KOMBINAT_DATA")}, Bus: NewBus(), Actor: actor,
+	return &Worker{Cfg: cfg, Store: Store{Dir: os.Getenv("KOMBINAT_DATA")}, Bus: NewBus(), Actor: actor, RawActor: raw,
 		Name: fmt.Sprintf("w%d", os.Getpid()),
 		Logf: func(f string, a ...any) { fmt.Fprintf(stderr, "worker: "+f+"\n", a...) }}, nil
 }
@@ -268,14 +273,19 @@ func (c *cli) agents(args []string) error {
 }
 
 func (c *cli) enqueue(args []string) error {
-	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority"}, []string{"--stdin"})
+	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority", "--model", "--effort", "--dir"}, []string{"--stdin"})
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
 		return fail(exitUsage, "enqueue needs one agent name")
 	}
-	r := EnqueueRequest{Agent: pos[0], Prompt: f["--prompt"], Title: f["--title"]}
+	r := EnqueueRequest{Agent: pos[0], Prompt: f["--prompt"], Title: f["--title"], Model: f["--model"], Effort: f["--effort"], Dir: f["--dir"]}
+	for _, k := range []string{"--model", "--effort", "--dir"} {
+		if v, ok := f[k]; ok && v == "" {
+			return fail(exitUsage, "%s needs a value", k)
+		}
+	}
 	sources := 0
 	for _, k := range []string{"--prompt", "--task", "--stdin"} {
 		if _, ok := f[k]; ok {
@@ -394,6 +404,14 @@ func (c *cli) show(args []string) error {
 		}
 		line("state", j.State)
 		line("agent", fmt.Sprintf("%s (adapter %s, tier %s)", j.Agent, j.Adapter, j.Tier))
+		if len(j.Command) > 0 {
+			cmd, _ := json.Marshal(j.Command)
+			line("command", string(cmd))
+			line("source", j.Source)
+		}
+		if j.Dir != "" {
+			line("directory", j.Dir)
+		}
 		if j.Task != 0 {
 			line("task", strconv.FormatInt(j.Task, 10))
 		}

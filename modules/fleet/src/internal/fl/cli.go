@@ -264,6 +264,8 @@ func (c *cli) show(args []string) error {
 		line("driver", dash(a.Driver))
 		line("model", dash(a.Model))
 		line("effort", dash(a.Effort))
+		line("models", dash(strings.Join(a.Models, " ")))
+		line("efforts", dash(strings.Join(a.Efforts, " ")))
 		line("access", a.Access)
 		line("tier", a.Tier)
 		line("pool", a.Pool)
