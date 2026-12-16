@@ -35,7 +35,9 @@ type Fleet struct {
 	Dir   string // the adapters directory
 	Bus   *Bus
 	Actor string
-	Logf  func(string, ...any)
+	// rawActor is KOMBINAT_ACTOR as given; "" is a run by hand (the human).
+	rawActor string
+	Logf     func(string, ...any)
 }
 
 func (f *Fleet) adaptersDir() string {

@@ -21,6 +21,7 @@ const (
 	exitNotFound = 3
 	exitConflict = 4
 	exitConfig   = 5
+	exitDenied   = 7
 )
 
 type failure struct {
@@ -54,7 +55,8 @@ const help = `fleet — the agent registry: configured, discovered and module ag
 
   --json before the command prints JSON. probe, probes and now need the modules.call grant;
   stats and meter need events.read. Agents run only through the worker module.
-  Exit codes: 0 ok, 1 internal, 2 usage, 3 not found, 4 conflict, 5 config.
+  scan --write and --clear are for the actors of gates.scan_actors (the humans' interfaces).
+  Exit codes: 0 ok, 1 internal, 2 usage, 3 not found, 4 conflict, 5 config, 7 forbidden.
 `
 
 type cli struct {
@@ -68,7 +70,8 @@ func setup(stderr io.Writer) (*Fleet, error) {
 	if err != nil {
 		return nil, err
 	}
-	actor := os.Getenv("KOMBINAT_ACTOR")
+	raw := os.Getenv("KOMBINAT_ACTOR")
+	actor := raw
 	if actor == "" {
 		actor = "local"
 	}
@@ -77,7 +80,7 @@ func setup(stderr io.Writer) (*Fleet, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Fleet{Cfg: cfg, Data: os.Getenv("KOMBINAT_DATA"), Dir: filepath.Join(wd, "adapters"), Bus: NewBus(), Actor: actor,
+	return &Fleet{Cfg: cfg, Data: os.Getenv("KOMBINAT_DATA"), Dir: filepath.Join(wd, "adapters"), Bus: NewBus(), Actor: actor, rawActor: raw,
 		Logf: func(f string, a ...any) { fmt.Fprintf(stderr, "fleet: "+f+"\n", a...) }}, nil
 }
 
@@ -286,6 +289,10 @@ func (c *cli) scan(args []string) error {
 	}
 	if len(pos) > 0 || (f["--write"] != "" && f["--clear"] != "") {
 		return fail(exitUsage, "scan takes --write or --clear")
+	}
+	// Keeping a scan adds or removes runnable agents: only the humans' interfaces may.
+	if a := c.f.rawActor; (f["--write"] != "" || f["--clear"] != "") && a != "" && !slices.Contains(c.f.Cfg.Gates.ScanActors, a) {
+		return fail(exitDenied, "only %s may keep or clear a scan; this run is by %s", strings.Join(c.f.Cfg.Gates.ScanActors, ", "), a)
 	}
 	if f["--clear"] != "" {
 		if err := c.f.WriteScan(nil); err != nil {

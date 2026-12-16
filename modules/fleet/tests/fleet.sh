@@ -77,6 +77,8 @@ scan() { (cd "$here" && PATH="$root/fakebin:$PATH" KOMBINAT_DATA="$root/sa" KOMB
 expect 0 scan --json scan
 [[ $(jq -r '[.found[].name] | join(",")' <<<"$out") == "claude,claude-full,codex,codex-full,gemini,gemini-full" ]] || fail "scan: $out"
 [[ $(jq -r '.written' <<<"$out") == false && ! -e $root/sa/discovered.json ]] || fail "scan without --write kept something"
+KOMBINAT_ACTOR=agent-x expect 7 scan scan --write
+[[ ! -e $root/sa/discovered.json ]] || fail "a refused scan --write wrote"
 expect 0 scan scan --write
 [[ $(stat -c %a "$root/sa/discovered.json") == 600 ]] || fail "discovered.json mode"
 expect 0 scan --json agents
@@ -96,7 +98,7 @@ expect 3 fl show nobody
 mkdir -p "$root/modules" "$root/config"
 for m in fleet worker; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show fleet)
-for k in registry sources discover probe stats meter agents; do
+for k in registry sources discover probe stats meter gates agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/fl" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 # kit: a module that ships one agent and one it may not

@@ -44,6 +44,11 @@ limit_pattern = '(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)'
 # number (0, 1], default 0.75 — the share of a cap used at which a pool is low.
 low_ratio = 0.75
 
+[gates]
+# array of actor names, default ["cli", "web", "tui"] — the actors (KOMBINAT_ACTOR) that may scan --write or --clear;
+# a run by hand without the core counts as the human.
+scan_actors = ["cli", "web", "tui"]
+
 # The configured agents. A list in config/fleet.toml or config/fleet.local.toml replaces this one whole.
 #   name            kebab-case, unique
 #   description     one line, at most 300 bytes

@@ -12,4 +12,4 @@ license: MIT
 3. Check: `-- --json probe NAME` queues a one-word question through the worker; `-- --json probes` gives the verdict (`ready`, `answered`, `failed`, `cancelled`, `pending`).
 4. History: `-- --json stats [--days N]`: jobs, success rate and mean time per agent.
 5. Hand work over with the worker module (`worker enqueue AGENT ...`), never by running an agent's command yourself.
-6. Boundaries: `ASSERTIONS.md`. You cannot add or change agents; `scan --write` only when the human asks.
+6. Boundaries: `ASSERTIONS.md`. You cannot add or change agents, and `scan --write` or `--clear` is refused to you (exit 7): ask the human.

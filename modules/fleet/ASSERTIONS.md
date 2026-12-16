@@ -6,6 +6,7 @@
 - Invariant: the fleet runs no agent. `probe` queues through the worker over the module bus, so the worker's gate, limits and redaction apply; check: every probe has a `worker.enqueued` event with `requested_by` `module:fleet`.
 - Invariant: a probe's answer is only compared with `probe.expect`; no fleet output, file or event carries it.
 - Invariant: the registry merges config, then `sources.modules`, then `discovered.json`; the first source wins a name and a shadowed entry is a warning, never a replacement.
+- Precondition: `scan --write` and `scan --clear` are refused with exit 7, before anything is written, unless `KOMBINAT_ACTOR` is empty (a run by hand) or in `gates.scan_actors`.
 - Invariant: `scan` reads `PATH` and the loopback Ollama URL only; it writes `KOMBINAT_DATA/discovered.json` only with `--write` or `--clear`, and each such write emits one `fleet.scanned`.
 - Invariant: `stats`, `meter` and `now` only read (worker events and worker lists); the meter blocks nothing.
 - Invariant: state files (`discovered.json`, `probes.json`) change only under an exclusive `flock` and are replaced by a rename, mode 0600.

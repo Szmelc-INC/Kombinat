@@ -29,6 +29,7 @@
       "meter.cooldown_minutes",
       "meter.limit_pattern",
       "meter.low_ratio",
+      "gates.scan_actors",
       "agents"
     ]
   },

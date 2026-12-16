@@ -93,6 +93,9 @@ type Config struct {
 		LimitPattern    string   `json:"limit_pattern"`
 		LowRatio        float64  `json:"low_ratio"`
 	} `json:"meter"`
+	Gates struct {
+		ScanActors []string `json:"scan_actors"`
+	} `json:"gates"`
 	Agents []Spec `json:"agents"`
 
 	caps    map[string]Cap
@@ -111,6 +114,7 @@ func Defaults() Config {
 	c.Meter.Caps, c.Meter.CooldownMinutes = []string{}, 30
 	c.Meter.LimitPattern = `(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)`
 	c.Meter.LowRatio = 0.75
+	c.Gates.ScanActors = []string{"cli", "web", "tui"}
 	c.Agents = []Spec{{Name: "echo", Description: "Test agent: answers with its prompt.", Kind: "test",
 		Driver: "echo", Model: "", Effort: "", Access: "read", Command: []string{}, Tier: "read",
 		TimeoutSeconds: 60, PassEnv: []string{}, Pool: "echo"}}
@@ -199,6 +203,11 @@ func (c *Config) check() error {
 	c.limitRe = re
 	if r := c.Meter.LowRatio; r <= 0 || r > 1 {
 		return bad("meter.low_ratio", "%g is outside (0, 1]", r)
+	}
+	for _, a := range c.Gates.ScanActors {
+		if !nameRe.MatchString(a) {
+			return bad("gates.scan_actors", "%q is not a kebab-case actor", a)
+		}
 	}
 	seen := map[string]bool{}
 	for i := range c.Agents {
