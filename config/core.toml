@@ -7,5 +7,6 @@
 # in config/core.local.toml.
 grants = [
   "live-terminal:events.read",
+  "memory5:schedule",
   "notifications:env",
 ]
