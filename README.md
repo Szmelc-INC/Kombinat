@@ -61,6 +61,7 @@ The full check — lint, build, unit tests and the end-to-end smoke test — is 
 | Policies | A policy layer: risk thresholds and layered access control |
 | Capabilities | An agent can only act where a capability is explicitly registered |
 | Memory 5 | Memory, logs and database: RAG, vector store, journal, logs, user memories |
+| Wiki | Raw folders into one wiki article each, by any agent from one prompt (`modules/wiki/WIKI.md`); memory5 indexes the articles |
 | Modular Interfaces | Configurable WebUI/TUI/CLI: the interface library other modules bind to |
 | Discord Bot | A two-way control channel: rich embeds, backend logs, tickets; owner-configured |
 | Skills | Official `SKILL.md` skills any agent can use |
