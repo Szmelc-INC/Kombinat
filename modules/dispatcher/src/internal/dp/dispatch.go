@@ -196,6 +196,16 @@ func (m *Module) advance(d *Dispatch, now time.Time) []event {
 				Error string `json:"error"`
 			}
 			if err := m.Bus.CallJSON(m.Cfg.Modules.Worker, &j, "show", strconv.FormatInt(a.Job, 10)); err != nil {
+				var re *RunError
+				if errors.As(err, &re) && re.Code == exitNotFound {
+					// The worker no longer knows the job: nothing will ever finish it.
+					why := fmt.Sprintf("job %d is gone at the worker", a.Job)
+					a.JobState = "gone"
+					m.finish(d, now, StFailed, why)
+					d.step(now, m.Actor, "fail", why)
+					return append(evs, dispEvent("dispatcher.failed", d, fmt.Sprintf("Dispatch %d failed: %s", d.ID, why),
+						map[string]any{"agent": a.Agent, "job": a.Job, "reason": why}))
+				}
 				m.Logf("dispatch %d, job %d: %v", d.ID, a.Job, err)
 				return evs
 			}
