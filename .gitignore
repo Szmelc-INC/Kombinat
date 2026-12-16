@@ -11,3 +11,7 @@ PORTING.local.md
 .env*
 *.local.toml
 *.local.json
+
+# The maintainers' local notes.
+/TODO.md
+.*.swp
