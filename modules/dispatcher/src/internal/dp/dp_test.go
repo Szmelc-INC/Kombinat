@@ -62,6 +62,44 @@ func TestNeedFor(t *testing.T) {
 	if _, err := c.NeedFor(NeedIn{Size: "XXL"}); err == nil {
 		t.Error("a bad size passed")
 	}
+	// A working directory lets work that changes files through, and goes with nothing else.
+	c.Need.NoWorkdir = "hold"
+	if n, err := c.NeedFor(NeedIn{Hint: "code", Dir: true}); err != nil || n.Hold != "" || n.Needs != "full" || n.Downgraded {
+		t.Errorf("code with a dir: %+v %v", n, err)
+	}
+	if _, err := c.NeedFor(NeedIn{Hint: "write", Dir: true}); err == nil || !strings.Contains(err.Error(), "needs full") {
+		t.Errorf("a dir with work that needs no full tools: %v", err)
+	}
+}
+
+func TestDirRefusal(t *testing.T) {
+	d := &Dispatch{Dir: "/home/me/app"}
+	for _, tc := range []struct {
+		code int
+		msg  string
+		want bool
+	}{
+		{exitConfig, "worker: --dir: actor module:dispatcher may not choose a directory (workdir.actors)", true},
+		{exitConfig, "worker: workdir.roots is empty, so no job runs in a directory of its own", true},
+		{exitUsage, "worker: --dir /x is not a directory", true},
+		{exitConfig, "worker: agent coder cannot run here: claude not on PATH", false},
+		{exitInternal, "worker: --dir oddly", false},
+	} {
+		if got := dirRefusal(d, &RunError{Module: "worker", Code: tc.code, Msg: tc.msg}); got != tc.want {
+			t.Errorf("%d %q: got %v", tc.code, tc.msg, got)
+		}
+	}
+	if dirRefusal(&Dispatch{}, &RunError{Code: exitConfig, Msg: "worker: --dir: x"}) {
+		t.Error("a dispatch without a dir never has a dir refusal")
+	}
+	for _, p := range []string{"", "app", "/a/../b", "/a/", "/a\nb"} {
+		if checkDir(p) == nil {
+			t.Errorf("checkDir(%q) passed", p)
+		}
+	}
+	if err := checkDir("/home/me/app"); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestChooseRefusesAndScores(t *testing.T) {

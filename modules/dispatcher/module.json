@@ -1,8 +1,8 @@
 {
   "name": "dispatcher",
   "display_name": "Dispatcher",
-  "version": "0.1.0",
-  "description": "Picks the agent for each job with a score shown part by part, skips agents the fleet cannot run, pools out of allowance or cooling down and agents the router's rules refuse, queues the work at the worker, and retries a failed job on another agent.",
+  "version": "0.2.0",
+  "description": "Picks the agent for each job with a score shown part by part, skips agents the fleet cannot run, pools out of allowance or cooling down and agents the router's rules refuse, queues the work at the worker (in a project directory for work that changes files), and retries a failed job on another agent.",
   "depends": [],
   "provides": {
     "api": [],
@@ -38,6 +38,7 @@
       "modules.worker",
       "gates.human_actors",
       "gates.tick_actors",
+      "gates.dir_actors",
       "keep.dispatches",
       "catalog",
       "rules"

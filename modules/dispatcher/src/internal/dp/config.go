@@ -107,6 +107,7 @@ type Config struct {
 	Gates struct {
 		HumanActors []string `json:"human_actors"`
 		TickActors  []string `json:"tick_actors"`
+		DirActors   []string `json:"dir_actors"`
 	} `json:"gates"`
 	Keep struct {
 		Dispatches int `json:"dispatches"`
@@ -158,6 +159,7 @@ func Defaults() Config {
 	c.Modules.Fleet, c.Modules.Worker = "fleet", "worker"
 	c.Gates.HumanActors = []string{"cli", "web", "tui"}
 	c.Gates.TickActors = []string{"core:schedule"}
+	c.Gates.DirActors = []string{}
 	c.Keep.Dispatches = 1000
 	small := []string{"classify", "extract", "summarize", "translate", "chat"}
 	c.Catalog = []Entry{
@@ -296,7 +298,7 @@ func (c *Config) check() error {
 			return bad(k, "%q is not another module's name", v)
 		}
 	}
-	for k, list := range map[string][]string{"gates.human_actors": c.Gates.HumanActors, "gates.tick_actors": c.Gates.TickActors} {
+	for k, list := range map[string][]string{"gates.human_actors": c.Gates.HumanActors, "gates.tick_actors": c.Gates.TickActors, "gates.dir_actors": c.Gates.DirActors} {
 		for _, a := range list {
 			if !actorRe.MatchString(a) {
 				return bad(k, "%q is not an actor name", a)

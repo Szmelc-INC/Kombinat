@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -120,6 +121,7 @@ type Request struct {
 	Params   map[string]string
 	Priority string
 	Task     string
+	Dir      string // a working directory the caller gave; the worker checks it and stamps every job
 }
 
 // Enqueue records the work and hands it to an agent at once when one can
@@ -134,7 +136,7 @@ func (m *Module) Enqueue(r Request, now time.Time) (View, error) {
 	var out View
 	var evs []event
 	err := m.Store.Update(func(doc *storeDoc) (bool, error) {
-		d := &Dispatch{ID: doc.NextID, Title: r.Title, Status: StWaiting, Need: r.Need, Params: r.Params, Priority: r.Priority, Task: r.Task,
+		d := &Dispatch{ID: doc.NextID, Title: r.Title, Status: StWaiting, Need: r.Need, Params: r.Params, Priority: r.Priority, Task: r.Task, Dir: r.Dir,
 			PromptBytes: len(r.Prompt), Attempts: []Attempt{}, NextTry: stamp(now), RequestedBy: m.Actor, Created: stamp(now)}
 		if r.Agent != m.Cfg.Auto {
 			d.Forced = r.Agent
@@ -146,6 +148,9 @@ func (m *Module) Enqueue(r Request, now time.Time) (View, error) {
 		note := fmt.Sprintf("role %s, complexity %d, needs %s", d.Need.Role, d.Need.Complexity, d.Need.Needs)
 		if d.Forced != "" {
 			note += ", agent " + d.Forced + " chosen by the caller"
+		}
+		if d.Dir != "" {
+			note += ", in " + d.Dir
 		}
 		d.step(now, m.Actor, "queue", note)
 		doc.Dispatches = append(doc.Dispatches, d)
@@ -163,6 +168,9 @@ func dispEvent(action string, d *Dispatch, summary string, extra map[string]any)
 	p := map[string]any{"dispatch": d.ID, "title": d.Title, "status": d.Status, "need": d.Need, "attempts": len(d.Attempts), "requested_by": d.RequestedBy}
 	if d.Forced != "" {
 		p["forced"] = d.Forced
+	}
+	if d.Dir != "" {
+		p["dir"] = d.Dir
 	}
 	for k, v := range extra {
 		p[k] = v
@@ -307,6 +315,9 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	if d.Task != "" {
 		args = append(args, "--task", d.Task)
 	}
+	if d.Dir != "" {
+		args = append(args, "--dir", d.Dir)
+	}
 	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now)}
 	out, err := m.Bus.RunCLI(m.Cfg.Modules.Worker, args, prompt)
 	var job struct {
@@ -328,7 +339,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		at.JobState, at.Error = "refused", short(re.Msg, 300)
 		d.Attempts = append(d.Attempts, at)
 		d.step(now, m.Actor, "refused", fmt.Sprintf("the worker refused %s: %s", p.Agent, at.Error))
-		if m.canRetry(d) {
+		if !dirRefusal(d, re) && m.canRetry(d) {
 			return nil, true
 		}
 		why := fmt.Sprintf("the worker refused %s: %s", p.Agent, at.Error)
@@ -463,4 +474,19 @@ func (m *Module) Cancel(id int64, reason string, now time.Time) (View, error) {
 	})
 	m.emit(evs)
 	return out, err
+}
+
+// dirRefusal reports whether the worker refused the dispatch's directory, not
+// the agent: the worker's config (workdir.actors, workdir.roots, the guarded
+// Kombinat root) or the path itself, which another agent would meet the same
+// way. Such a refusal ends the dispatch instead of trying every full agent.
+func dirRefusal(d *Dispatch, re *RunError) bool {
+	if d.Dir == "" || (re.Code != exitUsage && re.Code != exitConfig) {
+		return false
+	}
+	_, msg, ok := strings.Cut(re.Msg, ": ") // the worker prints "worker: ERROR"
+	if !ok {
+		msg = re.Msg
+	}
+	return strings.HasPrefix(msg, "--dir") || strings.HasPrefix(msg, "workdir.")
 }

@@ -121,6 +121,10 @@ worker = "worker"
 human_actors = ["cli", "web", "tui"]
 # array of actor names, default ["core:schedule"] — the actors besides the human that may run tick.
 tick_actors = ["core:schedule"]
+# array of actor names, default [] — the actors besides the human that may give enqueue a --dir
+# (a project directory for work that changes files). The worker checks the directory again and
+# lets the dispatcher give one only when its workdir.actors lists module:dispatcher.
+dir_actors = []
 
 [keep]
 # integer 10-100000, default 1000 — dispatches kept; the oldest finished ones go first.

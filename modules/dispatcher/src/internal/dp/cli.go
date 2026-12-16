@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,9 +52,11 @@ const maxPrompt = 1 << 20
 const help = `dispatcher — who does the work: picks the agent for each job, part by part, and retries elsewhere
 
   enqueue AGENT (--stdin | --prompt TEXT) [--title T] [--model M] [--effort E] [--priority N]
-          [--task ID] [NEED]      queue work like the worker's enqueue; AGENT auto (config auto) =
-                                the dispatcher picks, any other name = that agent, never another
-  pick [NEED] [--agent NAME] [--exclude A,B] [--attempt N]
+          [--task ID] [--dir PATH] [NEED]   queue work like the worker's enqueue; AGENT auto (config
+                                auto) = the dispatcher picks, any other name = that agent, never
+                                another; --dir PATH (the human's, or gates.dir_actors) = work that
+                                changes files runs there, at a full-access agent, after a stamp
+  pick [NEED] [--dir PATH] [--agent NAME] [--exclude A,B] [--attempt N]
                                 who would get the work now, every candidate's score or reason
   show ID                       one dispatch: reads its job, retries a failed one elsewhere, sends a
                                 waiting one when an agent can take it
@@ -181,12 +184,27 @@ func (c *cli) dispatch(cmd string, args []string) error {
 
 var needFlags = []string{"--hint", "--category", "--size", "--role", "--needs", "--complexity"}
 
-func (c *cli) need(f map[string]string) (Need, error) {
+func (c *cli) need(f map[string]string, dir bool) (Need, error) {
 	cx, err := intFlag(f, "--complexity", 0, 1, 5)
 	if err != nil {
 		return Need{}, err
 	}
-	return c.m.Cfg.NeedFor(NeedIn{Hint: f["--hint"], Category: f["--category"], Size: f["--size"], Role: f["--role"], Complexity: cx, Needs: f["--needs"]})
+	return c.m.Cfg.NeedFor(NeedIn{Hint: f["--hint"], Category: f["--category"], Size: f["--size"], Role: f["--role"], Complexity: cx, Needs: f["--needs"], Dir: dir})
+}
+
+// checkDir takes a working directory only in a plain shape: an absolute, clean
+// path of printable UTF-8. Where it may be (workdir.roots, never the Kombinat
+// root) is the worker's to say, at enqueue and again at claim.
+func checkDir(p string) error {
+	switch {
+	case p == "" || len(p) > 4096 || !utf8.ValidString(p):
+		return fail(exitUsage, "--dir must be a path of at most 4096 bytes of UTF-8")
+	case !filepath.IsAbs(p) || filepath.Clean(p) != p:
+		return fail(exitUsage, "--dir %q must be an absolute, clean path", p)
+	case strings.IndexFunc(p, unicode.IsControl) >= 0:
+		return fail(exitUsage, "--dir must not hold control characters")
+	}
+	return nil
 }
 
 func (c *cli) enqueue(args []string) error {
@@ -200,8 +218,14 @@ func (c *cli) enqueue(args []string) error {
 	if !nameRe.MatchString(pos[0]) {
 		return fail(exitUsage, "%q is not an agent name", pos[0])
 	}
-	if _, ok := f["--dir"]; ok {
-		return fail(exitUsage, "--dir is the human's at the worker: queue work that changes files there (worker enqueue --dir)")
+	dir, hasDir := f["--dir"]
+	if hasDir {
+		if !c.m.Human && !slices.Contains(c.m.Cfg.Gates.DirActors, c.m.Actor) {
+			return fail(exitDenied, "--dir is the human's or an actor's of gates.dir_actors: %s may not", c.m.Actor)
+		}
+		if err := checkDir(dir); err != nil {
+			return err
+		}
 	}
 	_, hasStdin := f["--stdin"]
 	_, hasPrompt := f["--prompt"]
@@ -248,11 +272,11 @@ func (c *cli) enqueue(args []string) error {
 			}
 		}
 	}
-	n, err := c.need(f)
+	n, err := c.need(f, hasDir)
 	if err != nil {
 		return err
 	}
-	v, err := c.m.Enqueue(Request{Agent: pos[0], Title: title, Prompt: prompt, Need: n, Params: params, Priority: f["--priority"], Task: f["--task"]}, c.now)
+	v, err := c.m.Enqueue(Request{Agent: pos[0], Title: title, Prompt: prompt, Need: n, Params: params, Priority: f["--priority"], Task: f["--task"], Dir: dir}, c.now)
 	if err != nil {
 		return err
 	}
@@ -267,14 +291,20 @@ func (c *cli) enqueue(args []string) error {
 }
 
 func (c *cli) pick(args []string) error {
-	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort"}, needFlags...), nil)
+	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort", "--dir"}, needFlags...), nil)
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
 		return fail(exitUsage, "pick takes only flags")
 	}
-	n, err := c.need(f)
+	_, hasDir := f["--dir"]
+	if hasDir {
+		if err := checkDir(f["--dir"]); err != nil {
+			return err
+		}
+	}
+	n, err := c.need(f, hasDir)
 	if err != nil {
 		return err
 	}
@@ -388,6 +418,9 @@ func (c *cli) showText(v View) {
 		fmt.Fprintf(c.out, ", agent %s chosen by the caller", v.Forced)
 	}
 	fmt.Fprintln(c.out)
+	if v.Dir != "" {
+		fmt.Fprintln(c.out, "directory:", v.Dir)
+	}
 	if v.Reason != "" {
 		fmt.Fprintln(c.out, "reason:", v.Reason)
 	}
