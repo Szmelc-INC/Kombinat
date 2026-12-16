@@ -636,7 +636,7 @@ func (m *Module) instructions(count int, focus string, lenses []string) string {
 	}
 	b.WriteString("- Learn from the feedback: avoid what the human rejected and why, lean towards what was approved, follow the human's edits; never repeat a title already proposed, not even reworded.\n")
 	b.WriteString("- Every proposal names a concrete first step someone could start today.\n")
-	b.WriteString("- Draft more than you need, then keep only the best.\n")
+	b.WriteString("- Weigh more ideas than asked for and return only the strongest.\n")
 	if len(lenses) > 0 {
 		b.WriteString("\nLook at the data through these lenses this time:\n")
 		for _, l := range lenses {

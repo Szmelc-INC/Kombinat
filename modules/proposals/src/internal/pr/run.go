@@ -49,40 +49,53 @@ type agentInfo struct {
 	Missing string `json:"missing"`
 }
 
-// checkAgent asks the fleet for the agent's tier before any data is packed.
-func (m *Module) checkAgent(agent string) error {
+// checkAgent asks the fleet for the agent's tier before any data is packed
+// and returns it; "" when modules.fleet is off.
+func (m *Module) checkAgent(agent string) (string, error) {
 	f := m.Cfg.Modules.Fleet
 	if f == "" {
-		return nil
+		return "", nil
 	}
 	var a agentInfo
 	if err := m.Bus.CallJSON(f, &a, "show", agent); err != nil {
 		var re *RunError
 		if errors.As(err, &re) && re.Code == exitNotFound {
-			return fail(exitNotFound, "agent %s: the fleet does not know it", agent)
+			return "", fail(exitNotFound, "agent %s: the fleet does not know it", agent)
 		}
-		return fail(exitConfig, "agent %s: cannot ask the fleet (%s) for its tier: %v", agent, f, err)
+		return "", fail(exitConfig, "agent %s: cannot ask the fleet (%s) for its tier: %v", agent, f, err)
 	}
 	if a.Found != nil && !*a.Found {
-		return fail(exitConfig, "agent %s cannot run here: %s", agent, dash(a.Missing))
+		return "", fail(exitConfig, "agent %s cannot run here: %s", agent, dash(a.Missing))
 	}
 	if !slices.Contains(m.Cfg.Gates.AgentTiers, a.Tier) {
-		return fail(exitDenied, "agent %s is tier %q; gates.agent_tiers allows %s (the pack holds private data and a stamp would copy it into the log)",
+		return "", fail(exitDenied, "agent %s is tier %q; gates.agent_tiers allows %s (the pack holds private data and a stamp would copy it into the log)",
 			agent, a.Tier, strings.Join(m.Cfg.Gates.AgentTiers, ", "))
 	}
-	return nil
+	return a.Tier, nil
+}
+
+// workerConf is what the proposer needs of the worker's config.
+type workerConf struct {
+	Queue struct {
+		PromptMaxBytes int `json:"prompt_max_bytes"`
+	} `json:"queue"`
+	Gate struct {
+		Tiers []string `json:"tiers"`
+	} `json:"gate"`
+}
+
+// workerConfig reads the worker's config; ok is false when it cannot.
+func (m *Module) workerConfig() (workerConf, bool) {
+	var cfg workerConf
+	if err := m.Bus.CallJSON(m.Cfg.Modules.Worker, &cfg, "config"); err != nil {
+		return cfg, false
+	}
+	return cfg, true
 }
 
 // workerLimit is the worker's prompt cap, or 0 when it cannot be read.
 func (m *Module) workerLimit() int {
-	var cfg struct {
-		Queue struct {
-			PromptMaxBytes int `json:"prompt_max_bytes"`
-		} `json:"queue"`
-	}
-	if err := m.Bus.CallJSON(m.Cfg.Modules.Worker, &cfg, "config"); err != nil {
-		return 0
-	}
+	cfg, _ := m.workerConfig()
 	return cfg.Queue.PromptMaxBytes
 }
 
@@ -128,8 +141,13 @@ func (m *Module) Propose(o ProposeOpts) (*Run, error) {
 	if err != nil {
 		return nil, fail(exitUsage, "%v", err)
 	}
-	if err := m.checkAgent(o.Agent); err != nil {
+	tier, err := m.checkAgent(o.Agent)
+	if err != nil {
 		return nil, err
+	}
+	wc, wok := m.workerConfig()
+	if tier != "" && wok && slices.Contains(wc.Gate.Tiers, tier) {
+		return nil, fail(exitDenied, "the worker stamps tier %q (its gate.tiers): the approval would copy the pack into the log; pick an agent of an ungated tier", tier)
 	}
 	rng := m.rng()
 	lenses := drawLenses(m.Cfg.LensesList, m.Cfg.Proposer.Lenses, rng)
@@ -158,7 +176,7 @@ func (m *Module) Propose(o ProposeOpts) (*Run, error) {
 		return nil, err
 	}
 	limit := m.Cfg.Pack.MaxBytes
-	if w := m.workerLimit(); w > 0 && w < limit {
+	if w := wc.Queue.PromptMaxBytes; w > 0 && w < limit {
 		limit = w
 	}
 	pack := m.Build(fb, o.Count, focus, lenses, rng, limit)

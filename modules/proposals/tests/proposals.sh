@@ -185,6 +185,15 @@ log=$("$bin" --json log --action proposals)
 [[ $(jq -r '[.[] | select(.action == "proposals.rejected")][0].payload.reason' <<<"$log") == "music is not my thing" ]] || fail "reject payload"
 if "$bin" --json log | grep -q -e '<<<DATA' -e 'I have no ideas today' -e 'Map actions to notes'; then fail "a pack or an answer reached the log"; fi
 
+# the worker's caps: its prompt cap bounds the pack, a stamped tier is refused
+printf '[queue]\nprompt_max_bytes = 4000\n' >"$root/config/worker.toml"
+expect 0 run --json pack --count 2
+[[ $(jq -r '"\(.limit):\(.bytes <= 4000)"' <<<"$out") == "4000:true" ]] || fail "worker cap: $(jq -c '{limit, bytes}' <<<"$out")"
+printf '[gate]\ntiers = ["read", "exec"]\n' >"$root/config/worker.toml"
+expect 7 run propose --agent fake
+[[ $err == *"stamps tier \"read\""* ]] || fail "gated tier: $err"
+rm "$root/config/worker.toml"
+
 # a scheduled tick waits for the interval
 expect 0 run --json tick
 [[ $(jq -r .why <<<"$out") == "the last run started at"* ]] || fail "tick within the interval: $out"
