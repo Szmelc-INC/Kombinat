@@ -177,6 +177,57 @@ res=$(cli query --json frobnicator)
 [[ $(jq -r '.results[0].match' <<<"$res") == fts && $(jq -r '.vectors.error' <<<"$res") != "" ]] || fail "full text must answer without vectors: $res"
 unset KOMBINAT_CONFIG KOMBINAT_DATA
 
+# Sources: folders as projects (git-aware), a hidden root, the agent gate, budget-cut passes, removal.
+# shellcheck disable=SC2088 # a literal ~ is the point: memory5 expands it itself
+if command -v git >/dev/null 2>&1; then
+  export HOME=$root/shome KOMBINAT_DATA=$root/sdata
+  mkdir -p "$HOME/Projects-T/alpha/docs" "$HOME/Projects-T/beta/node_modules/x" "$HOME/.notes/.git" "$HOME/Projects-T/gamma" "$HOME/.ssh"
+  (cd "$HOME/Projects-T/alpha" && git init -q && printf '# Alpha\nThe zorblax engine.\n' >README.md && printf 'flumph docs\n' >docs/guide.md \
+    && printf 'package main\n' >main.go && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+  printf '# Beta\nquibble notes\n' >"$HOME/Projects-T/beta/NOTES.md"
+  printf 'nmjunk\n' >"$HOME/Projects-T/beta/node_modules/x/README.md"
+  printf 'garply in a hidden root\n' >"$HOME/.notes/a.md"
+  printf 'zebraquux inside .git\n' >"$HOME/.notes/.git/x.md"
+  printf 'zebraquux in .env\n' >"$HOME/.notes/.env.md"
+  for i in $(seq 1 60); do printf '# n%s\nword%s text\n' "$i" "$i" >"$HOME/Projects-T/gamma/n$i.md"; done
+  if KOMBINAT_ACTOR=claude cli source add p '~/Projects-T/' >/dev/null 2>&1; then fail "an agent must not add a source"; fi
+  set +e; KOMBINAT_ACTOR=claude cli source add p '~/Projects-T/' >/dev/null 2>&1; rc=$?; set -e
+  [[ $rc == 7 ]] || fail "agent gate exit $rc"
+  set +e; cli source add k '~/.ssh' >/dev/null 2>&1; rc=$?; set -e
+  [[ $rc == 7 ]] || fail "a denied hidden root must be refused (exit $rc)"
+  cli source add p '~/Projects-T/' --about 'Test projects' >/dev/null
+  cli source add n '~/.notes' --mode folder >/dev/null
+  before=$(cli status --json | jq -c '.docs')
+  out=$(cli source test --json p)
+  [[ $(jq -r '"\(.units):\(.files)"' <<<"$out") == "4:63" ]] || fail "source test: $out"
+  [[ $(cli status --json | jq -c '.docs') == "$before" ]] || fail "source test must write nothing"
+  # A tiny budget cuts the pass; nothing is dropped until it completes, and it resumes where it stopped.
+  for _ in $(seq 1 30); do
+    out=$(KOMBINAT_CONFIG='{"index":{"budget_seconds":1},"source_defaults":{"budget_share":0.1}}' cli index --json)
+    [[ $(cli source show --json p | jq -r .status) == complete ]] && break
+  done
+  [[ $(cli source show --json p | jq -r .status) == complete ]] || fail "a cut pass must finish over runs"
+  cli index >/dev/null
+  [[ $(cli source show --json p | jq -r .docs) == 63 && $(cli source show --json n | jq -r .docs) == 1 ]] || fail "source docs: $(cli source list)"
+  grep -q '(fts, score [0-9.]*, from p)$' <<<"$(cli query zorblax)" || fail "a source result names its source: $(cli query zorblax)"
+  [[ $(cli query --json zorblax | jq -r '.results[0].about') == 'Test projects' ]] || fail "about in JSON"
+  [[ $(cli query --json nmjunk | jq -r '.results | length') == 0 ]] || fail "node_modules must stay out"
+  [[ $(cli query --json garply | jq -r '.results | length') == 1 ]] || fail "a hidden root must be indexed"
+  no_secret_in "$KOMBINAT_DATA"/*
+  # An unchanged git project is skipped; a deleted file leaves the index after a complete pass.
+  cli source rescan p >/dev/null
+  rm "$HOME/Projects-T/beta/NOTES.md"
+  out=$(cli index --json)
+  [[ $(jq -r '.sources[] | select(.id == "p") | "\(.status):\(.stats.unchanged_units)"' <<<"$out") == complete:1 ]] || fail "git skip: $out"
+  [[ $(cli query --json quibble | jq -r '.results | length') == 0 ]] || fail "a deleted file must leave the index"
+  # Editing the about text re-reads nothing; removing a source drops its documents at once.
+  cli source edit p --about 'Other words' >/dev/null
+  [[ $(cli index --json | jq -r '.sources | length') == 0 ]] || fail "an about edit must not make a source due"
+  [[ $(cli source remove --json p | jq -r .removed_docs) == 62 ]] || fail "source remove"
+  [[ $(cli query --json zorblax | jq -r '.results | length') == 0 ]] || fail "a removed source's docs must leave"
+  unset KOMBINAT_DATA
+fi
+
 # Mesh: a throwaway root with only this module.
 mkdir -p "$root/modules" "$root/config"
 cp -R "$here" "$root/modules/memory5"
@@ -190,6 +241,8 @@ printf '[index]\nbase = "%s"\nfiles = ["notes", "secrets/root.md"]\n' "$docs" >"
 out=$("$bin" module run memory5 -- index)
 grep -q 'files: 3 seen, 3 indexed' <<<"$out" || fail "mesh index: $out"
 grep -q '^> The frobnicator needs' <<<"$("$bin" module run memory5 -- query frobnicator)" || fail "mesh query"
+"$bin" module run memory5 -- source list | grep -q '^kombinat  builtin' || fail "mesh: the built-in source: $("$bin" module run memory5 -- source list)"
+grep -q 'from kombinat)$' <<<"$("$bin" module run memory5 -- query 'Hybrid search')" || fail "mesh: the Kombinat root's docs"
 res=$(printf '{"action":"query","q":"frobnicator","limit":1}' | "$bin" module run --entrypoint api --stdin memory5)
 [[ $(jq -r '.ok, .data.results[0].source, (.data.results | length)' <<<"$res" | paste -sd ' ') == "true file 1" ]] || fail "mesh api query: $res"
 res=$(printf '{"action":"memory.add","text":"api memory, token: %s"}' "$pass" | "$bin" module run --entrypoint api --stdin memory5)
@@ -197,8 +250,8 @@ res=$(printf '{"action":"memory.add","text":"api memory, token: %s"}' "$pass" | 
 "$bin" module run memory5 -- journal add "mesh journal entry" >/dev/null
 log=$("$bin" --json log --tail 30)
 actions=$(jq -r '[.[].action | select(startswith("memory5."))] | join(",")' <<<"$log")
-[[ $actions == "memory5.indexed,memory5.queried,memory5.queried,memory5.memory.added,memory5.journal.added" ]] || fail "events: $actions"
-[[ $(jq -r '[.[] | select(.action == "core.module.run") | .payload.events] | add' <<<"$log") == 5 ]] || fail "run events must count the module events: $log"
+[[ $actions == "memory5.indexed,memory5.queried,memory5.queried,memory5.queried,memory5.memory.added,memory5.journal.added" ]] || fail "events: $actions"
+[[ $(jq -r '[.[] | select(.action == "core.module.run") | .payload.events] | add' <<<"$log") == 6 ]] || fail "run events must count the module events: $log"
 printf '%s' "$log" >"$root/log.json"
 no_secret_in "$root/log.json" "$root/var/modules/memory5"/*
 "$bin" module disable memory5 >/dev/null 2>&1
