@@ -33,7 +33,8 @@
 - No grants: the module only reads the folders in `raw.units` and writes under `KOMBINAT_DATA` (or `article.dir`). Prerequisite: `php` (8.1+, no extensions beyond the defaults) and `git` for git units.
 - Put the units in `config/wiki.local.toml`, for example `[raw]` with `units = ["~/notes", "~/code/*"]`, then `kombinat module enable wiki` and `kombinat module run wiki -- units`.
 - One unit by hand with a local model through Ollama (no file access needed):
-  `kombinat module run wiki -- pack UNIT | ollama run MODEL | kombinat module run --stdin wiki -- put UNIT --agent MODEL -`
+  `kombinat module run wiki -- pack UNIT | ollama run --think=false MODEL | kombinat module run --stdin wiki -- put UNIT --agent MODEL -`
+  (`--think=false` keeps a thinking model's reasoning out of the answer; `put` also drops `<think>` blocks and the `Thinking...` / `...done thinking.` block `ollama run` prints.)
   For a unit with N parts, run that with `--part K` on both sides for every K, then once with `pack UNIT --reduce` and a plain `put`.
 - Index the articles: `kombinat module run memory5 -- source add wiki DIR --mode folder --about "wiki articles: one per project or folder"`, where `DIR` is the articles directory `status` prints. Raw trees need no memory5 source any more.
 

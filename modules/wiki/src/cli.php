@@ -505,6 +505,8 @@ function clean(string $s): string
     $s = str_replace(["\r\n", "\r"], "\n", $s);
     $s = (string) preg_replace('/^\x{FEFF}/u', '', $s);
     $s = (string) preg_replace('/<think>.*?<\/think>/s', '', $s);
+    // `ollama run` prints a thinking model's reasoning on stdout between these two lines.
+    $s = (string) preg_replace('/^\s*Thinking\.\.\.\n.*?^\.\.\.done thinking\.\n/ms', '', $s);
     $s = trim($s);
     // A fenced answer, with or without chatter around the fence: keep what is inside.
     if (preg_match('/^```[a-z]*\n(.*)\n```\s*$/s', $s, $m) || preg_match('/^```[a-z]*\n(---\n.*?)\n```\s*$/ms', $s, $m)) {
@@ -709,16 +711,24 @@ function cmd_pack(array $cfg, array $args): void
         }
         $notes = '';
         $missing = [];
+        $old = [];
+        $rev = revision($dir, $files);
         for ($k = 1; $k <= $n; $k++) {
             $t = @file_get_contents(notes_dir($unit) . "/$k.md");
             if ($t === false) {
                 $missing[] = $k;
                 continue;
             }
+            if (trim((string) @file_get_contents(notes_dir($unit) . "/$k.rev")) !== $rev) {
+                $old[] = $k;
+            }
             $notes .= "--- NOTES part $k ---\n" . rtrim($t) . "\n";
         }
         if ($missing !== []) {
             fail("notes missing for part " . implode(', ', $missing) . " of $n: pack --part K, then put $unit --part K", 2);
+        }
+        if ($old !== []) {
+            fail("notes of part " . implode(', ', $old) . " of $n were written before $unit changed: pack and put those parts again", 2);
         }
         $data = "--- TREE ---\n" . tree($files, $cfg['pack']['tree_bytes']) . cut($notes, notes_budget($cfg));
         $head = header($cfg, 'ARTICLE', $unit, $n, $n);
@@ -780,7 +790,10 @@ function cmd_put(array $cfg, array $args): void
         if (strlen($text) > $cfg['article']['max_bytes']) {
             fail('notes are longer than article.max_bytes', 2);
         }
+        $capped = 0;
         write_atomic(notes_dir($unit) . "/$k.md", redact($text, $cfg) . "\n");
+        // The unit's revision now: `pack --reduce` refuses notes written before the unit changed.
+        write_atomic(notes_dir($unit) . "/$k.rev", revision($dir, walk($dir, $cfg, $capped)) . "\n");
         emit('notes.written', "unit/$unit", "notes for part $k of $unit", ['part' => $k, 'bytes' => strlen($text), 'agent' => $agent]);
         echo "stored notes part $k for $unit\n";
         return;
@@ -806,6 +819,11 @@ function cmd_put(array $cfg, array $args): void
     ];
     $file = articles_dir($cfg) . "/$unit.md";
     write_atomic($file, render($fields, redact($body, $cfg)));
+    // The notes served this article; the next one starts from fresh parts.
+    foreach (glob(notes_dir($unit) . '/*.{md,rev}', GLOB_BRACE) ?: [] as $old) {
+        @unlink($old);
+    }
+    @rmdir(notes_dir($unit));
     emit('article.written', "unit/$unit", "article for $unit", ['bytes' => strlen($body), 'agent' => $agent, 'rev' => $fields['source_rev']]);
     echo "stored $file\n";
 }

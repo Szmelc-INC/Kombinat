@@ -97,6 +97,8 @@ done
 expect 2 w pack big --reduce
 [[ $err == *"notes missing"* ]] || fail "reduce without notes: $err"
 expect 2 w put big --part 1 - <<<"just text"
+# The reasoning `ollama run` prints, which names the format too, never becomes the notes.
+expect 2 w put big --part 1 - <<<$'Thinking...\nI must print NOTES part 1/9 first.\n...done thinking.\n\nno notes here'
 for k in $(seq 1 "$parts"); do
   expect 0 w put big --part "$k" --agent tester - <<<"<think>hm</think>
 NOTES part $k/$parts
@@ -107,6 +109,17 @@ grep -rq "$pass" "$data/notes" && fail "notes keep a secret"
 expect 0 w pack big --reduce
 [[ $out == *"task: ARTICLE"* && $out == *"--- NOTES part $parts ---"* && $out == *"note 1 fact"* ]] || fail "reduce: $out"
 ((${#out} < 12000)) || fail "the reduce pack is ${#out} bytes"
+# Notes written before the unit changed are refused until their parts are redone.
+sleep 1
+printf 'Changed.\n' >>"$big/n01.md"
+expect 2 w pack big --reduce
+[[ $err == *"before big changed"* ]] || fail "stale notes: $err"
+for k in $(seq 1 "$parts"); do
+  expect 0 w put big --part "$k" - <<<"NOTES part $k/$parts
+- note $k again (n$k.md)"
+done
+expect 0 w pack big --reduce
+[[ $out == *"note 1 again"* ]] || fail "redone notes: $out"
 
 # put: invalid answers are refused with their problems and write nothing.
 expect 2 w put small-tool - <<<"no frontmatter at all"
@@ -155,6 +168,8 @@ grep -qx '# Small tool' "$a" || fail "missing title heading: $(cat "$a")"
 grep -q '```' "$a" && fail "code fence kept"
 expect 0 w check
 [[ $out == *"ok   small-tool"* ]] || fail "check: $out"
+expect 0 w put big - <<<"${article//$ghtok/x}"
+[[ ! -e $data/notes/big ]] || fail "notes stay after the article: $(ls "$data/notes/big")"
 
 # Fresh until the unit changes; stale after.
 expect 0 w units --json
@@ -169,7 +184,7 @@ printf -- '---\ntitle: x\n---\nbroken\n' >"$data/articles/gone.md"
 expect 2 w check
 [[ $out == *"bad  gone"* ]] || fail "check bad: $out"
 expect 0 w status --json
-[[ $(jq -c '[.units, .stale, .new, .articles, .orphans]' <<<"$out") == '[2,1,1,2,["gone"]]' ]] || fail "status: $out"
+[[ $(jq -c '[.units, .stale, .fresh, .articles, .orphans]' <<<"$out") == '[2,1,1,3,["gone"]]' ]] || fail "status: $out"
 
 # Config is checked.
 WCFG='{"pack":{"part_bytes":2000,"tree_bytes":1500}}' expect 2 w units
