@@ -25,17 +25,21 @@ type Need struct {
 }
 
 // NeedIn is what a caller says about the work: a hint, a category and a size
-// (a proposal's), or a role, complexity and tools given directly.
+// (a proposal's), or a role, complexity and tools given directly; Dir says the
+// caller gave a working directory (enqueue --dir).
 type NeedIn struct {
 	Hint, Category, Size string
 	Role                 string
 	Complexity           int
 	Needs                string
+	Dir                  bool
 }
 
-// NeedFor turns what the caller said into a need. A dispatch never has a
-// working directory (the worker's --dir is the human's), so work that changes
-// files is held, or downgraded to a read-only plan when need.no_workdir says so.
+// NeedFor turns what the caller said into a need. Work that changes files runs
+// only in a working directory the caller gave (enqueue --dir, checked again by
+// the worker); without one it is held, or downgraded to a read-only plan when
+// need.no_workdir says so. A directory goes only with such work: the worker
+// gives one only to a full-access agent.
 func (c Config) NeedFor(in NeedIn) (Need, error) {
 	cx := 3
 	if in.Size != "" {
@@ -87,11 +91,14 @@ func (c Config) NeedFor(in NeedIn) (Need, error) {
 		}
 		n = Need{Hint: hint, Role: h.Role, Complexity: cx, Needs: h.Needs}
 	}
-	if n.Needs == "full" {
+	if in.Dir && n.Needs != "full" {
+		return Need{}, fail(exitUsage, "--dir goes with work that changes files (needs full); this work needs %s", n.Needs)
+	}
+	if n.Needs == "full" && !in.Dir {
 		if c.Need.NoWorkdir == "plan" {
 			n.Role, n.Needs, n.Downgraded = "plan", "read", true
 		} else {
-			n.Hold = "the work changes files: queue it at the worker with a working directory the human chose"
+			n.Hold = "the work changes files: give it a working directory the human chose (--dir)"
 		}
 	}
 	return n, nil

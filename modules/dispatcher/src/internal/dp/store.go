@@ -60,6 +60,7 @@ type Dispatch struct {
 	Params      map[string]string `json:"params,omitempty"`
 	Priority    string            `json:"priority,omitempty"`
 	Task        string            `json:"task,omitempty"`
+	Dir         string            `json:"dir,omitempty"`
 	PromptBytes int               `json:"prompt_bytes"`
 	Attempts    []Attempt         `json:"attempts"`
 	Postpones   int               `json:"postpones"`

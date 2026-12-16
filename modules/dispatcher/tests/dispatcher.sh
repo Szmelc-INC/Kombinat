@@ -38,6 +38,12 @@ expect 4 dp enqueue auto --prompt "Fix the build" --hint code
 [[ $err == *"changes files"* ]] || fail "code work is held: $err"
 expect 4 dp enqueue auto --prompt "Call mum" --hint human
 expect 2 dp enqueue auto --prompt "x" --dir /tmp
+[[ $err == *"needs full"* ]] || fail "a dir goes with work that changes files: $err"
+expect 2 dp enqueue auto --prompt "x" --hint code --dir tmp
+KOMBINAT_ACTOR=module:schedule expect 7 dp enqueue auto --prompt "x" --hint code --dir /tmp
+[[ $err == *"gates.dir_actors"* ]] || fail "a module gives no dir unless listed: $err"
+KOMBINAT_ACTOR=module:schedule KOMBINAT_CONFIG='{"gates": {"dir_actors": ["module:schedule"]}}' expect 5 dp enqueue auto --prompt "x" --hint code --dir /tmp
+[[ $err == *"module bus"* ]] || fail "a listed actor passes the gate: $err"
 expect 2 dp enqueue auto --prompt "x" --stdin
 expect 2 dp enqueue auto --prompt "x" --size XXL
 expect 2 dp enqueue auto --prompt "x" --role code --hint write
@@ -181,4 +187,31 @@ want='dispatcher.queued,dispatcher.sent,dispatcher.sent,dispatcher.done,dispatch
 [[ $(jq -r 'join(",")' <<<"$log") == "$want" ]] || fail "events: $(jq -r 'join(",")' <<<"$log")"
 sent=$("$bin" --json log --action dispatcher.sent --tail 200 | jq -c ".[0].payload")
 [[ $(jq -r '"\(.agent):\(.attempt):\(.parts.fit)"' <<<"$sent") == "bad:1:3" ]] || fail "sent payload: $sent"
+
+# Work that changes files, in a directory: a full-access agent, stamped at the worker.
+proj=$(mktemp -d) # the human's projects, outside the Kombinat root
+trap 'rm -rf "$root" "$proj"' EXIT
+mkdir -p "$proj/app" "$root/fakebin"
+proj=$(cd "$proj" && pwd -P)
+printf '#!/bin/sh\ncat >/dev/null\npwd\n' >"$root/fakebin/claude"
+chmod 755 "$root/fakebin/claude"
+export PATH="$root/fakebin:$PATH"
+cp -R "$mods/approvals" "$root/modules/approvals"
+"$bin" module enable approvals >/dev/null 2>&1 || fail "enable approvals"
+printf '[[agents]]\nname = "coder"\ndriver = "claude"\naccess = "full"\ntier = "exec"\n' >>"$root/config/fleet.toml"
+expect 4 run enqueue auto --prompt "Fix it" --hint code
+expect 0 run --json enqueue auto --prompt "Fix it" --hint code --dir "$proj/app"
+[[ $(jq -r '"\(.state):\(.agent):\(.attempts | length):\(.dir)"' <<<"$out") == "failed:coder:1:$proj/app" ]] || fail "the worker's actors refuse the dispatcher once, no retry: $out"
+[[ $(jq -r .error <<<"$out") == *"workdir.actors"* ]] || fail "dir refusal reason: $out"
+printf '[workdir]\nroots = ["%s"]\nactors = ["cli", "web", "tui", "module:dispatcher"]\n' "$proj" >"$root/config/worker.local.toml"
+expect 0 run --json enqueue auto --prompt "Fix it" --hint code --dir /tmp
+[[ $(jq -r '"\(.state):\(.attempts | length)"' <<<"$out") == "failed:1" && $(jq -r .error <<<"$out") == *"workdir.roots"* ]] || fail "a dir outside the roots: $out"
+expect 0 run --json enqueue auto --prompt "Fix it" --hint code --dir "$proj/app"
+[[ $(jq -r '"\(.state):\(.agent):\(.dir)"' <<<"$out") == "pending_approval:coder:$proj/app" ]] || fail "dir dispatch: $out"
+id=$(jq -r .id <<<"$out")
+job=$(jq -r .job <<<"$out")
+[[ $(wk --json show "$job" | jq -r '"\(.state):\(.dir):\(.requested_by)"') == "pending_approval:$proj/app:module:dispatcher" ]] || fail "the job runs in the dir after a stamp: $(wk --json show "$job")"
+expect 0 run show "$id"
+[[ $out == *"directory: $proj/app"* ]] || fail "show names the dir: $out"
+[[ $("$bin" --json log --action dispatcher.sent --tail 1 | jq -r '.[0].payload.dir') == "$proj/app" ]] || fail "the sent event names the dir"
 echo "✓ dispatcher"
