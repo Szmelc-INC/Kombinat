@@ -133,8 +133,17 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	}
 	evf.Close()
 	defer os.Remove(evf.Name())
+	extra := []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}
+	var bus *Bus
+	if needsBus(m) {
+		if bus, err = r.OpenBus(ctx, m, actor, 0); err != nil {
+			return RunResult{}, err
+		}
+		extra = append(extra, "KOMBINAT_BUS="+bus.Path)
+	}
 	start := time.Now()
-	r.exec(ctx, m, ep, req, []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}, &res)
+	r.exec(ctx, m, ep, req, extra, &res)
+	bus.Close()
 	res.DurationMS = time.Since(start).Milliseconds()
 	if err := r.moduleEvents(ctx, name, evf.Name(), actor, &res); err != nil {
 		return res, err
@@ -159,6 +168,9 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	}
 	if len(res.EventsRejected) > 0 {
 		payload["events_rejected"] = res.EventsRejected
+	}
+	if c := callOf(ctx); c.depth > 0 {
+		payload["origin"], payload["depth"] = c.origin, c.depth
 	}
 	if res.Error != "" {
 		payload["error"] = res.Error

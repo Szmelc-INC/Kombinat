@@ -276,6 +276,7 @@ func (mg *Manager) set(ctx context.Context, m *Module, cur, next State, actor, a
 	if err != nil {
 		return Result{}, err
 	}
+	mg.Log.Woke()
 	next.Source = "store"
 	return Result{Module: m.Name, Status: next.Status(m.Valid()), Changed: true, EventID: id}, nil
 }

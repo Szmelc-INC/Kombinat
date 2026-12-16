@@ -8,7 +8,7 @@ _kombinat() {
   done
   if [[ $cur == -* ]]; then
     case $p in
-      "log") words="--tail --after" ;;
+      "log") words="--tail --after --before --actor --action --subject --grep --follow" ;;
       "module run") words="--entrypoint --stdin" ;;
     esac
     words+=" --json --no-color --help"

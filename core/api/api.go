@@ -140,30 +140,15 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
-func queryInt(r *http.Request, name string, def int64) (int64, error) {
-	s := r.URL.Query().Get(name)
-	if s == "" {
-		return def, nil
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("%s must be a non-negative integer", name)
-	}
-	return n, nil
-}
-
+// listEvents answers events per the query (filters, paging); with wait it
+// holds the request until a matching event arrives, for live feeds.
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
-	after, err := queryInt(r, "after", 0)
+	q, wait, err := events.ParseQuery(r.URL.Query())
 	if err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	limit, err := queryInt(r, "limit", 50)
-	if err != nil {
-		Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	list, err := s.Log.List(r.Context(), events.Query{After: after, Limit: int(min(limit, events.MaxLimit))})
+	list, err := s.Log.Wait(r.Context(), q, wait)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
