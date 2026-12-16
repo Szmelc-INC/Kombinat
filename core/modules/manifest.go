@@ -45,7 +45,16 @@ type Manifest struct {
 	Provides    Provides        `json:"provides"`
 	Entrypoints map[string]bool `json:"entrypoints"`
 	Locales     []string        `json:"locales"`
+	// Grants are the powers the module asks for (optional, DECISIONS.md 34);
+	// it gets only those the operator grants in modules.grants.
+	Grants []string `json:"grants,omitempty"`
+	// LogStdout false keeps run output out of the event log: a run event
+	// then holds only its length and SHA-256 (optional, default true).
+	LogStdout *bool `json:"log_stdout,omitempty"`
 }
+
+// LogsStdout reports whether run output may be copied into the event log.
+func (man *Manifest) LogsStdout() bool { return man == nil || man.LogStdout == nil || *man.LogStdout }
 
 // Provides lists what a module offers to the mesh.
 type Provides struct {
@@ -69,6 +78,8 @@ type Module struct {
 	Manifest    *Manifest             `json:"manifest,omitempty"`
 	Entrypoints map[string]Entrypoint `json:"entrypoints,omitempty"`
 	Config      config.Table          `json:"-"`
+	// Grants are the powers the module both asks for and is granted.
+	Grants []string `json:"grants,omitempty"`
 	// Problems is why the module is skipped; empty means valid.
 	Problems []string `json:"problems,omitempty"`
 }
@@ -114,6 +125,7 @@ func Discover(reg *config.Registry) ([]*Module, error) {
 		}
 		m.Config = reg.Modules[m.Name]
 		load(m)
+		m.Grants = effectiveGrants(m.Manifest, config.GrantsFor(reg.Core, m.Name))
 		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -224,7 +236,31 @@ func checkManifest(m *Module) {
 	if !contains(man.Locales, "en") || !contains(man.Locales, "pl") {
 		m.problem("locales must include en and pl")
 	}
+	for _, g := range man.Grants {
+		if !config.IsGrant(g) {
+			m.problem("grants: unknown grant %q (want %s)", g, strings.Join(config.Grants, ", "))
+		}
+	}
 }
+
+// effectiveGrants is what man asks for and the operator granted; "*" grants
+// everything asked for. An invalid manifest gets nothing.
+func effectiveGrants(man *Manifest, granted []string) []string {
+	if man == nil {
+		return nil
+	}
+	var out []string
+	for _, g := range man.Grants {
+		if config.IsGrant(g) && (contains(granted, g) || contains(granted, "*")) && !contains(out, g) {
+			out = append(out, g)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Has reports whether the module holds grant g.
+func (m *Module) Has(g string) bool { return m.Valid() && contains(m.Grants, g) }
 
 func contains(list []string, s string) bool {
 	for _, x := range list {

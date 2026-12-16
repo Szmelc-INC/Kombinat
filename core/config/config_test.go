@@ -138,3 +138,36 @@ func TestValidName(t *testing.T) {
 		}
 	}
 }
+
+func TestGrantsAndPassEnv(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "config/core.toml", "[modules]\ngrants = [\"notes:env\", \"notes:events.read\", \"other:*\"]\n")
+	reg, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(GrantsFor(reg.Core, "notes"), ","); got != "env,events.read" {
+		t.Fatalf("grants for notes: %q", got)
+	}
+	if got := GrantsFor(reg.Core, "other"); len(got) != 1 || got[0] != "*" {
+		t.Fatalf("grants for other: %v", got)
+	}
+	if got := Strings(reg.Core, "runtime.pass_env"); len(got) == 0 || got[0] != "DISPLAY" {
+		t.Fatalf("pass_env default: %v", got)
+	}
+	for body, want := range map[string]string{
+		"[modules]\ngrants = [\"notes:root\"]\n":   "modules.grants[0]",
+		"[modules]\ngrants = [\"Notes:env\"]\n":    "modules.grants[0]",
+		"[modules]\ngrants = [\"notes\"]\n":        "modules.grants[0]",
+		"[modules]\ngrants = [1]\n":                "modules.grants[0]: want string",
+		"[runtime]\npass_env = [\"PATH\"]\n":       "runtime.pass_env[0]",
+		"[runtime]\npass_env = [\"KOMBINAT_X\"]\n": "runtime.pass_env[0]",
+		"[runtime]\npass_env = [\"GH_TOKEN\"]\n":   "runtime.pass_env[0]",
+		"[runtime]\npass_env = [\"lower\"]\n":      "runtime.pass_env[0]",
+	} {
+		write(t, root, "config/core.toml", body)
+		if _, err := Load(root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %s", body, err, want)
+		}
+	}
+}

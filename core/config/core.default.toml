@@ -11,11 +11,25 @@ port = 2138
 [modules]
 # string — directory scanned for modules, relative to the Kombinat root.
 dir = "modules"
+# array of strings "NAME:GRANT" — powers the operator grants to modules
+# (DECISIONS.md 34). A module gets a grant only when its module.json asks for
+# it too; "NAME:*" grants everything that module asks for. Grants: env
+# (the runtime.pass_env variables), events.read (read the event log through
+# the module bus), modules.call (run other modules through the bus, acting as
+# module:NAME), schedule (the core runs the module's schedule while serving),
+# worker (the core keeps the module's worker entrypoint running while serving).
+grants = []
 
 [runtime]
 # integer 1-3600 — seconds one module entrypoint run may take; then its whole
 # process group is killed and the run is logged as a timeout.
 timeout_seconds = 30
+# array of strings — variables of the core's own environment passed to runs of
+# modules granted `env` (desktop sessions: notifiers, players, speech). PATH,
+# KOMBINAT_* and secret-shaped names are refused. Under a systemd user unit,
+# DISPLAY and WAYLAND_DISPLAY exist only after
+# `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY`.
+pass_env = ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "PULSE_SERVER"]
 
 [store]
 # string — SQLite database file (WAL mode), relative to the Kombinat root.

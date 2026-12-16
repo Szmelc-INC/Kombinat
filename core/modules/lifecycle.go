@@ -55,7 +55,9 @@ type View struct {
 	State       State                 `json:"state"`
 	Manifest    *Manifest             `json:"manifest,omitempty"`
 	Entrypoints map[string]Entrypoint `json:"entrypoints,omitempty"`
-	Problems    []string              `json:"problems,omitempty"`
+	// Grants are the powers asked for and granted (DECISIONS.md 34).
+	Grants   []string `json:"grants,omitempty"`
+	Problems []string `json:"problems,omitempty"`
 }
 
 // ViewOf describes m in state st.
@@ -66,6 +68,7 @@ func ViewOf(m *Module, st State) View {
 		State:       st,
 		Manifest:    m.Manifest,
 		Entrypoints: m.Entrypoints,
+		Grants:      m.Grants,
 		Problems:    m.Problems,
 	}
 }
