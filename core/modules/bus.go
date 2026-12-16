@@ -24,8 +24,9 @@ import (
 //
 //	GET  /events                 events.read   the log, with the API's filters and wait
 //	POST /events                 any           one NAME.* event, as the run's actor
-//	GET  /modules                modules.call  running modules
-//	POST /modules/{name}/run     modules.call  run another module as module:NAME
+//	GET  /modules                modules.call or modules.lifecycle   every module with its status
+//	POST /modules/{name}/run     modules.call       run another module as module:NAME
+//	POST /modules/{name}/{verb}  modules.lifecycle  enable, disable, start or stop, as module:NAME
 const (
 	// MaxCallDepth caps module→module calls in one chain (A→B→C).
 	MaxCallDepth = 3
@@ -33,7 +34,7 @@ const (
 )
 
 // BusGrants are the grants that give a run a bus.
-var BusGrants = []string{"events.read", "modules.call"}
+var BusGrants = []string{"events.read", "modules.call", "modules.lifecycle"}
 
 type callKey struct{}
 
@@ -121,8 +122,9 @@ func (h *busHandler) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /events", h.grant("events.read", h.readEvents))
 	mux.HandleFunc("POST /events", h.writeEvent)
-	mux.HandleFunc("GET /modules", h.grant("modules.call", h.listModules))
+	mux.HandleFunc("GET /modules", h.grantAny([]string{"modules.call", "modules.lifecycle"}, h.listModules))
 	mux.HandleFunc("POST /modules/{name}/run", h.grant("modules.call", h.runModule))
+	mux.HandleFunc("POST /modules/{name}/{verb}", h.grant("modules.lifecycle", h.lifecycle))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusNotFound, "no such bus route: "+r.Method+" "+r.URL.Path)
 	})
@@ -136,6 +138,53 @@ func (h *busHandler) grant(g string, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r)
+	}
+}
+
+func (h *busHandler) grantAny(gs []string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		for _, g := range gs {
+			if h.m.Has(g) {
+				next(w, r)
+				return
+			}
+		}
+		busError(w, http.StatusForbidden, fmt.Sprintf("%s holds none of the grants %s", h.m.Name, strings.Join(gs, ", ")))
+	}
+}
+
+// lifecycle enables, disables, starts or stops another module, acting as
+// module:NAME; the lifecycle event names the actor that started the chain.
+func (h *busHandler) lifecycle(w http.ResponseWriter, r *http.Request) {
+	calls := map[string]func(*Manager, context.Context, string, string) (Result, error){
+		"enable": (*Manager).Enable, "disable": (*Manager).Disable, "start": (*Manager).Start, "stop": (*Manager).Stop,
+	}
+	do, ok := calls[r.PathValue("verb")]
+	if !ok {
+		busError(w, http.StatusNotFound, "no such bus route: want run, enable, disable, start or stop")
+		return
+	}
+	if r.PathValue("name") == h.m.Name {
+		busError(w, http.StatusForbidden, "a module cannot change its own lifecycle through the bus")
+		return
+	}
+	origin := h.call.origin
+	if origin == "" {
+		origin = h.actor
+	}
+	ctx := context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin})
+	res, err := do(h.r.Manager, ctx, r.PathValue("name"), "module:"+h.m.Name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		busError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrInvalid):
+		busError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, ErrConflict):
+		busError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		busError(w, http.StatusInternalServerError, err.Error())
+	default:
+		busJSON(w, http.StatusOK, res)
 	}
 }
 
@@ -204,11 +253,10 @@ func (h *busHandler) listModules(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []entry{}
 	for _, m := range h.r.Manager.List() {
-		st := states[m.Name]
-		if st.Status(m.Valid()) != "running" {
-			continue
+		e := entry{Name: m.Name, Status: states[m.Name].Status(m.Valid())}
+		if m.Manifest != nil {
+			e.Version = m.Manifest.Version
 		}
-		e := entry{Name: m.Name, Version: m.Manifest.Version, Status: "running"}
 		for _, k := range OneShot {
 			if _, ok := m.Entrypoints[k]; ok {
 				e.Entrypoints = append(e.Entrypoints, k)

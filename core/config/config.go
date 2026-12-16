@@ -186,7 +186,7 @@ func checkCore(file string, over Table) Errors {
 }
 
 // Grants are the powers an operator may grant a module (modules.grants).
-var Grants = []string{"env", "events.read", "modules.call", "schedule", "worker"}
+var Grants = []string{"env", "events.read", "modules.call", "modules.lifecycle", "schedule", "worker"}
 
 // IsGrant reports whether g is one of Grants.
 func IsGrant(g string) bool {

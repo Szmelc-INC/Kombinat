@@ -270,6 +270,9 @@ func (mg *Manager) set(ctx context.Context, m *Module, cur, next State, actor, a
 	if m.Manifest != nil {
 		payload["version"] = m.Manifest.Version
 	}
+	if c := callOf(ctx); c.origin != "" {
+		payload["origin"] = c.origin
+	}
 	e, err := mg.Log.Prepare(events.Event{Actor: actor, Action: action, Subject: m.Name, Summary: summary, Payload: payload})
 	if err != nil {
 		return Result{}, err

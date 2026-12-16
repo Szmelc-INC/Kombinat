@@ -3,6 +3,7 @@ package modules
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -140,5 +141,48 @@ func TestBusCallsAnotherModule(t *testing.T) {
 	res, _ = r.Run(context.Background(), "caller", RunRequest{Args: []string{"caller"}}, "web")
 	if !strings.Contains(res.Stdout, "nest deeper than 3") {
 		t.Fatalf("recursion: %q", res.Stdout)
+	}
+}
+
+func TestBusLifecycle(t *testing.T) {
+	root := t.TempDir()
+	grantedModule(t, root, "switcher", "true\n", "modules.lifecycle")
+	shellModule(t, root, "target", "true\n")
+	write(t, root, "config/core.toml", "[modules]\ngrants = [\"switcher:modules.lifecycle\"]\n")
+	r := runFixture(t, root, "switcher", 5*time.Second)
+	ctx := context.Background()
+	m, _, _ := r.Manager.Running(ctx, "switcher")
+	bus, err := r.OpenBus(ctx, m, "web", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	c := busClient(bus.Path)
+
+	code, env := busDo(t, c, "GET", "/modules", "")
+	if code != 200 || !strings.Contains(fmt.Sprint(env["data"]), "target") || !strings.Contains(fmt.Sprint(env["data"]), "disabled") {
+		t.Fatalf("list with every status: %d %v", code, env)
+	}
+	if code, env = busDo(t, c, "POST", "/modules/target/enable", ""); code != 200 {
+		t.Fatalf("enable: %d %v", code, env)
+	}
+	if _, running, _ := r.Manager.Running(ctx, "target"); !running {
+		t.Fatal("target must run after enable")
+	}
+	list, _ := r.Manager.Log.List(ctx, events.Query{Action: "core.module.enable", Subject: "target", Limit: 1})
+	if len(list) != 1 || list[0].Actor != "module:switcher" || list[0].Payload["origin"] != "web" {
+		t.Fatalf("enable event: %+v", list)
+	}
+	if code, _ = busDo(t, c, "POST", "/modules/switcher/disable", ""); code != 403 {
+		t.Fatalf("self disable: %d", code)
+	}
+	if code, _ = busDo(t, c, "POST", "/modules/target/explode", ""); code != 404 {
+		t.Fatalf("unknown verb: %d", code)
+	}
+	if code, _ = busDo(t, c, "POST", "/modules/target/run", ""); code != 403 {
+		t.Fatalf("run needs modules.call: %d", code)
+	}
+	if code, _ = busDo(t, c, "POST", "/modules/target/disable", ""); code != 200 {
+		t.Fatalf("disable: %d", code)
 	}
 }
