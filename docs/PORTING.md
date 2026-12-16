@@ -52,7 +52,7 @@
 | R37 | Control panel | Kombinat's own services, processes, journals, health checks and updates from git, behind F9 in the web interface; acts on closed lists, updates are built and checked before they replace anything | control | R05 | port (new) | M | P1 | done (#34) |
 | R38 | Actor gates for modules | The parts of R03 that need to know who calls: only the human imports a module archive, and an agent enables only a module that is still a bare template | workshop | R03 | port | S | P1 | done (#44) |
 | R39 | Agent tokens and delegation | Short-lived per-agent API tokens issued by the core, a delegation depth carried by each call and stored on the job, a bound on active jobs per requesting agent | worker | R10 | port (new) | M | P2 | todo |
-| R40 | Worker reads the fleet | The worker takes its agents from the fleet registry, runs full-access agents in a working directory the human chose, and passes per-job model parameters checked against allow-lists | worker | R10 | port (new) | M | P1 | todo |
+| R40 | Worker reads the fleet | The worker takes its agents from the fleet registry, runs full-access agents in a working directory the human chose, and passes per-job model parameters checked against allow-lists | worker | R10 | port (new) | M | P1 | in progress (claude, 2026-12-16) |
 | R41 | Write and network probes | Probes that check whether an agent can write files and reach the network, with a loopback listener and a one-time code, run through the worker | fleet | R40 | port (new) | S | P3 | todo |
 
 ## Notes
