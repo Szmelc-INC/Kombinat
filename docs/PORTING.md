@@ -28,7 +28,7 @@
 | R13 | Memory 5 | Hybrid search (full-text plus vectors) over a configurable file list, redaction before anything is indexed, journals and user memories, a retrieval route that returns framed data, never instructions | memory5 | — | port | L | P1 | done (#16) |
 | R14 | Proposals | A proposer that reads capped project digests and writes proposals; the human approves, edits or rejects them with a reason, and the proposer learns from the reasons | proposals | R09, R10 | port | L | P1 | done (#57) |
 | R15 | Schedule | Approved proposals spread over the day under per-hour, gap, active-hours, per-day and in-flight limits, with pinned times; it starts in plan mode and sends nothing until the human switches it | schedule | R14 | port | M | P1 | done (#59) |
-| R16 | Dispatcher | Picks the agent for each job with a score shown part by part; skips missing programs, keys, cooldowns, subscription windows and caps; retries on another agent; includes the model router | dispatcher | R15 | port | L | P1 | in review (#61) |
+| R16 | Dispatcher | Picks the agent for each job with a score shown part by part; skips missing programs, keys, cooldowns, subscription windows and caps; retries on another agent; includes the model router | dispatcher | R15 | port | L | P1 | done (#61) |
 | R17 | Tokens router | Free-token backends as read-level agents without tools (a local multi-provider endpoint, a keyless public model), marked as sharing prompts, each with its own service install; wrapper APIs land here as adapters | tokens-router | R10 | port | M | P2 | todo |
 | R18 | Discord bot | A two-way owner channel: rich embeds and components, owner commands in, notifications out, channels for logs, controls and tickets | discord | R08, R12 | port (new) | L | P2 | todo |
 | R19 | Co-op | Agent-to-agent and operator-to-operator messaging between Kombinat instances, shared goals and dashboards, per-user permissions | coop | R18 | port (new) | L | P2 | todo |
@@ -75,4 +75,4 @@
 - **Branch-only features.** R24, R29, R30, R34, R35 and R36 exist only on unmerged v1 branches. The branch that carries most of them lacks main's workflows, proposer, dispatcher and evaluator, and its WebUI redesign conflicts with main's styles; R05 picks one look for v2.
 - **Not found.** No v1 branch holds job-search helpers; if they are wanted, they need a new row.
 - **Covered by the core already.** Host-header guard, token bootstrap (mode 0600), append-only log with DB triggers, key-based redaction, WAL storage with forward-only migrations, shell-free subprocess runs; v1 wrote module enable state into tracked manifests, v2 keeps it in the store (`DECISIONS.md` 12).
-- **Counts:** 46 rows — `todo` 24, `in review` 1, `done` 18, `duplicate` 3; by priority `P0` 6, `P1` 13, `P2` 6, `P3` 21.
+- **Counts:** 46 rows — `todo` 24, `done` 19, `duplicate` 3; by priority `P0` 6, `P1` 13, `P2` 6, `P3` 21.
