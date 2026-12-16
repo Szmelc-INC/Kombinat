@@ -136,7 +136,7 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	extra := []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}
 	var bus *Bus
 	if needsBus(m) {
-		if bus, err = r.OpenBus(ctx, m, actor, 0); err != nil {
+		if bus, err = r.OpenBus(ctx, m, actor, 0, 0); err != nil {
 			return RunResult{}, err
 		}
 		extra = append(extra, "KOMBINAT_BUS="+bus.Path)

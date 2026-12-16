@@ -58,6 +58,8 @@ type View struct {
 	// Grants are the powers asked for and granted (DECISIONS.md 34).
 	Grants   []string `json:"grants,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	// Worker is the supervised worker's state while the core serves.
+	Worker map[string]any `json:"worker,omitempty"`
 }
 
 // ViewOf describes m in state st.

@@ -51,7 +51,20 @@ type Manifest struct {
 	// LogStdout false keeps run output out of the event log: a run event
 	// then holds only its length and SHA-256 (optional, default true).
 	LogStdout *bool `json:"log_stdout,omitempty"`
+	// Schedule lists runs the core fires while serving, for a module granted
+	// "schedule" (optional, DECISIONS.md 36).
+	Schedule []ScheduledRun `json:"schedule,omitempty"`
 }
+
+// ScheduledRun is one entry of a manifest's schedule.
+type ScheduledRun struct {
+	Entrypoint   string   `json:"entrypoint"`
+	Args         []string `json:"args"`
+	EverySeconds int      `json:"every_seconds"`
+}
+
+// MinScheduleSeconds is the shortest schedule interval.
+const MinScheduleSeconds = 60
 
 // LogsStdout reports whether run output may be copied into the event log.
 func (man *Manifest) LogsStdout() bool { return man == nil || man.LogStdout == nil || *man.LogStdout }
@@ -239,6 +252,28 @@ func checkManifest(m *Module) {
 	for _, g := range man.Grants {
 		if !config.IsGrant(g) {
 			m.problem("grants: unknown grant %q (want %s)", g, strings.Join(config.Grants, ", "))
+		}
+	}
+	if len(man.Schedule) > 0 && !contains(man.Grants, "schedule") {
+		m.problem("schedule needs \"schedule\" in grants")
+	}
+	if man.Entrypoints["worker"] && !contains(man.Grants, "worker") {
+		m.problem("a worker entrypoint needs \"worker\" in grants")
+	}
+	for i, s := range man.Schedule {
+		if !contains(OneShot, s.Entrypoint) || !man.Entrypoints[s.Entrypoint] {
+			m.problem("schedule[%d]: entrypoint %q must be a declared %s entrypoint", i, s.Entrypoint, strings.Join(OneShot, " or "))
+		}
+		if s.EverySeconds < MinScheduleSeconds {
+			m.problem("schedule[%d]: every_seconds must be at least %d", i, MinScheduleSeconds)
+		}
+		if len(s.Args) > MaxArgs {
+			m.problem("schedule[%d]: more than %d args", i, MaxArgs)
+		}
+		for _, a := range s.Args {
+			if len(a) > MaxArgLen || strings.ContainsRune(a, 0) {
+				m.problem("schedule[%d]: an arg is longer than %d bytes or holds a NUL", i, MaxArgLen)
+			}
 		}
 	}
 }

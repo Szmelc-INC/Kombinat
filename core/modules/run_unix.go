@@ -15,3 +15,13 @@ func isolate(cmd *exec.Cmd) {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// signalGroup sends sig to the process group of a started child.
+func signalGroup(cmd *exec.Cmd, sig syscall.Signal) {
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, sig)
+	}
+}
+
+// terminate asks a child's group to stop.
+func terminate(cmd *exec.Cmd) { signalGroup(cmd, syscall.SIGTERM) }

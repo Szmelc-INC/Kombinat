@@ -15,10 +15,14 @@ import (
 	"github.com/Szmelc-INC/Kombinat/core/api"
 	"github.com/Szmelc-INC/Kombinat/core/config"
 	"github.com/Szmelc-INC/Kombinat/core/events"
+	"github.com/Szmelc-INC/Kombinat/core/modules"
 )
 
 // RuntimeFile records the live API address, relative to the root, for clients.
 const RuntimeFile = "var/run/api.json"
+
+// WorkerLogDir holds one output file per supervised worker, relative to the root.
+const WorkerLogDir = "var/log/modules"
 
 // SecretsDir holds the API tokens, relative to the root; it is gitignored.
 const SecretsDir = "secrets"
@@ -74,8 +78,9 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 		env.Okf("created %s/%s (mode 0600); API clients send it as a bearer token", SecretsDir, api.TokenFile)
 	}
 	lv := newLive(env, core)
+	daemons := &modules.Daemons{Runner: core.Runner, LogDir: core.Config.Path(WorkerLogDir), Refresh: lv.Refresh}
 	srv := &http.Server{
-		Handler:           (&api.Server{Config: lv.Config, Refresh: lv.Refresh, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens}).Handler(port),
+		Handler:           (&api.Server{Config: lv.Config, Refresh: lv.Refresh, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens, Workers: daemons.Workers}).Handler(port),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	env.event(ctx, core, "core.api.start", fmt.Sprintf("API on %s:%d", api.Host, port),
@@ -94,6 +99,12 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	defer os.Remove(rt)
 	fmt.Fprintf(env.Stderr, ":: serving http://%s:%d (Ctrl+C stops)\n", api.Host, port)
 
+	// Schedules and workers run while serving and stop before the store closes.
+	dctx, stopDaemons := context.WithCancel(ctx)
+	daemonsDone := make(chan struct{})
+	go func() { daemons.Run(dctx); close(daemonsDone) }()
+	defer func() { stopDaemons(); <-daemonsDone }()
+
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {
@@ -107,6 +118,8 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		env.Warnf("shutdown: %v", err)
 	}
+	stopDaemons()
+	<-daemonsDone
 	env.event(shutdown, core, "core.api.stop", "API stopped", nil)
 	return ExitOK
 }

@@ -53,7 +53,7 @@ func TestBusReadsAndWritesEvents(t *testing.T) {
 	if !needsBus(m) {
 		t.Fatal("events.read must give a bus")
 	}
-	bus, err := r.OpenBus(context.Background(), m, "web", 2)
+	bus, err := r.OpenBus(context.Background(), m, "web", 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -78,8 +78,9 @@ func needsBus(m *Module) bool {
 }
 
 // OpenBus serves a bus for module m acting as actor. Events written through
-// it count against max (0 means MaxModuleEvents).
-func (r *Runner) OpenBus(ctx context.Context, m *Module, actor string, max int) (*Bus, error) {
+// it count against max (0 means MaxModuleEvents), per window when window > 0
+// (workers live long), else for the bus's whole life.
+func (r *Runner) OpenBus(ctx context.Context, m *Module, actor string, max int, window time.Duration) (*Bus, error) {
 	dir, err := os.MkdirTemp("", "kombinat-bus-")
 	if err != nil {
 		return nil, fmt.Errorf("module bus: %w", err)
@@ -93,7 +94,7 @@ func (r *Runner) OpenBus(ctx context.Context, m *Module, actor string, max int) 
 	if max <= 0 {
 		max = MaxModuleEvents
 	}
-	h := &busHandler{r: r, m: m, actor: actor, call: callOf(ctx), max: max}
+	h := &busHandler{r: r, m: m, actor: actor, call: callOf(ctx), max: max, window: window, since: time.Now()}
 	b := &Bus{Path: path, dir: dir, done: make(chan struct{}),
 		srv: &http.Server{Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second}}
 	go func() {
@@ -109,9 +110,11 @@ type busHandler struct {
 	actor string
 	call  call
 
-	mu   sync.Mutex
-	sent int
-	max  int
+	mu     sync.Mutex
+	sent   int
+	max    int
+	window time.Duration
+	since  time.Time
 }
 
 func (h *busHandler) routes() http.Handler {
@@ -161,6 +164,9 @@ func (h *busHandler) writeEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.mu.Lock()
+	if h.window > 0 && time.Since(h.since) >= h.window {
+		h.sent, h.since = 0, time.Now()
+	}
 	full := h.sent >= h.max
 	if !full {
 		h.sent++
