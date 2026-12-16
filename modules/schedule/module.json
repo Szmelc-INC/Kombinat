@@ -1,7 +1,7 @@
 {
   "name": "schedule",
   "display_name": "Schedule",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Spreads approved proposals over the day under per-hour, gap, active-hours, per-day and in-flight limits with the human's pinned times, and sends them to an agent through the worker only once the human switches it from plan mode to auto.",
   "depends": [],
   "provides": {
@@ -32,6 +32,7 @@
       "send.model",
       "send.effort",
       "send.need",
+      "send.dir",
       "plan.skip_hints",
       "plan.hold_hints",
       "plan.max_proposals",

@@ -58,6 +58,7 @@ type Config struct {
 		Model  string `json:"model"`
 		Effort string `json:"effort"`
 		Need   bool   `json:"need"`
+		Dir    bool   `json:"dir"`
 	} `json:"send"`
 	Plan struct {
 		SkipHints    []string `json:"skip_hints"`
@@ -83,7 +84,7 @@ func Defaults() Config {
 	c.Mode = ModePlan
 	c.Pace = Pace{PerHour: 2, MinGapMinutes: 20, PerDay: 16, MaxInFlight: 3, MaxWaitingStamp: 3}
 	c.Hours = Hours{From: "09:00", To: "23:30"}
-	c.Send.Agent, c.Send.Model, c.Send.Effort, c.Send.Need = "claude", "", "", false
+	c.Send.Agent, c.Send.Model, c.Send.Effort, c.Send.Need, c.Send.Dir = "claude", "", "", false, false
 	c.Plan.SkipHints, c.Plan.HoldHints, c.Plan.MaxProposals = []string{"human"}, []string{"code", "ops"}, 500
 	c.Modules.Proposals, c.Modules.Worker = "proposals", "worker"
 	c.Gates.HumanActors = []string{"cli", "web", "tui"}
@@ -136,6 +137,9 @@ func (c *Config) check() error {
 		if v != "" && !valueRe.MatchString(v) {
 			return bad(k, "%q is not a plain value", v)
 		}
+	}
+	if c.Send.Dir && !c.Send.Need {
+		return bad("send.dir", "true needs send.need = true: a directory goes only to a target that takes the need (modules.worker = \"dispatcher\")")
 	}
 	for k, list := range map[string][]string{"plan.skip_hints": c.Plan.SkipHints, "plan.hold_hints": c.Plan.HoldHints} {
 		for _, h := range list {

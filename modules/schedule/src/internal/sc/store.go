@@ -46,6 +46,7 @@ type Slot struct {
 	Effort    string `json:"effort"`
 	Impact    int    `json:"impact"`
 	Hint      string `json:"agent_hint"`
+	Dir       string `json:"dir,omitempty"`
 	Status    string `json:"status"`
 	At        string `json:"scheduled_at"`
 	Pinned    bool   `json:"pinned"`
