@@ -1,0 +1,48 @@
+# Wiki — exhaustive defaults.
+# Every key the code reads appears here (AGENTS.md: no hidden state); runtime values come from the core config store.
+# src/cli.php mirrors these values for standalone runs; tests/wiki.sh checks that they match.
+enabled = false
+
+[raw]
+# array of strings, default [] — the raw units: absolute or ~ paths, globs allowed (~/notes, ~/code/*);
+# every matching directory is one unit and becomes one article. Anything listed becomes readable to whoever
+# may run this module, and through a pack to the agent that writes the article.
+units = []
+# array of strings, default below — directory and file names never read, on top of hidden paths, `secrets`
+# and secret-shaped names, which config cannot lift.
+exclude = ["node_modules", "vendor", "target", "build", "dist", "out", "var", "venv", "__pycache__", "site-packages", "coverage"]
+# array of strings, default below — file extensions (lowercase, no dot) read into a pack; "" means files
+# without an extension (Makefile, LICENSE).
+extensions = ["md", "markdown", "txt", "rst", "org", "adoc", "go", "php", "py", "js", "ts", "tsx", "jsx", "rs", "c", "h", "cpp", "hpp", "sh", "bash", "lua", "java", "kt", "rb", "nix", "toml", "yaml", "yml", "json", "sql", "css", "html", ""]
+# integer 0-20, default 6 — folder levels below a unit that are read.
+max_depth = 6
+# integer 1-100000, default 3000 — files listed per unit; the rest are counted as capped.
+max_files = 3000
+# integer 1-10240, default 256 — larger files are skipped.
+max_file_kb = 256
+
+[pack]
+# integer 2000-60000, default 7000 — bytes of raw data in one part; the prompt (about 3.5 KB) comes on top,
+# so the default fits the worker's 12000-byte prompt limit. Notes of all parts share part_bytes minus tree_bytes.
+part_bytes = 7000
+# integer 1-64, default 8 — parts per unit; files that do not fit are listed as omitted.
+max_parts = 8
+# integer 200-60000, default 2500 — the most bytes taken from the start of one file.
+file_bytes = 2500
+# integer 200-20000 and at most half of part_bytes, default 1500 — the most bytes of the file tree shown in
+# part 1 and in the reduce pack.
+tree_bytes = 1500
+
+[article]
+# string, default "en" — the language articles are written in (the pack header's `language`).
+language = "en"
+# integer 2000-60000, default 12000 — the largest article body (the ARTICLE header's `max_bytes`).
+max_bytes = 12000
+# string, default "" — absolute directory the articles are written to; empty means KOMBINAT_DATA/articles.
+# Point memory5 at this directory (a path source) so only the articles are indexed.
+dir = ""
+
+[redact]
+# array of strings, default [] — extra PCRE patterns (without delimiters) redacted from packs and articles,
+# on top of the built-in secret shapes. An invalid pattern stops the run with an error.
+patterns = []
