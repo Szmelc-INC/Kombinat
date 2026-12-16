@@ -7,6 +7,7 @@
 # in config/core.local.toml. Arrays are replaced, not merged: a grants list in
 # config/core.local.toml must repeat every entry below it still wants.
 grants = [
+  "dispatcher:*",
   "fleet:*",
   "live-terminal:events.read",
   "memory5:schedule",
