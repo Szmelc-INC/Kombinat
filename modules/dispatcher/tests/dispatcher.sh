@@ -140,9 +140,19 @@ job=$(jq -r .job <<<"$out")
 KOMBINAT_ACTOR=claude KOMBINAT_DATA="$root/var/modules/dispatcher" expect 7 "$root/dp" cancel 6
 expect 0 run --json cancel 6
 [[ $(wk --json show "$job" | jq -r .state) == cancelled ]] || fail "the job is cancelled: $(wk --json show "$job")"
+# A job cancelled at the worker (as a rejected stamp does) ends the dispatch: never retried elsewhere.
+expect 0 run --json enqueue auto --prompt "Stamp refused"
+job=$(jq -r .job <<<"$out")
+expect 0 wk cancel "$job" --reason "approval rejected"
+expect 0 run --json show 7
+[[ $(jq -r '"\(.state):\(.attempts | length)"' <<<"$out") == "cancelled:1" ]] || fail "a cancelled job is final: $out"
 expect 0 run --json list
 [[ $(jq length <<<"$out") == 1 ]] || fail "open dispatches: $out"
 expect 0 run tick
+
+# Three failed jobs: bad's success rate now costs it the pick.
+expect 0 run --json pick
+[[ $(jq -r '[.pick.candidates[] | select(.entry == "auto-bad") | .parts.success < 0] | .[0]' <<<"$out") == true ]] || fail "success part: $out"
 
 # The schedule sends through the dispatcher: its job id is the dispatch's.
 cat >"$root/config/schedule.toml" <<'EOF'
@@ -158,18 +168,16 @@ pr add "Sum up the week" --category research --impact 3 --effort S --hint write 
 pr approve 1 >/dev/null
 sc plan >/dev/null
 expect 0 sc --json send 1
-[[ $(jq -r '"\(.status):\(.job):\(.sent_agent)"' <<<"$out") == "sent:7:auto" ]] || fail "schedule send: $out"
-expect 0 run --json show 7
-[[ $(jq -r '"\(.requested_by):\(.agent)"' <<<"$out") == "module:schedule:bad" ]] || fail "dispatch from the schedule: $out"
-expect 0 wk run --once
-expect 0 sc --json sync
+[[ $(jq -r '"\(.status):\(.job):\(.sent_agent)"' <<<"$out") == "sent:8:auto" ]] || fail "schedule send: $out"
+expect 0 run --json show 8
+[[ $(jq -r '"\(.requested_by):\(.agent)"' <<<"$out") == "module:schedule:claude" ]] || fail "dispatch from the schedule: $out"
 expect 0 wk run --once
 expect 0 sc --json sync
 expect 0 sc --json show 1
-[[ $(jq -r '"\(.status):\(.job):\(.job_state)"' <<<"$out") == "done:7:done" ]] || fail "the slot follows the retry: $out"
+[[ $(jq -r '"\(.status):\(.job):\(.job_state)"' <<<"$out") == "done:8:done" ]] || fail "the slot follows the dispatch: $out"
 
 log=$("$bin" --json log --action dispatcher --tail 200 | jq "[.[].action]")
-want='dispatcher.queued,dispatcher.sent,dispatcher.sent,dispatcher.done,dispatcher.queued,dispatcher.sent,dispatcher.failed,dispatcher.queued,dispatcher.sent,dispatcher.queued,dispatcher.postponed,dispatcher.cancelled,dispatcher.queued,dispatcher.failed,dispatcher.queued,dispatcher.sent,dispatcher.cancelled,dispatcher.queued,dispatcher.sent,dispatcher.sent,dispatcher.done'
+want='dispatcher.queued,dispatcher.sent,dispatcher.sent,dispatcher.done,dispatcher.queued,dispatcher.sent,dispatcher.failed,dispatcher.queued,dispatcher.sent,dispatcher.queued,dispatcher.postponed,dispatcher.cancelled,dispatcher.queued,dispatcher.failed,dispatcher.queued,dispatcher.sent,dispatcher.cancelled,dispatcher.queued,dispatcher.sent,dispatcher.cancelled,dispatcher.queued,dispatcher.sent,dispatcher.done'
 [[ $(jq -r 'join(",")' <<<"$log") == "$want" ]] || fail "events: $(jq -r 'join(",")' <<<"$log")"
 sent=$("$bin" --json log --action dispatcher.sent --tail 200 | jq -c ".[0].payload")
 [[ $(jq -r '"\(.agent):\(.attempt):\(.parts.fit)"' <<<"$sent") == "bad:1:3" ]] || fail "sent payload: $sent"
