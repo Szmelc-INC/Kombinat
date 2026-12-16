@@ -57,7 +57,7 @@
 | R42 | Proposer senses | More pack sources for the proposer: names in the home directory, disk usage and what lies on the data drives, machine state from MetaCode, headlines of configured news feeds (fetched, titles only) | proposals | R14 | port | S | P3 | todo |
 | R43 | Proposals pages | The proposals list in the web and terminal interfaces: filters, details with the original and history, approve, reject with a required reason and quick chips, edit, add, comment, and a dialog to start a run with its manifest | interfaces-web | R14 | port | M | P3 | todo |
 | R44 | Schedule pages | The schedule in the web and terminal interfaces: the mode and why it sends or not, slots on a day line, pin by dragging, hold, resume, cancel and send by hand, the pace settings | interfaces-web | R15 | port | M | P3 | todo |
-| R45 | Schedule passes the need | The schedule sends each slot's agent hint, category and size along when its target is the dispatcher, so the router picks by the proposal instead of one default hint | schedule | R16 | port | S | P2 | todo |
+| R45 | Schedule passes the need | The schedule sends each slot's agent hint, category and size along when its target is the dispatcher, so the router picks by the proposal instead of one default hint | schedule | R16 | port | S | P2 | in progress (claude, 2026-12-16) |
 | R46 | Subscription windows | The dispatcher stops short of a subscription's own usage window: a reserve per pool read from the harness's usage meter (five-hour and weekly shares), so the human keeps room for their own sessions | fleet | R16 | port | S | P3 | todo |
 
 ## Notes
