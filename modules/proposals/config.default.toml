@@ -1,0 +1,140 @@
+# Proposals — exhaustive defaults.
+# Every key the code reads appears here (`AGENTS.md`: no hidden state); runtime values come from the core config store.
+enabled = false
+# array of strings 1-400 bytes, at most 100 — angles the proposer is asked to look through; proposer.lenses of them are drawn at random each run. A list in config/proposals.toml replaces this one whole.
+lenses = [
+  "Turn a habit, tool or rule from the data the other way round and see what it would give.",
+  "Join two things from the data that have never met: two projects, a project and a chore, a chore and an art form.",
+  "Find a chore the log shows the human doing again and again, and make it disappear.",
+  "Pick something started and left behind and propose the smallest step that revives it, or a clean ending.",
+  "Make something invisible visible: turn the log, a repository's history or the task list into a picture, a sound or a story.",
+  "Take one existing thing ten times further than anyone planned.",
+  "Remove or simplify something so that everything around it gets lighter.",
+  "Learn by building: a small lab or tool that teaches a technique the human is moving towards.",
+  "Give the agents something to do for each other, not only for the human.",
+  "Something that would make the human laugh and still be useful.",
+  "A one-evening project that ships something visible before midnight.",
+  "Ask what would break first if the machine disappeared tomorrow, and prevent it.",
+]
+
+[proposer]
+# kebab-case agent name, default "claude" — the fleet agent a run is queued for.
+agent = "claude"
+# string, default "" — a model for the run (the worker's --model, from the agent's models list); "" = the agent's own.
+model = ""
+# string, default "" — an effort for the run (the worker's --effort, from the agent's efforts list); "" = the agent's own.
+effort = ""
+# integer 1-20, default 6 — proposals a run asks for.
+count = 6
+# string 1-40 bytes, default "English" — the language the proposals are written in.
+language = "English"
+# integer 0-720, default 0 — hours between scheduled runs; 0 = only by hand.
+every_hours = 0
+# integer 1-10000, default 30 — no scheduled run while this many proposals wait for the human.
+max_open = 30
+# integer 0-10, default 3 — lenses drawn per run.
+lenses = 3
+# integer >= 0, default 0 — the seed of the random draws (lenses, forgotten repositories); 0 = a fresh one each run.
+seed = 0
+# integer 1-1440, default 30 — a run still collecting after this many minutes has failed.
+stale_minutes = 30
+
+[modules]
+# module name, default "worker" — the module that runs the agent (`enqueue --stdin`); never empty.
+worker = "worker"
+# module name, default "fleet" — the module asked for the agent's tier before anything is packed; "" = skip the check.
+fleet = "fleet"
+# module name, default "tasks" — the module whose task list goes into the pack; "" = none.
+tasks = "tasks"
+
+[gates]
+# array of actor names, default ["cli", "web", "tui"] — the actors that decide: edit, approve, reject, reopen, purge, pack. A run by hand without the core counts as the human.
+human_actors = ["cli", "web", "tui"]
+# array of actor names, default ["cli", "web", "tui", "core:schedule"] — the actors that may start a run (the human always may).
+run_actors = ["cli", "web", "tui", "core:schedule"]
+# array of read, write, exec, default ["read"] — the tiers an agent may have to receive the pack; a stamp of a higher tier would copy the pack into the log.
+agent_tiers = ["read"]
+
+[pack]
+# integer 2000-1048576, default 12000 — the most bytes a pack holds; the worker's queue.prompt_max_bytes caps it too.
+max_bytes = 12000
+# integer 0-500, default 40 — lines per list of the feedback (rejections, approvals, edits, comments, the human's own).
+feedback = 40
+# boolean, default true — list Kombinat's modules (needs modules.call).
+modules = true
+# integer 0-500, default 40 — tasks read from modules.tasks; 0 = none.
+tasks = 40
+# integer 0-365, default 7 — days of the event log digested; 0 = no log (needs events.read).
+log_days = 7
+# integer 0-500, default 30 — recent log entries listed.
+log_recent = 30
+# integer 0-100000, default 2000 — the most log events read.
+log_max_events = 2000
+# array of paths (absolute, ~/ or relative to the Kombinat root), default [] — directories whose git repositories are digested; globs allowed. Their names and README heads leave the machine with the pack.
+project_roots = []
+# integer 0-50, default 5 — the most recently active repositories shown with commits and README.
+projects_recent = 5
+# integer 0-50, default 3 — repositories untouched for 60 days shown at random.
+projects_forgotten = 3
+# integer 0-1000, default 40 — the most repositories named at all.
+projects_max = 40
+# array of glob patterns, default [] — extra paths or base names never read, on top of the built-in secret denylist.
+deny = []
+
+# Files the pack reads (array of tables; a list in config/proposals.toml replaces this one whole): path (absolute, ~/ or relative to the Kombinat root; globs allowed, at most 10 matches), mode (head, tail or headings), max_bytes (100-1048576, default 2000).
+[[pack.files]]
+path = "README.md"
+mode = "head"
+max_bytes = 1500
+
+[[pack.files]]
+path = "DECISIONS.md"
+mode = "headings"
+max_bytes = 2500
+
+[keep]
+# integer 1-100000, default 200 — finished runs kept.
+runs = 200
+# integer 100-1000000, default 5000 — history lines kept (what the proposer learns from).
+history = 5000
+
+# The closed list of categories (array of tables; a list in config/proposals.toml replaces this one whole): name (kebab-case, at most 32 bytes), description (1-300 bytes).
+[[categories]]
+name = "upkeep"
+description = "Clean up, fix or pay off debt: in Kombinat, in the projects, on the machine."
+
+[[categories]]
+name = "improve"
+description = "Make something that already exists work better."
+
+[[categories]]
+name = "build"
+description = "A new tool, module, project or product."
+
+[[categories]]
+name = "automate"
+description = "Take a repeated chore off the human for good."
+
+[[categories]]
+name = "research"
+description = "Find something out: compare, measure, test a hypothesis, read up."
+
+[[categories]]
+name = "learn"
+description = "A skill to practise: an exercise, a lab, a challenge, a course."
+
+[[categories]]
+name = "security"
+description = "Defensive or offensive security: audits, hardening, recon, tooling."
+
+[[categories]]
+name = "art"
+description = "Something made for its own sake: images, sound, writing, generative pieces."
+
+[[categories]]
+name = "concept"
+description = "An idea about how things could work: a direction, a thought experiment."
+
+[[categories]]
+name = "wild"
+description = "A playful, strange or very ambitious long shot."

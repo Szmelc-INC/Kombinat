@@ -12,5 +12,6 @@ grants = [
   "memory5:schedule",
   "notifications:env",
   "profiles:modules.lifecycle",
+  "proposals:*",
   "worker:*",
 ]
