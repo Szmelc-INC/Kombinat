@@ -259,8 +259,12 @@ func (m *Module) needHuman(what string) error {
 	return nil
 }
 
-// Add puts a proposal on the list as new. Anyone may.
+// Add puts a proposal on the list as new. Anyone may; only the human names a
+// project by hand (an agent's comes from its run, DECISIONS.md 52).
 func (m *Module) Add(f Fields) (*Proposal, error) {
+	if f.Project != "" && !m.Human {
+		return nil, fail(exitDenied, "only the human sets a proposal's project by hand: --project is for the actors of gates.human_actors, not %q", m.Actor)
+	}
 	if err := Clean(&f, &m.Cfg, false); err != nil {
 		return nil, fail(exitUsage, "%v", err)
 	}

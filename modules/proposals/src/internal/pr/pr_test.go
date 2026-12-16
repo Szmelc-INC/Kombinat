@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -440,5 +441,43 @@ func TestBuildAsksForProjectOnlyWithRepos(t *testing.T) {
 	p := m.Build(fb, 3, "", nil, m.rng(), 12000)
 	if !strings.Contains(p.Prompt, "and project (") || len(p.Projects) != 1 || p.Projects[0] != filepath.Join(root, "app") {
 		t.Errorf("projects %v; prompt asks: %v", p.Projects, strings.Contains(p.Prompt, "and project ("))
+	}
+}
+
+func TestCutProjectsBlockCountsOnlyVisible(t *testing.T) {
+	m := testModule(t, "local")
+	m.Root = t.TempDir()
+	m.Cfg.Pack.Files = nil
+	root := t.TempDir()
+	for i := range 30 {
+		if err := os.MkdirAll(filepath.Join(root, fmt.Sprintf("repository-%02d", i), ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Cfg.Pack.ProjectRoots = []string{root}
+	var fb section
+	_ = m.Store.View(func(d *storeDoc) error { fb = m.feedback(d); return nil })
+	full := m.Build(fb, 3, "", nil, m.rng(), 100000)
+	if len(full.Projects) != 30 {
+		t.Fatalf("an uncut block names %d of 30", len(full.Projects))
+	}
+	small := m.Build(fb, 3, "", nil, m.rng(), len(full.Prompt)-600)
+	if len(small.Projects) == 0 || len(small.Projects) >= 30 {
+		t.Fatalf("a cut block names %d of 30", len(small.Projects))
+	}
+	for _, p := range small.Projects {
+		if !strings.Contains(small.Prompt, filepath.Base(p)+" (") {
+			t.Errorf("%s counted but not shown", p)
+		}
+	}
+}
+
+func TestOnlyHumanSetsProjectByHand(t *testing.T) {
+	m := testModule(t, "claude")
+	if _, err := m.Add(Fields{Title: "Agent with a project", Category: "build", Project: "/srv/x"}); code(err) != exitDenied {
+		t.Errorf("an agent set a project by hand: %v", err)
+	}
+	if _, err := m.Add(Fields{Title: "Agent without a project", Category: "build"}); err != nil {
+		t.Errorf("an agent's plain add: %v", err)
 	}
 }

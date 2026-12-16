@@ -44,6 +44,7 @@ expect 5 pr propose
 [[ $(stat -c %a "$root/sa/proposals.json") == 600 ]] || fail "state file mode"
 expect 5 env KOMBINAT_CONFIG='{"gates": {"agent_tiers": ["root"]}}' "$root/pr" list
 # a project directory: absolute or ~/, checked in shape only; edit --project "" clears it
+KOMBINAT_ACTOR=claude expect 7 pr add "Agent project" --category build --project /srv/x
 expect 2 pr add "Relative project" --category build --project some/dir
 [[ $err == *"absolute, clean path"* ]] || fail "relative project: $err"
 # shellcheck disable=SC2088 # the literal ~/ is the input under test

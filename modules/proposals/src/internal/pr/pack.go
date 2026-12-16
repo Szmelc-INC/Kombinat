@@ -709,7 +709,13 @@ func (m *Module) Build(fb section, count int, focus string, lenses []string, rng
 		room -= len(f)
 		src.Bytes = len(f)
 		man = append(man, src)
-		projects = append(projects, s.named...)
+		// Only the repositories the agent can still see count: every one is
+		// written as "NAME (", so a cut block keeps those whose name survived.
+		for _, p := range s.named {
+			if strings.Contains(body, filepath.Base(p)+" (") {
+				projects = append(projects, p)
+			}
+		}
 	}
 	b.WriteString(tail)
 	return Pack{Prompt: b.String(), Manifest: man, Lenses: lenses, Projects: projects}
