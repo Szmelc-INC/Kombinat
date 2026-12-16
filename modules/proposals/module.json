@@ -1,7 +1,7 @@
 {
   "name": "proposals",
   "display_name": "Proposals",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Proposals for work that only the human decides on, and a proposer that packs capped digests of Kombinat and the projects, asks an agent through the worker, keeps the valid ideas and learns from the human's reasons.",
   "depends": [],
   "provides": {

@@ -212,7 +212,7 @@ func (m *Module) Propose(o ProposeOpts) (*Run, error) {
 		if x == nil || x.Status != RunCollecting || x.Claim != claim {
 			return false, nil
 		}
-		x.Claim, x.PackBytes, x.PackSHA, x.Manifest = "", len(pack.Prompt), hex.EncodeToString(sum[:]), pack.Manifest
+		x.Claim, x.PackBytes, x.PackSHA, x.Manifest, x.Projects = "", len(pack.Prompt), hex.EncodeToString(sum[:]), pack.Manifest, pack.Projects
 		if err != nil {
 			x.Status, x.Finished, x.Error = RunFailed, now(), short(err.Error(), 500)
 			d.record(m.Actor, "run.failed", 0, x.ID, map[string]any{"error": x.Error})
@@ -399,7 +399,7 @@ func (m *Module) finish(id, job int64, state, answer, failure string) (bool, err
 	}
 	for _, p := range kept {
 		m.emit(event{"added", subj(p.ID), fmt.Sprintf("proposal %d added by run %d: %s", p.ID, r.ID, short(p.Title, 80)),
-			map[string]any{"proposal": p.ID, "title": p.Title, "category": p.Category, "proposed_by": Proposer, "run": r.ID}})
+			map[string]any{"proposal": p.ID, "title": p.Title, "category": p.Category, "proposed_by": Proposer, "run": r.ID, "project": p.Project}})
 	}
 	if r.Status == RunFailed {
 		m.emit(event{"run.failed", runSubj(r.ID), fmt.Sprintf("proposer run %d failed: %s", r.ID, short(r.Error, 120)),
@@ -419,7 +419,15 @@ func (m *Module) keep(d *storeDoc, r *Run, items []map[string]any) ([]*Proposal,
 	for _, it := range items {
 		f, err := fieldsOf(it)
 		title := short(strings.TrimSpace(f.Title), maxTitle)
+		// The project must be one the pack named; anything else is dropped,
+		// never the proposal (DECISIONS.md 52).
+		dropped := ""
 		if err == nil {
+			if p, ok := resolveProject(f.Project, r.Projects); ok {
+				f.Project = p
+			} else {
+				dropped, f.Project = short(strings.TrimSpace(f.Project), 200), ""
+			}
 			err = Clean(&f, &m.Cfg, true)
 		}
 		switch {
@@ -438,7 +446,14 @@ func (m *Module) keep(d *storeDoc, r *Run, items []map[string]any) ([]*Proposal,
 		p := &Proposal{ID: d.NextID, Fields: f, Status: StatusNew, ProposedBy: Proposer, Run: r.ID, Created: t, Updated: t}
 		d.NextID++
 		d.Proposals = append(d.Proposals, p)
-		d.record(Proposer, "add", p.ID, r.ID, map[string]any{"title": p.Title, "category": p.Category})
+		data := map[string]any{"title": p.Title, "category": p.Category}
+		if p.Project != "" {
+			data["project"] = p.Project
+		}
+		if dropped != "" {
+			data["project_dropped"] = dropped + ": not a repository the pack named"
+		}
+		d.record(Proposer, "add", p.ID, r.ID, data)
 		kept = append(kept, p)
 	}
 	return kept, skipped
@@ -479,7 +494,7 @@ func fieldsOf(it map[string]any) (Fields, error) {
 		return nil
 	}
 	for k, dst := range map[string]*string{"title": &f.Title, "summary": &f.Summary, "why": &f.Why, "first_step": &f.FirstStep,
-		"category": &f.Category, "horizon": &f.Horizon, "effort": &f.Effort, "agent_hint": &f.AgentHint} {
+		"category": &f.Category, "horizon": &f.Horizon, "effort": &f.Effort, "agent_hint": &f.AgentHint, "project": &f.Project} {
 		if err := str(k, dst); err != nil {
 			return f, err
 		}

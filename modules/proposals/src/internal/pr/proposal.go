@@ -2,6 +2,7 @@ package pr
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,7 +29,51 @@ const (
 	maxComment         = 2000
 	maxReason          = 500
 	minReason          = 3
+	maxProject         = 4096
 )
+
+// checkProject takes a project directory only in the dispatcher's --dir
+// shape: an absolute, clean path of printable UTF-8. Where it may be is the
+// worker's workdir.roots to say.
+func checkProject(p string) error {
+	switch {
+	case len(p) > maxProject || !utf8.ValidString(p):
+		return fmt.Errorf("project must be a path of at most %d bytes of UTF-8", maxProject)
+	case !filepath.IsAbs(p) || filepath.Clean(p) != p:
+		return fmt.Errorf("project %q must be an absolute, clean path", p)
+	case strings.IndexFunc(p, unicode.IsControl) >= 0:
+		return fmt.Errorf("project must not hold control characters")
+	}
+	return nil
+}
+
+// resolveProject maps an agent's project to one of the repositories its run's
+// pack named: the absolute path, its ~/ form, or a base name unique among
+// them. ok is false when the value names none of them.
+func resolveProject(v string, listed []string) (string, bool) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", true
+	}
+	if t := strings.TrimRight(v, "/"); t != "" {
+		v = t
+	}
+	for _, p := range listed {
+		if v == p || v == homeShort(p) {
+			return p, true
+		}
+	}
+	found := ""
+	for _, p := range listed {
+		if filepath.Base(p) == v {
+			if found != "" {
+				return "", false
+			}
+			found = p
+		}
+	}
+	return found, found != ""
+}
 
 func text(key, s string, max int, multiline bool) (string, error) {
 	if !utf8.ValidString(s) {
@@ -121,6 +166,11 @@ func Clean(f *Fields, cfg *Config, strict bool) error {
 		return fmt.Errorf("%d sources, at most %d", len(srcs), maxSources)
 	}
 	f.Sources = srcs
+	if f.Project != "" {
+		if err := checkProject(f.Project); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -209,8 +259,12 @@ func (m *Module) needHuman(what string) error {
 	return nil
 }
 
-// Add puts a proposal on the list as new. Anyone may.
+// Add puts a proposal on the list as new. Anyone may; only the human names a
+// project by hand (an agent's comes from its run, DECISIONS.md 52).
 func (m *Module) Add(f Fields) (*Proposal, error) {
+	if f.Project != "" && !m.Human {
+		return nil, fail(exitDenied, "only the human sets a proposal's project by hand: --project is for the actors of gates.human_actors, not %q", m.Actor)
+	}
 	if err := Clean(&f, &m.Cfg, false); err != nil {
 		return nil, fail(exitUsage, "%v", err)
 	}
@@ -220,7 +274,11 @@ func (m *Module) Add(f Fields) (*Proposal, error) {
 		p = &Proposal{ID: d.NextID, Fields: f, Status: StatusNew, ProposedBy: m.Actor, Created: t, Updated: t}
 		d.NextID++
 		d.Proposals = append(d.Proposals, p)
-		d.record(m.Actor, "add", p.ID, 0, map[string]any{"title": p.Title, "category": p.Category})
+		data := map[string]any{"title": p.Title, "category": p.Category}
+		if p.Project != "" {
+			data["project"] = p.Project
+		}
+		d.record(m.Actor, "add", p.ID, 0, data)
 		d.trim(m.Cfg.Keep.Runs, m.Cfg.Keep.History)
 		return true, nil
 	})
@@ -228,7 +286,7 @@ func (m *Module) Add(f Fields) (*Proposal, error) {
 		return nil, err
 	}
 	m.emit(event{"added", subj(p.ID), fmt.Sprintf("proposal %d added: %s", p.ID, short(p.Title, 80)),
-		map[string]any{"proposal": p.ID, "title": p.Title, "category": p.Category, "proposed_by": p.ProposedBy}})
+		map[string]any{"proposal": p.ID, "title": p.Title, "category": p.Category, "proposed_by": p.ProposedBy, "project": p.Project}})
 	return p, nil
 }
 
@@ -236,9 +294,9 @@ func subj(id int64) string { return fmt.Sprintf("proposal/%d", id) }
 
 // Change holds the fields an edit sets; nil fields stay.
 type Change struct {
-	Title, Summary, Why, FirstStep, Category, Horizon, Effort, AgentHint *string
-	Impact                                                               *int
-	Tags, Sources                                                        *[]string
+	Title, Summary, Why, FirstStep, Category, Horizon, Effort, AgentHint, Project *string
+	Impact                                                                        *int
+	Tags, Sources                                                                 *[]string
 }
 
 // Edit changes fields of a proposal. Only the human may; the first edit of a
@@ -271,6 +329,7 @@ func (m *Module) Edit(id int64, c Change) (*Proposal, map[string]any, error) {
 		set(&f.Horizon, c.Horizon)
 		set(&f.Effort, c.Effort)
 		set(&f.AgentHint, c.AgentHint)
+		set(&f.Project, c.Project)
 		if c.Impact != nil {
 			f.Impact = *c.Impact
 		}
@@ -291,6 +350,7 @@ func (m *Module) Edit(id int64, c Change) (*Proposal, map[string]any, error) {
 			{"first_step", p.FirstStep, f.FirstStep}, {"category", p.Category, f.Category},
 			{"horizon", p.Horizon, f.Horizon}, {"effort", p.Effort, f.Effort}, {"impact", p.Impact, f.Impact},
 			{"agent_hint", p.AgentHint, f.AgentHint}, {"tags", p.Tags, f.Tags}, {"sources", p.Sources, f.Sources},
+			{"project", p.Project, f.Project},
 		}
 		for _, x := range pairs {
 			if fmt.Sprint(x.a) != fmt.Sprint(x.b) {
