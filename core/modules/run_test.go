@@ -227,3 +227,47 @@ func TestCapped(t *testing.T) {
 		t.Fatalf("head %q tail %q", head.String(), tail.String())
 	}
 }
+
+func TestRunActorGrantsAndPassEnv(t *testing.T) {
+	root := t.TempDir()
+	shellModule(t, root, "desk", `printf '%s|%s|%s\n' "$KOMBINAT_ACTOR" "${KOMBINAT_GRANTS:-none}" "${DISPLAY:-none}"`)
+	r := runFixture(t, root, "desk", 5*time.Second)
+	r.PassEnv = []string{"DISPLAY"}
+	r.Getenv = func(k string) (string, bool) { return ":7", k == "DISPLAY" }
+	res, _ := r.Run(context.Background(), "desk", RunRequest{}, "web")
+	if res.Stdout != "web|none|none\n" {
+		t.Fatalf("without grants: %q", res.Stdout)
+	}
+
+	// Asked for but not granted: nothing; asked for and granted: passed.
+	write(t, root, "modules/desk/module.json", strings.Replace(strings.ReplaceAll(strings.ReplaceAll(manifestTmpl, "NAME", "desk"), "DEPENDS", "[]"),
+		`"locales": ["en", "pl"]`, `"locales": ["en", "pl"], "grants": ["env", "events.read"]`, 1))
+	r = runFixture(t, root, "desk", 5*time.Second)
+	r.PassEnv, r.Getenv = []string{"DISPLAY"}, func(k string) (string, bool) { return ":7", k == "DISPLAY" }
+	if res, _ := r.Run(context.Background(), "desk", RunRequest{}, "cli"); res.Stdout != "cli|none|none\n" {
+		t.Fatalf("asked, not granted: %q", res.Stdout)
+	}
+	write(t, root, "config/core.toml", "[modules]\ngrants = [\"desk:env\"]\n")
+	r = runFixture(t, root, "desk", 5*time.Second)
+	r.PassEnv, r.Getenv = []string{"DISPLAY"}, func(k string) (string, bool) { return ":7", k == "DISPLAY" }
+	if res, _ := r.Run(context.Background(), "desk", RunRequest{}, "cli"); res.Stdout != "cli|env|:7\n" {
+		t.Fatalf("granted env only: %q", res.Stdout)
+	}
+}
+
+func TestRunPrivateStdout(t *testing.T) {
+	root := t.TempDir()
+	shellModule(t, root, "secretive", "echo private result\n")
+	write(t, root, "modules/secretive/module.json", strings.Replace(strings.ReplaceAll(strings.ReplaceAll(manifestTmpl, "NAME", "secretive"), "DEPENDS", "[]"),
+		`"locales": ["en", "pl"]`, `"locales": ["en", "pl"], "log_stdout": false`, 1))
+	r := runFixture(t, root, "secretive", 5*time.Second)
+	res, err := r.Run(context.Background(), "secretive", RunRequest{}, "test")
+	if err != nil || res.Stdout != "private result\n" {
+		t.Fatalf("caller still gets stdout: %+v %v", res, err)
+	}
+	list, _ := r.Manager.Log.List(context.Background(), eventsQuery(1))
+	p := list[0].Payload
+	if _, ok := p["stdout"]; ok || p["stdout_bytes"] != float64(15) || len(p["stdout_sha256"].(string)) != 64 {
+		t.Fatalf("run event payload: %+v", p)
+	}
+}

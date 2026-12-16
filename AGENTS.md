@@ -49,7 +49,8 @@
 
 ## Gotchas
 - The Kombinat root is `KOMBINAT_ROOT`, else the working directory; running the core there writes `var/` (database, runtime file) and `secrets/` (API tokens), both gitignored.
-- A module entrypoint is exactly one of `src/KIND.sh`, `src/KIND.php` or `src/KIND/main.go` (Go modules carry their own `go.mod`); it gets config through `KOMBINAT_CONFIG` and `KOMBINAT_CFG_*`, keeps its data only in `KOMBINAT_DATA`, and emits its own `NAME.*` events as JSON lines into `KOMBINAT_EVENTS` (`DECISIONS.md` 13, 17 and 19). Module tests live in `modules/NAME/tests/*.sh` (`DECISIONS.md` 20).
+- A module entrypoint is exactly one of `src/KIND.sh`, `src/KIND.php` or `src/KIND/main.go` (Go modules carry their own `go.mod`); it gets config through `KOMBINAT_CONFIG` and `KOMBINAT_CFG_*`, keeps its data only in `KOMBINAT_DATA`, and emits its own `NAME.*` events as JSON lines into `KOMBINAT_EVENTS`, and learns who asked from `KOMBINAT_ACTOR` (`DECISIONS.md` 13, 17, 19 and 34). Module tests live in `modules/NAME/tests/*.sh` (`DECISIONS.md` 20).
+- Powers beyond a plain run (desktop variables, reading the log, calling modules, schedules, workers) are grants: the module asks in `module.json` `grants`, the operator grants in `config/core.toml` `modules.grants`; a grant changes only after a server restart (`DECISIONS.md` 34).
 - A running server sees new, edited and removed modules and `config/NAME*.toml` on its next API request (`core.module.rescan`, `DECISIONS.md` 29). Core config, the core binary and a module's own long-running programs (`interfaces-web`) need a restart.
 - `docs/PORTING.md` does not exist until `PROMPTS/AUDIT.md` runs; never invent queue rows ad hoc.
 - Conventions paths like `CONVENTIONS/WORKFLOW/COMMITS.md` resolve against the installed szmelc conventions repo, not against this repo.

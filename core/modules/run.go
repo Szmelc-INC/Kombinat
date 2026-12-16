@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,6 +79,11 @@ type Runner struct {
 	Timeout time.Duration
 	// Path is the PATH a child sees and runtimes are looked up in.
 	Path string
+	// PassEnv names variables of the core's environment passed to modules
+	// granted "env" (runtime.pass_env).
+	PassEnv []string
+	// Getenv reads the core's environment; nil means os.LookupEnv.
+	Getenv func(string) (string, bool)
 }
 
 // ErrBadRequest marks a run request that can never succeed as sent.
@@ -127,7 +134,7 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	evf.Close()
 	defer os.Remove(evf.Name())
 	start := time.Now()
-	r.exec(ctx, m, ep, req, []string{"KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}, &res)
+	r.exec(ctx, m, ep, req, []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}, &res)
 	res.DurationMS = time.Since(start).Milliseconds()
 	if err := r.moduleEvents(ctx, name, evf.Name(), actor, &res); err != nil {
 		return res, err
@@ -140,9 +147,15 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 		"exit_code":   res.ExitCode,
 		"duration_ms": res.DurationMS,
 		"args":        len(req.Args),
-		"stdout":      capText(res.Stdout, EventOutLimit),
 		"stderr":      capText(res.Stderr, EventOutLimit/2),
 		"events":      res.Events,
+	}
+	if m.Manifest.LogsStdout() {
+		payload["stdout"] = capText(res.Stdout, EventOutLimit)
+	} else {
+		sum := sha256.Sum256([]byte(res.Stdout))
+		payload["stdout_bytes"] = len(res.Stdout)
+		payload["stdout_sha256"] = hex.EncodeToString(sum[:])
 	}
 	if len(res.EventsRejected) > 0 {
 		payload["events_rejected"] = res.EventsRejected
@@ -326,6 +339,20 @@ func (r *Runner) env(m *Module) []string {
 			env = append(env, k+"="+v)
 		}
 	}
+	if m.Has("env") {
+		getenv := r.Getenv
+		if getenv == nil {
+			getenv = os.LookupEnv
+		}
+		for _, k := range r.PassEnv {
+			if v, ok := getenv(k); ok && !hasVar(env, k) {
+				env = append(env, k+"="+v)
+			}
+		}
+	}
+	if len(m.Grants) > 0 {
+		env = append(env, "KOMBINAT_GRANTS="+strings.Join(m.Grants, " "))
+	}
 	cfg, _ := json.Marshal(m.Config)
 	env = append(env, "KOMBINAT_CONFIG="+string(cfg))
 	flat := map[string]string{}
@@ -339,6 +366,16 @@ func (r *Runner) env(m *Module) []string {
 		env = append(env, "KOMBINAT_CFG_"+k+"="+flat[k])
 	}
 	return env
+}
+
+// hasVar reports whether env already sets k.
+func hasVar(env []string, k string) bool {
+	for _, kv := range env {
+		if strings.HasPrefix(kv, k+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 // flatten turns config keys into env names (module.name → MODULE_NAME);

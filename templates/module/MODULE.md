@@ -8,7 +8,7 @@
 Every key from `config.default.toml`, one line each: `<key>` (<type>, default `<value>`) — <what it changes>.
 
 ## Setup
-<Prerequisites; enable with `kombinat module enable <name>`; the first verification command that proves the module runs.>
+<Grants it asks for in `module.json` (`grants`: env, events.read, modules.call, schedule, worker) and why; the operator grants them in `config/core.toml` (`modules.grants`, `DECISIONS.md` 34). Prerequisites; enable with `kombinat module enable <name>`; the first verification command that proves the module runs.>
 
 ## Agent setup
 <Paste-ready brief for any agent operating this module: which API calls or CLI commands it may use, which capabilities it gets, which `ASSERTIONS.md` invariants gate them, and what it must never do.>

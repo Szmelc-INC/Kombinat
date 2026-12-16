@@ -58,6 +58,11 @@ func (env *Env) OpenCore() *Core {
 		DataDir:  reg.Path(DataDir),
 		Timeout:  time.Duration(config.Int(reg.Core, "runtime.timeout_seconds")) * time.Second,
 		Path:     env.Getenv("PATH"),
+		PassEnv:  config.Strings(reg.Core, "runtime.pass_env"),
+		Getenv: func(k string) (string, bool) {
+			v := env.Getenv(k)
+			return v, v != ""
+		},
 	}
 	return &Core{Config: reg, Store: st, Log: log, Modules: mgr, Runner: runner, prints: prints}
 }

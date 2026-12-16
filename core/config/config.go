@@ -159,7 +159,76 @@ func checkCore(file string, over Table) Errors {
 			errs = append(errs, &Error{File: file, Key: key, Msg: "must not be empty"})
 		}
 	}
+	if v, ok := Lookup(over, "modules.grants"); ok {
+		for i, e := range v.([]any) {
+			key := fmt.Sprintf("modules.grants[%d]", i)
+			s, isStr := e.(string)
+			if !isStr {
+				errs = append(errs, &Error{File: file, Key: key, Msg: "want string, got " + kind(e)})
+				continue
+			}
+			name, grant, found := strings.Cut(s, ":")
+			if !found || !ValidName(name) || (grant != "*" && !IsGrant(grant)) {
+				errs = append(errs, &Error{File: file, Key: key, Msg: fmt.Sprintf("%q must be NAME:GRANT with a kebab-case module name and one of %s or *", s, strings.Join(Grants, ", "))})
+			}
+		}
+	}
+	if v, ok := Lookup(over, "runtime.pass_env"); ok {
+		for i, e := range v.([]any) {
+			key := fmt.Sprintf("runtime.pass_env[%d]", i)
+			s, _ := e.(string) // element types are checked against the default
+			if !envNameRe.MatchString(s) || s == "PATH" || strings.HasPrefix(s, "KOMBINAT_") || secretNameRe.MatchString(s) {
+				errs = append(errs, &Error{File: file, Key: key, Msg: fmt.Sprintf("%q must be an upper-case variable name other than PATH, KOMBINAT_* or a secret-shaped name", s)})
+			}
+		}
+	}
 	return errs
+}
+
+// Grants are the powers an operator may grant a module (modules.grants).
+var Grants = []string{"env", "events.read", "modules.call", "schedule", "worker"}
+
+// IsGrant reports whether g is one of Grants.
+func IsGrant(g string) bool {
+	for _, x := range Grants {
+		if x == g {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	envNameRe    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+	secretNameRe = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE_?KEY|COOKIE|AUTH)`)
+)
+
+// GrantsFor returns what the core config grants the module name: grant names,
+// or "*" for everything the module asks for. Validated config only.
+func GrantsFor(core Table, name string) []string {
+	v, _ := Lookup(core, "modules.grants")
+	list, _ := v.([]any)
+	var out []string
+	for _, e := range list {
+		s, _ := e.(string)
+		if n, g, ok := strings.Cut(s, ":"); ok && n == name {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Strings returns the strings at a dotted key; validated keys always exist.
+func Strings(t Table, dotted string) []string {
+	v, _ := Lookup(t, dotted)
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Path resolves p against the root unless it is absolute.

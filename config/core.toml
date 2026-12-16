@@ -1,0 +1,10 @@
+# Team config for this Kombinat root (tracked). Personal overrides go into
+# config/core.local.toml (gitignored).
+
+[modules]
+# Grants for the modules shipped in this repository (DECISIONS.md 34). A
+# plugin installed by the workshop gets nothing until a human adds it here or
+# in config/core.local.toml.
+grants = [
+  "notifications:env",
+]

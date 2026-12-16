@@ -234,3 +234,14 @@ func TestInvalidModuleCannotEnable(t *testing.T) {
 		t.Fatalf("a rejected call must log nothing: %v", list)
 	}
 }
+
+func TestUnknownGrantIsAProblem(t *testing.T) {
+	root := t.TempDir()
+	fixture(t, root, "greedy", "[]")
+	write(t, root, "modules/greedy/module.json", strings.Replace(strings.ReplaceAll(strings.ReplaceAll(manifestTmpl, "NAME", "greedy"), "DEPENDS", "[]"),
+		`"locales": ["en", "pl"]`, `"locales": ["en", "pl"], "grants": ["root"]`, 1))
+	m := byName(discover(t, root), "greedy")
+	if m.Valid() || !strings.Contains(strings.Join(m.Problems, ";"), `unknown grant "root"`) {
+		t.Fatalf("problems: %v", m.Problems)
+	}
+}
