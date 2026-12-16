@@ -31,6 +31,7 @@ type Proposal struct {
 	AgentHint string   `json:"agent_hint"`
 	Tags      []string `json:"tags"`
 	Sources   []string `json:"sources"`
+	Project   string   `json:"project"`
 	Status    string   `json:"status"`
 	DecidedAt string   `json:"decided_at"`
 }
@@ -102,6 +103,21 @@ type PlanResult struct {
 	Notes     []string `json:"notes,omitempty"`
 }
 
+// holdPrefix starts the reason of a slot held for its agent hint; plan
+// recognizes such a slot by it when its proposal later names a project.
+func holdPrefix(hint string) string {
+	return fmt.Sprintf("agent_hint %s is in plan.hold_hints: ", hint)
+}
+
+// dirFor is the working directory a send passes for p: its project, only for
+// work of plan.hold_hints and only with send.dir on (DECISIONS.md 53).
+func dirFor(c Config, p Proposal) string {
+	if c.Send.Dir && c.Send.Need && slices.Contains(c.Plan.HoldHints, p.AgentHint) {
+		return p.Project
+	}
+	return ""
+}
+
 // Plan gives every approved proposal not yet on the schedule a slot, and
 // cancels open slots whose proposal is no longer approved (only when the list
 // of approved ones came back whole).
@@ -136,6 +152,25 @@ func (m *Module) Plan(now time.Time) (PlanResult, error) {
 			}
 		}
 		tk := taken(d, now, 0, false)
+		// A slot held for its hint goes on the schedule once its proposal
+		// names a project and send.dir is on.
+		byID := map[int64]Proposal{}
+		for _, p := range ps {
+			byID[p.ID] = p
+		}
+		for _, s := range d.Slots {
+			p, ok := byID[s.Proposal]
+			if !ok || s.Status != StHeld || p.DecidedAt != s.Approved || !strings.HasPrefix(s.Reason, holdPrefix(s.Hint)) || dirFor(m.Cfg, p) == "" {
+				continue
+			}
+			at := NextSlot(now, tk, m.Cfg)
+			tk = append(tk, at)
+			s.Status, s.At, s.Dir, s.Reason = StPlanned, stamp(at), p.Project, ""
+			s.step(now, m.Actor, "plan", "the proposal names its project: "+p.Project)
+			res.Planned = append(res.Planned, s.ID)
+			evs = append(evs, slotEvent("schedule.planned", s, fmt.Sprintf("Planned held slot %d of proposal %d in %s, slot %s", s.ID, p.ID, p.Project, s.At), map[string]any{"agent_hint": s.Hint, "dir": s.Dir}))
+			changed = true
+		}
 		for _, p := range ps {
 			key := seenKey(p.ID, p.DecidedAt)
 			if slices.Contains(d.Seen, key) {
@@ -148,9 +183,12 @@ func (m *Module) Plan(now time.Time) (PlanResult, error) {
 			s := &Slot{ID: d.NextID, Proposal: p.ID, Approved: p.DecidedAt, Title: p.Title, Category: p.Category,
 				Effort: p.Effort, Impact: p.Impact, Hint: p.AgentHint, Created: stamp(now), History: []Step{}}
 			d.NextID++
-			if slices.Contains(m.Cfg.Plan.HoldHints, p.AgentHint) {
+			if dir := dirFor(m.Cfg, p); dir != "" {
+				s.Dir = dir
+			}
+			if slices.Contains(m.Cfg.Plan.HoldHints, p.AgentHint) && s.Dir == "" {
 				s.Status = StHeld
-				s.Reason = fmt.Sprintf("agent_hint %s is in plan.hold_hints: the schedule cannot choose a working directory; queue it at the worker with --dir yourself and cancel this slot, or resume it to send it without one", p.AgentHint)
+				s.Reason = holdPrefix(p.AgentHint) + "no working directory: give the proposal a project (proposals edit --project) with send.dir on, queue it at the worker with --dir yourself and cancel this slot, or resume it to send it without one"
 				res.Held = append(res.Held, s.ID)
 			} else {
 				at := NextSlot(now, tk, m.Cfg)
@@ -165,7 +203,7 @@ func (m *Module) Plan(now time.Time) (PlanResult, error) {
 			if s.Status == StHeld {
 				what = "held: " + s.Reason
 			}
-			evs = append(evs, slotEvent("schedule.planned", s, fmt.Sprintf("Planned proposal %d %q as slot %d, %s", p.ID, short(p.Title, 80), s.ID, what), map[string]any{"agent_hint": s.Hint, "reason": s.Reason}))
+			evs = append(evs, slotEvent("schedule.planned", s, fmt.Sprintf("Planned proposal %d %q as slot %d, %s", p.ID, short(p.Title, 80), s.ID, what), map[string]any{"agent_hint": s.Hint, "reason": s.Reason, "dir": s.Dir}))
 			changed = true
 		}
 		if changed {
@@ -388,6 +426,10 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 	if err == nil && (p.Status != "approved" || p.DecidedAt != snap.Approved) {
 		err = fmt.Errorf("proposal %d is %s now (approved at %s, the slot holds %s)", p.ID, p.Status, p.DecidedAt, snap.Approved)
 	}
+	dir := dirFor(m.Cfg, p)
+	if err == nil && snap.Dir != "" && dir == "" && slices.Contains(m.Cfg.Plan.HoldHints, p.AgentHint) {
+		err = fmt.Errorf("proposal %d names no project now, or send.dir is off: work of agent_hint %s goes without a working directory only when the human sends it by hand", p.ID, p.AgentHint)
+	}
 	if err == nil {
 		var out string
 		out, err = m.Bus.RunCLI(m.Cfg.Modules.Worker, SendArgs(m.Cfg, p, agent), Prompt(p, snap.Note))
@@ -410,11 +452,11 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 			s.step(now, m.Actor, "hold", s.Reason)
 			ev = slotEvent("schedule.held", s, fmt.Sprintf("Held slot %d: %s", s.ID, s.Reason), map[string]any{"reason": s.Reason})
 		} else {
-			s.Status, s.Reason, s.Job, s.JobState = StSent, "", job.ID, job.State
+			s.Status, s.Reason, s.Job, s.JobState, s.Dir = StSent, "", job.ID, job.State, dir
 			s.SentAgent, s.SentAt, s.SentBy = agent, stamp(now), m.Actor
 			s.step(now, m.Actor, "send", fmt.Sprintf("job %d at %s (%s)", job.ID, agent, job.State))
 			ev = slotEvent("schedule.sent", s, fmt.Sprintf("Sent slot %d, proposal %d %q, to %s as job %d", s.ID, s.Proposal, short(s.Title, 80), agent, job.ID),
-				map[string]any{"job": job.ID, "job_state": job.State, "agent": agent, "manual": manual, "sent_by": m.Actor})
+				map[string]any{"job": job.ID, "job_state": job.State, "agent": agent, "manual": manual, "sent_by": m.Actor, "dir": dir})
 		}
 		c := *s
 		out = &c
@@ -438,7 +480,9 @@ func (m *Module) Send(id int64, now time.Time, manual bool) (*Slot, error) {
 // SendArgs is the enqueue call a send makes at modules.worker. With
 // send.need on (a target that takes them: the dispatcher) the proposal's
 // agent hint, category and effort go along as --hint, --category and --size,
-// each only when the proposal has it, so the router picks by the proposal.
+// each only when the proposal has it, so the router picks by the proposal;
+// with send.dir on too, work of plan.hold_hints gets the proposal's project as
+// --dir (the dispatcher's gates.dir_actors must list module:schedule).
 func SendArgs(c Config, p Proposal, agent string) []string {
 	args := []string{"--json", "enqueue", agent, "--stdin", "--title", short(fmt.Sprintf("proposal %d: %s", p.ID, p.Title), 120)}
 	if c.Send.Model != "" {
@@ -453,6 +497,9 @@ func SendArgs(c Config, p Proposal, agent string) []string {
 				args = append(args, f[0], f[1])
 			}
 		}
+	}
+	if dir := dirFor(c, p); dir != "" {
+		args = append(args, "--dir", dir)
 	}
 	return args
 }

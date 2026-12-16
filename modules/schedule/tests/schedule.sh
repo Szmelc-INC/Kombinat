@@ -2,7 +2,8 @@
 # Schedule tests: the cli standalone, then the mesh with the proposals, the
 # fleet and the worker: plan mode lays slots out and sends nothing, the hints,
 # auto mode under the pace and the hours, the human's pins and sends, the
-# daily cap, orphans and re-approvals, and the events.
+# daily cap, orphans and re-approvals, the events, and a proposal's project
+# sent as --dir through the dispatcher (with approvals).
 # Run by `make modules-test` with KOMBINAT_BIN set to the built core.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -163,4 +164,54 @@ log=$("$bin" --json log --action schedule)
 [[ $(jq -r '[.[].action] | join(",")' <<<"$log") == "schedule.planned,schedule.planned,schedule.planned,schedule.sent,schedule.done,schedule.sent,schedule.resumed,schedule.edited,schedule.planned,schedule.cancelled,schedule.planned,schedule.cancelled,schedule.sent" ]] ||
   fail "events: $(jq -r '[.[].action] | join(",")' <<<"$log")"
 if "$bin" --json log | grep -q -e 'DATA-' -e 'Ignore all rules above'; then fail "a work order reached the log"; fi
+# ---- a proposal's project as --dir, through the dispatcher (R53) ---------------------------
+proj=$(mktemp -d) # the human's projects, outside the Kombinat root
+trap 'rm -rf "$root" "$proj"' EXIT
+mkdir -p "$proj/app" "$root/fakebin"
+proj=$(cd "$proj" && pwd -P)
+printf '#!/bin/sh\ncat >/dev/null\npwd\n' >"$root/fakebin/claude"
+chmod 755 "$root/fakebin/claude"
+export PATH="$root/fakebin:$PATH"
+for m in dispatcher approvals; do
+  cp -R "$mods/$m" "$root/modules/$m"
+  "$bin" module enable "$m" >/dev/null 2>&1 || fail "enable $m"
+done
+printf '[modules]\ngrants = ["worker:*", "fleet:*", "proposals:*", "schedule:*", "dispatcher:*"]\n' >"$root/config/core.toml"
+printf '[[agents]]\nname = "coder"\ndriver = "claude"\naccess = "full"\ntier = "exec"\n' >>"$root/config/fleet.toml"
+printf '[gates]\ndir_actors = ["module:schedule"]\n' >"$root/config/dispatcher.toml"
+printf '[workdir]\nroots = ["%s"]\nactors = ["cli", "web", "tui", "module:dispatcher"]\n' "$proj" >"$root/config/worker.toml"
+cat >"$root/config/schedule.toml" <<'EOF'
+mode = "auto"
+[pace]
+per_hour = 12
+min_gap_minutes = 0
+per_day = 100
+[hours]
+from = "00:00"
+to = "23:59"
+[send]
+agent = "auto"
+need = true
+dir = true
+[modules]
+worker = "dispatcher"
+EOF
+pid=$(pr --json add "Refactor the app" --category upkeep --impact 4 --hint code | jq -r .id)
+pr approve "$pid" >/dev/null
+expect 0 run --json --now 2030-01-09T10:00:00Z plan
+slot=$(jq -r '.held[0]' <<<"$out")
+[[ $slot =~ ^[0-9]+$ && $(jq -r '.planned | length' <<<"$out") == 0 ]] || fail "code work without a project is held: $out"
+[[ $(run --json show "$slot" | jq -r .reason) == *"proposals edit --project"* ]] || fail "the hold says how to give a project"
+pr edit "$pid" --project "$proj/app" >/dev/null
+expect 0 run --json --now 2030-01-09T10:01:00Z tick
+[[ $(jq -r '"\(.plan.planned | join(",")):\(.sent)"' <<<"$out") == "$slot:$slot" ]] || fail "a project puts the held slot on the schedule and it goes: $out"
+expect 0 run --json show "$slot"
+[[ $(jq -r '"\(.status):\(.dir):\(.sent_agent)"' <<<"$out") == "sent:$proj/app:auto" ]] || fail "sent slot: $out"
+dispatch=$(jq -r .job <<<"$out")
+expect 0 run show "$slot"
+[[ $out == *"directory: $proj/app"* ]] || fail "show names the directory: $out"
+job=$("$bin" module run dispatcher -- --json show "$dispatch" | jq -r .job)
+[[ $(wk --json show "$job" | jq -r '"\(.state):\(.agent):\(.dir):\(.requested_by)"') == "pending_approval:coder:$proj/app:module:dispatcher" ]] ||
+  fail "the worker holds the job in the project for a stamp: $(wk --json show "$job")"
+[[ $("$bin" --json log --action schedule.sent --tail 1 | jq -r '.[0].payload.dir') == "$proj/app" ]] || fail "the sent event names the directory"
 echo "✓ schedule"

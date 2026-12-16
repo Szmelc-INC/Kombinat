@@ -219,3 +219,30 @@ func TestSendArgs(t *testing.T) {
 		t.Fatalf("defaults: hold %v need %v", d.Plan.HoldHints, d.Send.Need)
 	}
 }
+
+func TestSendArgsDir(t *testing.T) {
+	p := Proposal{ID: 9, Title: "Fix the parser", Category: "upkeep", AgentHint: "code", Project: "/srv/app"}
+	c := Defaults()
+	c.Send.Need = true
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); strings.Contains(got, "--dir") {
+		t.Fatalf("send.dir off passes a dir: %q", got)
+	}
+	c.Send.Dir = true
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); !strings.HasSuffix(got, "--hint code --category upkeep --dir /srv/app") {
+		t.Fatalf("hold-hint work gets its project: %q", got)
+	}
+	p.AgentHint = "write"
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); strings.Contains(got, "--dir") {
+		t.Fatalf("work outside plan.hold_hints gets a dir: %q", got)
+	}
+	p.AgentHint, p.Project = "ops", ""
+	if got := strings.Join(SendArgs(c, p, "auto"), " "); strings.Contains(got, "--dir") {
+		t.Fatalf("no project, no dir: %q", got)
+	}
+	if _, err := LoadConfig(`{"send": {"dir": true}}`); exitCode(err) != exitConfig {
+		t.Errorf("send.dir without send.need: %v", err)
+	}
+	if c, err := LoadConfig(`{"send": {"dir": true, "need": true}}`); err != nil || !c.Send.Dir {
+		t.Errorf("send.dir with send.need: %v", err)
+	}
+}

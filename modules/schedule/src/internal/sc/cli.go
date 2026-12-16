@@ -447,6 +447,9 @@ func (c *cli) show(args []string) error {
 		if s.Agent != "" {
 			fmt.Fprintln(c.out, "agent:", s.Agent)
 		}
+		if s.Dir != "" {
+			fmt.Fprintln(c.out, "directory:", s.Dir)
+		}
 		if s.Note != "" {
 			fmt.Fprintln(c.out, "note:", s.Note)
 		}
