@@ -1,0 +1,48 @@
+{
+  "name": "worker",
+  "display_name": "Worker",
+  "version": "0.1.0",
+  "description": "Claims queued agent jobs and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with heartbeats; agent answers are stored as data, never run.",
+  "depends": [],
+  "provides": {
+    "api": [],
+    "events": [
+      "worker.enqueued",
+      "worker.queued",
+      "worker.started",
+      "worker.done",
+      "worker.failed",
+      "worker.cancelled"
+    ],
+    "capabilities": [],
+    "config": [
+      "enabled",
+      "limits.max_parallel",
+      "limits.per_agent",
+      "limits.per_adapter",
+      "run.timeout_seconds",
+      "run.output_max_bytes",
+      "run.poll_ms",
+      "run.alive_seconds",
+      "run.sweep_seconds",
+      "queue.prompt_max_bytes",
+      "queue.max_active",
+      "queue.keep_finished",
+      "gate.tiers",
+      "gate.requester",
+      "gate.recheck_seconds",
+      "tasks.sync",
+      "redact.patterns",
+      "agents"
+    ]
+  },
+  "entrypoints": {
+    "api": false,
+    "cli": true,
+    "ui": false,
+    "worker": true
+  },
+  "locales": ["en", "pl"],
+  "grants": ["worker", "modules.call", "events.read"],
+  "log_stdout": false
+}
