@@ -2,10 +2,12 @@
 // Wiki CLI entrypoint: raw folders in, one indexable Markdown article per folder out.
 // Mesh:       kombinat module run wiki -- COMMAND [flags] [args]
 // Standalone: KOMBINAT_DATA=/abs/dir php -f modules/wiki/src/cli.php -- COMMAND [flags] [args]
-// Exit codes: 0 done, 1 runtime error, 2 usage or validation error, 3 unknown unit.
+// Exit codes: 0 done, 1 runtime error, 2 usage or validation error, 3 unknown unit, 7 not this actor's to run.
 declare(strict_types=1);
 
 namespace Wiki;
+
+require __DIR__ . '/loop.php';
 
 const USAGE = <<<'TXT'
     wiki — turn raw folders into wiki articles that memory5 indexes instead of the raw trees.
@@ -20,7 +22,9 @@ const USAGE = <<<'TXT'
                                              store an agent's answer: notes for part K, else the article
                                              (validated, cleaned, redacted and stamped)
       check [UNIT...] [--json]               validate stored articles
-      status [--json]                        units, articles, notes and the articles directory
+      status [--json]                        units, articles, notes, the articles directory and the scheduled run
+      tick [--json]                          one step of the scheduled run: take in the agent's answer, send the
+                                             next pack (only with run.on; the core's schedule calls it)
       config                                 print the effective config as JSON
       help                                   this text
 
@@ -44,6 +48,9 @@ const DEFAULTS = [
     'pack' => ['part_bytes' => 7000, 'max_parts' => 8, 'file_bytes' => 2500, 'tree_bytes' => 1500],
     'article' => ['language' => 'en', 'max_bytes' => 12000, 'dir' => ''],
     'redact' => ['patterns' => []],
+    'run' => ['on' => false, 'agent' => '', 'allow_sharing' => false, 'every_hours' => 24, 'units' => 4, 'tries' => 3, 'from' => '00:00', 'to' => '00:00'],
+    'modules' => ['dispatcher' => 'dispatcher', 'worker' => 'worker', 'fleet' => 'fleet'],
+    'gates' => ['human_actors' => ['cli', 'web', 'tui'], 'tick_actors' => ['core:schedule']],
 ];
 
 const SECTIONS = ['Overview', 'Structure', 'Key facts', 'How to use', 'History and decisions', 'Open questions', 'Sources'];
@@ -91,10 +98,30 @@ function config(): array
     $int('pack', 'file_bytes', 200, 60000);
     $int('pack', 'tree_bytes', 200, 20000);
     $int('article', 'max_bytes', 2000, 60000);
+    $int('run', 'every_hours', 1, 8760);
+    $int('run', 'units', 1, 100);
+    $int('run', 'tries', 1, 10);
+    foreach (['on', 'allow_sharing'] as $k) {
+        if (!is_bool($cfg['run'][$k] ?? null)) {
+            fail("config: run.$k must be true or false", 2);
+        }
+    }
+    foreach (['from', 'to'] as $k) {
+        if (!is_string($cfg['run'][$k] ?? null) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $cfg['run'][$k])) {
+            fail("config: run.$k must be a time such as 22:00", 2);
+        }
+    }
+    foreach ([['run', 'agent'], ['modules', 'dispatcher'], ['modules', 'worker'], ['modules', 'fleet']] as [$t, $k]) {
+        $v = $cfg[$t][$k] ?? null;
+        if (!is_string($v) || (!preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/D', $v) && !($t === 'run' && $v === ''))) {
+            fail("config: $t.$k must be a kebab-case name", 2);
+        }
+    }
     if ($cfg['pack']['tree_bytes'] * 2 > $cfg['pack']['part_bytes']) {
         fail('config: pack.tree_bytes must be at most half of pack.part_bytes', 2);
     }
-    foreach ([['raw', 'units'], ['raw', 'exclude'], ['raw', 'extensions'], ['redact', 'patterns']] as [$t, $k]) {
+    foreach ([['raw', 'units'], ['raw', 'exclude'], ['raw', 'extensions'], ['redact', 'patterns'],
+        ['gates', 'human_actors'], ['gates', 'tick_actors']] as [$t, $k]) {
         $v = $cfg[$t][$k] ?? null;
         if (!is_array($v) || !array_is_list($v) || array_filter($v, static fn ($s) => !is_string($s)) !== []) {
             fail("config: $t.$k must be a list of strings", 2);
@@ -497,6 +524,12 @@ function notes_dir(string $unit): string
     return data_dir() . "/notes/$unit";
 }
 
+/** The unit's revision the stored notes of part $k were written from; '' when unknown. */
+function notes_rev(string $unit, int $k): string
+{
+    return trim((string) @file_get_contents(notes_dir($unit) . "/$k.rev"));
+}
+
 // ---------------------------------------------------------------- answers
 
 /** Strips what local models wrap around an answer: think blocks, a code fence, chatter before it. */
@@ -664,6 +697,7 @@ function unit_rows(array $cfg): array
 {
     $rows = [];
     foreach (units($cfg) as $id => $dir) {
+        $id = (string) $id; // PHP turns a folder named 2024 into an integer key
         $capped = 0;
         $files = walk($dir, $cfg, $capped);
         $rev = revision($dir, $files);
@@ -698,14 +732,22 @@ function cmd_pack(array $cfg, array $args): void
     if (count($pos) !== 1) {
         fail('usage: pack UNIT [--part K] [--reduce] [--data-only]', 2);
     }
-    $unit = $pos[0];
-    $dir = unit_dir($cfg, $unit);
+    $k = (int) ($f['part'] ?? 1);
+    if ((string) $k !== (string) ($f['part'] ?? 1)) {
+        fail('--part must be a number', 2);
+    }
+    echo pack_text($cfg, $pos[0], unit_dir($cfg, $pos[0]), $k, isset($f['reduce']), isset($f['data-only']));
+}
+
+/** The input for one agent: the prompt, the task header and part $k of the raw data, or with $reduce all notes. */
+function pack_text(array $cfg, string $unit, string $dir, int $k, bool $reduce, bool $dataOnly): string
+{
     $capped = 0;
     $files = walk($dir, $cfg, $capped);
     $omitted = [];
     $parts = parts($dir, $files, $cfg, $omitted);
     $n = count($parts);
-    if (isset($f['reduce'])) {
+    if ($reduce) {
         if ($n === 1) {
             fail("unit $unit fits one part: pack it without --reduce", 2);
         }
@@ -719,7 +761,7 @@ function cmd_pack(array $cfg, array $args): void
                 $missing[] = $k;
                 continue;
             }
-            if (trim((string) @file_get_contents(notes_dir($unit) . "/$k.rev")) !== $rev) {
+            if (notes_rev($unit, $k) !== $rev) {
                 $old[] = $k;
             }
             $notes .= "--- NOTES part $k ---\n" . rtrim($t) . "\n";
@@ -733,8 +775,7 @@ function cmd_pack(array $cfg, array $args): void
         $data = "--- TREE ---\n" . tree($files, $cfg['pack']['tree_bytes']) . cut($notes, notes_budget($cfg));
         $head = header($cfg, 'ARTICLE', $unit, $n, $n);
     } else {
-        $k = (int) ($f['part'] ?? 1);
-        if ((string) $k !== (string) ($f['part'] ?? 1) || $k < 1 || $k > $n) {
+        if ($k < 1 || $k > $n) {
             fail("--part must be 1 to $n for unit $unit", 2);
         }
         $data = $parts[$k - 1];
@@ -743,23 +784,71 @@ function cmd_pack(array $cfg, array $args): void
         }
         $head = header($cfg, $n === 1 ? 'ARTICLE' : 'NOTES', $unit, $k, $n);
     }
-    if (!isset($f['data-only'])) {
-        echo rtrim(prompt_text()), "\n\n";
-    }
-    echo $head, "=== BEGIN RAW DATA ===\n", $data, "=== END RAW DATA ===\n";
+    return ($dataOnly ? '' : rtrim(prompt_text()) . "\n\n") . $head . "=== BEGIN RAW DATA ===\n" . $data . "=== END RAW DATA ===\n";
 }
 
 function read_input(array $pos): string
 {
     $src = $pos[1] ?? '-';
-    $t = $src === '-' ? stream_get_contents(STDIN) : @file_get_contents($src);
-    if ($t === false || trim((string) $t) === '') {
-        fail('the answer is empty', 2);
+    return (string) ($src === '-' ? stream_get_contents(STDIN) : @file_get_contents($src));
+}
+
+/**
+ * The one way an agent's answer gets in, for `put` and for the scheduled run: cleans, validates, redacts,
+ * stamps and stores it. $part 0 is the article, else the notes of that part; $rev is the unit's revision the
+ * answer was written from. Returns the problems and writes nothing when there are any.
+ */
+function accept(array $cfg, string $unit, string $dir, int $part, string $agent, string $answer, string $rev): array
+{
+    if (trim($answer) === '') {
+        return ['the answer is empty'];
     }
-    if (strlen($t) > 262144) {
-        fail('the answer is larger than 256 KiB', 2);
+    if (strlen($answer) > 262144) {
+        return ['the answer is larger than 256 KiB'];
     }
-    return (string) $t;
+    $text = clean($answer);
+    if (!is_text($text)) {
+        return ['the answer is not UTF-8 text'];
+    }
+    if ($part > 0) {
+        if (!preg_match('/^NOTES part \d+\/\d+\s*$/m', $text, $m, PREG_OFFSET_CAPTURE)) {
+            return ['notes must start with the line "NOTES part K/N"'];
+        }
+        $text = substr($text, $m[0][1]);
+        if (strlen($text) > $cfg['article']['max_bytes']) {
+            return ['notes are longer than article.max_bytes'];
+        }
+        write_atomic(notes_dir($unit) . "/$part.md", redact($text, $cfg) . "\n");
+        // `pack --reduce` refuses notes written before the unit changed.
+        write_atomic(notes_dir($unit) . "/$part.rev", "$rev\n");
+        emit('notes.written', "unit/$unit", "notes for part $part of $unit", ['part' => $part, 'bytes' => strlen($text), 'agent' => $agent]);
+        return [];
+    }
+    $problems = [];
+    [$fm, $body] = parse_article($text, $problems);
+    if ($problems === []) {
+        if (!preg_match('/^# \S/m', $body)) {
+            $body = '# ' . ($fm['title'] ?? $unit) . "\n\n" . $body;
+        }
+        $problems = validate($fm, $body, $cfg);
+    }
+    if ($problems !== []) {
+        return $problems;
+    }
+    $fields = [
+        'title' => redact($fm['title'], $cfg), 'unit' => $unit,
+        'kind' => in_array($fm['kind'] ?? '', KINDS, true) ? $fm['kind'] : 'mixed',
+        'tags' => tags($fm['tags'] ?? ''), 'summary' => redact($fm['summary'], $cfg),
+        'source' => $dir, 'source_rev' => $rev, 'generated' => gmdate('Y-m-d\TH:i:s\Z'), 'agent' => $agent,
+    ];
+    write_atomic(articles_dir($cfg) . "/$unit.md", render($fields, redact($body, $cfg)));
+    // The notes served this article; the next one starts from fresh parts.
+    foreach (glob(notes_dir($unit) . '/*.{md,rev}', GLOB_BRACE) ?: [] as $old) {
+        @unlink($old);
+    }
+    @rmdir(notes_dir($unit));
+    emit('article.written', "unit/$unit", "article for $unit", ['bytes' => strlen($body), 'agent' => $agent, 'rev' => $rev]);
+    return [];
 }
 
 function cmd_put(array $cfg, array $args): void
@@ -774,58 +863,17 @@ function cmd_put(array $cfg, array $args): void
     if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/', $agent)) {
         fail('--agent must be a short name', 2);
     }
-    $text = clean(read_input($pos));
-    if (!is_text($text)) {
-        fail('the answer is not UTF-8 text', 2);
+    $k = (int) ($f['part'] ?? 0);
+    if (isset($f['part']) && ((string) $k !== $f['part'] || $k < 1 || $k > 64)) {
+        fail('--part must be a number from 1 to 64', 2);
     }
-    if (isset($f['part'])) {
-        $k = (int) $f['part'];
-        if ((string) $k !== $f['part'] || $k < 1 || $k > 64) {
-            fail('--part must be a number from 1 to 64', 2);
-        }
-        if (!preg_match('/^NOTES part \d+\/\d+\s*$/m', $text, $m, PREG_OFFSET_CAPTURE)) {
-            fail('notes must start with the line "NOTES part K/N"', 2);
-        }
-        $text = substr($text, $m[0][1]);
-        if (strlen($text) > $cfg['article']['max_bytes']) {
-            fail('notes are longer than article.max_bytes', 2);
-        }
-        $capped = 0;
-        write_atomic(notes_dir($unit) . "/$k.md", redact($text, $cfg) . "\n");
-        // The unit's revision now: `pack --reduce` refuses notes written before the unit changed.
-        write_atomic(notes_dir($unit) . "/$k.rev", revision($dir, walk($dir, $cfg, $capped)) . "\n");
-        emit('notes.written', "unit/$unit", "notes for part $k of $unit", ['part' => $k, 'bytes' => strlen($text), 'agent' => $agent]);
-        echo "stored notes part $k for $unit\n";
-        return;
-    }
-    $problems = [];
-    [$fm, $body] = parse_article($text, $problems);
-    if ($problems === []) {
-        if (!preg_match('/^# \S/m', $body)) {
-            $body = '# ' . ($fm['title'] ?? $unit) . "\n\n" . $body;
-        }
-        $problems = validate($fm, $body, $cfg);
-    }
-    if ($problems !== []) {
-        fail("the article is not valid:\n  - " . implode("\n  - ", $problems), 2);
-    }
+    $answer = read_input($pos);
     $capped = 0;
-    $files = walk($dir, $cfg, $capped);
-    $fields = [
-        'title' => redact($fm['title'], $cfg), 'unit' => $unit,
-        'kind' => in_array($fm['kind'] ?? '', KINDS, true) ? $fm['kind'] : 'mixed',
-        'tags' => tags($fm['tags'] ?? ''), 'summary' => redact($fm['summary'], $cfg),
-        'source' => $dir, 'source_rev' => revision($dir, $files), 'generated' => gmdate('Y-m-d\TH:i:s\Z'), 'agent' => $agent,
-    ];
-    $file = articles_dir($cfg) . "/$unit.md";
-    write_atomic($file, render($fields, redact($body, $cfg)));
-    // The notes served this article; the next one starts from fresh parts.
-    foreach (glob(notes_dir($unit) . '/*.{md,rev}', GLOB_BRACE) ?: [] as $old) {
-        @unlink($old);
+    $problems = accept($cfg, $unit, $dir, $k, $agent, $answer, revision($dir, walk($dir, $cfg, $capped)));
+    if ($problems !== []) {
+        fail(($k > 0 ? 'the notes are' : 'the article is') . " not valid:\n  - " . implode("\n  - ", $problems), 2);
     }
-    @rmdir(notes_dir($unit));
-    emit('article.written', "unit/$unit", "article for $unit", ['bytes' => strlen($body), 'agent' => $agent, 'rev' => $fields['source_rev']]);
-    echo "stored $file\n";
+    echo $k > 0 ? "stored notes part $k for $unit\n" : 'stored ' . articles_dir($cfg) . "/$unit.md\n";
 }
 
 function cmd_check(array $cfg, array $args): void
@@ -885,6 +933,7 @@ function cmd_status(array $cfg, array $args): void
         'units' => count($rows), 'new' => $count('new'), 'stale' => $count('stale'), 'fresh' => $count('fresh'),
         'articles' => count($articles), 'orphans' => array_values(array_diff($articles, $known)),
         'notes' => count(glob(data_dir() . '/notes/*', GLOB_ONLYDIR) ?: []), 'articles_dir' => $dir,
+        'run' => run_status($cfg),
     ];
     if (isset($f['json'])) {
         echo json_encode($st, JSON_OUT | JSON_PRETTY_PRINT), "\n";
@@ -897,6 +946,19 @@ function cmd_status(array $cfg, array $args): void
         echo '  orphans (no unit any more): ' . implode(', ', $st['orphans']) . "\n";
     }
     echo "  units with notes: {$st['notes']}\n";
+    $run = $st['run'];
+    echo '  scheduled run: ' . ($run['on'] ? 'on, agent ' . ($run['agent'] ?: 'a local model') : 'off (run.on)') . "\n";
+    if ($run['round'] !== null) {
+        echo '    round: ' . count($run['round']['written']) . ' written, ' . count($run['round']['failed']) . ' failed, left: ' . implode(', ', $run['round']['left']) . "\n";
+    }
+    if ($run['job'] !== null) {
+        echo "    waiting for {$run['job']['agent']}: {$run['job']['unit']} " . ($run['job']['part'] > 0 ? "part {$run['job']['part']}" : 'article')
+            . " (dispatch {$run['job']['dispatch']}, sent {$run['job']['sent_at']})\n";
+    }
+    if ($run['last'] !== null) {
+        echo "    last round ended {$run['last']['finished']}: written " . (implode(', ', $run['last']['written']) ?: 'nothing')
+            . '; failed ' . (implode(', ', $run['last']['failed']) ?: 'nothing') . "\n";
+    }
     echo "  index them: kombinat module run memory5 -- source add wiki $dir --mode folder --about \"wiki articles\"\n";
 }
 
@@ -919,6 +981,7 @@ function main(array $argv): void
         'put' => cmd_put($cfg, $args),
         'check' => cmd_check($cfg, $args),
         'status' => cmd_status($cfg, $args),
+        'tick' => cmd_tick($cfg, $args),
         'config' => print(json_encode($cfg, JSON_OUT) . "\n"),
         default => fail("unknown command \"$cmd\"; try help", 2),
     };
