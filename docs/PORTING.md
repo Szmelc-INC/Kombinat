@@ -86,6 +86,6 @@
 - **Ports in Kombinat-Plugins.** Rows marked `done (Kombinat-Plugins#N)` are plugins of that repository and are installed through the workshop; they are not in this repository's `modules/`.
 - **R22:** the quality per agent is published by the plugin, and the dispatcher does not use it yet (issue 74).
 - **R17, R22 and R51:** each finds out in its own way which agents share prompts with third parties; one field in the fleet would replace that (issue 75).
-- **R23 and R24:** one plugin. Left out: the block editor, workflows inside workflows and a start from the schedule. The worker has no options for MCP servers per job or for continuing an agent's session, so a stage sent back is a new job that gets the old report and the remarks.
-- **R18:** tested against a stand-in for Discord only. Approving from Discord is off by default. Left out: tickets, direct messages and a sink for notifications.
+- **R23 and R24:** one plugin. Left out: the block editor, workflows inside workflows and a start from the schedule. The worker has no options for MCP servers per job or for continuing an agent's session, so a stage sent back is a new job that gets the old report and the remarks (issue 78).
+- **R18:** tested against a stand-in for Discord only. Approving from Discord is off by default (issue 79). Left out: tickets, direct messages and a sink for notifications.
 - **Counts:** 53 rows — `done` 36, `todo` 12, `duplicate` 3, `in review` 2; by priority `P0` 6, `P1` 20, `P2` 6, `P3` 21.
