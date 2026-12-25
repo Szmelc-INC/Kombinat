@@ -193,7 +193,9 @@ function follow(array $cfg, array &$st, array &$did): string
             }
         }
         if ($j['dispatch'] === 0 && $j['job'] === 0) {
+            // It costs a try: a pack the dispatcher always refuses must not hold up the round for ever.
             $st['job'] = null;
+            $st['round']['tries']++;
             save_run($st);
             $did[] = "the send of {$j['unit']} never arrived";
             return '';

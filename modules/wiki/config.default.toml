@@ -62,7 +62,7 @@ allow_sharing = false
 every_hours = 24
 # integer 1-100, default 4 — the most new or stale units one round takes.
 units = 4
-# integer 1-10, default 3 — refused answers and failed jobs one unit may cost in a round before it is left for a later one.
+# integer 1-10, default 3 — refused answers, failed jobs and lost sends one unit may cost in a round before it is left for a later one.
 tries = 3
 # HH:MM local time, defaults "00:00" and "00:00" — the hours in which packs are sent; equal = always, from after to
 # = over midnight. An answer that is ready is taken in at any hour.

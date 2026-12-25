@@ -10,7 +10,7 @@
 - Invariant: `put` stamps `unit`, `source`, `source_rev`, `generated` and `agent` itself; an agent's values for them are ignored. An article is `fresh` exactly when its `source_rev` equals the unit's revision; check: `units` right after `put`.
 - Precondition: `tick` is rejected (exit 7) unless the actor is in `gates.human_actors` or `gates.tick_actors`, or there is no actor; it sends nothing unless `run.on` is true.
 - Precondition: a pack is sent only when no other job of the run is open, inside `run.from`–`run.to`, for a unit that `units` lists now, to one named agent; with `run.agent` empty only to a fleet agent of kind `local` that the dispatcher places on this machine; never to an agent the dispatcher marks `free` unless `run.allow_sharing` is true.
-- Invariant: a round takes at most `run.units` units and a unit at most `run.tries` refused answers or failed jobs; check: the `wiki.pack.sent` events between `wiki.round.started` and `wiki.round.finished`.
+- Invariant: a round takes at most `run.units` units and a unit at most `run.tries` refused answers, failed jobs or lost sends; check: the `wiki.pack.sent` events between `wiki.round.started` and `wiki.round.finished`.
 - Invariant: a pack whose send was interrupted is sent again only after its title was found neither at the dispatcher nor at the worker; check: the titles in `dispatcher list --status all` are unique.
 - Invariant: an answer of the scheduled run is stored only through the same function as `put`, stamped with the revision that was packed, and never printed, run or logged.
 - Invariant: `units`, `pack`, `check`, `status`, `prompt` and `config` write nothing; articles and notes are written through a temporary file and a rename.
