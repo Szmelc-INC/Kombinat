@@ -7,7 +7,8 @@ declare(strict_types=1);
 
 namespace Memory5;
 
-const SCHEMA = 2;
+const SCHEMA = 3;
+const DOC_FORMAT = 2; // part of every document version; raise it only when chunks must be written again
 const REDACTED = '[redacted]';
 const SOURCES = ['file', 'url', 'journal', 'memory'];
 const BEGIN_MARK = 'memory5: begin retrieved data';
@@ -379,6 +380,21 @@ function open_db(string $file): \PDO
                 CREATE TABLE source_keys (source TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (source, path));
                 CREATE TABLE scan_seen (source TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (source, ref));
                 PRAGMA user_version = 2;
+                SQL);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+    }
+    if ($v < 3) {
+        // Schema 3: one sign bit per vector dimension. Only the table here; index runs fill it from the stored vectors.
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec(<<<'SQL'
+                CREATE TABLE signs (hash TEXT NOT NULL, model TEXT NOT NULL, bits BLOB NOT NULL, PRIMARY KEY (hash, model),
+                    FOREIGN KEY (hash, model) REFERENCES vectors(hash, model) ON DELETE CASCADE) WITHOUT ROWID;
+                PRAGMA user_version = 3;
                 SQL);
             $pdo->commit();
         } catch (\Throwable $e) {
@@ -894,12 +910,46 @@ function dot(array $a, array $b): float
     return $s;
 }
 
+/** The sign of every dimension as one bit, in 16-bit words: 1024 dimensions become 128 bytes. */
+function sign_bits(array $v): string
+{
+    $bits = '';
+    foreach ($v as $n) {
+        $bits .= $n < 0 ? '1' : '0';
+    }
+    return pack('v*', ...array_map('bindec', str_split($bits, 16)));
+}
+
+/**
+ * The $n keys of $signs whose bits differ least from $q (Hamming distance), nearest first.
+ * @param array<string,string> $signs
+ */
+function nearest_signs(array $signs, string $q, int $n): array
+{
+    if (count($signs) > $n) {
+        $ones = [0];
+        for ($i = 1; $i < 65536; $i++) {
+            $ones[$i] = $ones[$i >> 1] + ($i & 1);
+        }
+        foreach ($signs as $key => $bits) {
+            $d = 0;
+            foreach (unpack('v*', $bits ^ $q) as $word) {
+                $d += $ones[$word];
+            }
+            $signs[$key] = $d;
+        }
+        asort($signs);
+        $signs = array_slice($signs, 0, $n, true);
+    }
+    return array_keys($signs);
+}
+
 // ---------------------------------------------------------------- operations
 
 /** Part of every document version: changing the redaction rules or the chunk size re-indexes everything. */
 function index_sig(Ctx $x): string
 {
-    $parts = [SCHEMA, $x->get('redact.assignments', 'bool'), $x->get('redact.patterns', 'list'), $x->int('index.chunk_bytes', 64)];
+    $parts = [DOC_FORMAT, $x->get('redact.assignments', 'bool'), $x->get('redact.patterns', 'list'), $x->int('index.chunk_bytes', 64)];
     return substr(sha1(json_encode($parts, JSON_THROW_ON_ERROR)), 0, 10);
 }
 
@@ -1060,6 +1110,27 @@ function op_index(Ctx $x, bool $rebuild): array
         $pending = $db->prepare('SELECT DISTINCT c.hash, d.title, c.heading, c.body FROM chunks c JOIN docs d ON d.id = c.doc_id
             WHERE NOT EXISTS (SELECT 1 FROM vectors v WHERE v.hash = c.hash AND v.model = ?) LIMIT ?');
         $put = $db->prepare('INSERT OR REPLACE INTO vectors (hash, model, dim, vec) VALUES (?, ?, ?, ?)');
+        $sign = $db->prepare('INSERT INTO signs (hash, model, bits) VALUES (?, ?, ?)');
+        // Vectors stored before schema 3 get their sign bits from the stored numbers, not from the embedder.
+        $bare = $db->prepare('SELECT v.hash, v.vec FROM vectors v WHERE v.model = ? AND v.hash > ? AND NOT EXISTS
+            (SELECT 1 FROM signs s WHERE s.hash = v.hash AND s.model = v.model) ORDER BY v.hash LIMIT 1000');
+        $last = '';
+        while (true) {
+            $bare->execute([$model, $last]);
+            $rows = $bare->fetchAll(\PDO::FETCH_NUM);
+            if ($rows === []) {
+                break;
+            }
+            if ($over()) {
+                $rep['status'] = 'partial';
+                break;
+            }
+            $db->beginTransaction();
+            foreach ($rows as [$last, $blob]) {
+                $sign->execute([$last, $model, sign_bits(unpack_vec($blob))]);
+            }
+            $db->commit();
+        }
         while (!$over()) {
             $pending->execute([$model, $batch]);
             $rows = $pending->fetchAll(\PDO::FETCH_ASSOC);
@@ -1076,6 +1147,7 @@ function op_index(Ctx $x, bool $rebuild): array
             $db->beginTransaction();
             foreach ($rows as $i => $r) {
                 $put->execute([$r['hash'], $model, count($vecs[$i]), pack_vec($vecs[$i])]);
+                $sign->execute([$r['hash'], $model, sign_bits($vecs[$i])]);
             }
             $db->commit();
             $rep['vectors_added'] += count($rows);
@@ -1288,15 +1360,23 @@ function op_query(Ctx $x, string $q, ?int $limit, string $source): array
             $vecErr = (string) $err;
         } else {
             $used = true;
-            $s = $db->prepare("SELECT c.id, v.vec FROM chunks c JOIN docs d ON d.id = c.doc_id
-                JOIN vectors v ON v.hash = c.hash AND v.model = :model WHERE 1 = 1$where");
-            $s->bindValue(':model', $x->get('embed.model', 'string'));
-            if ($source !== '') {
-                $s->bindValue(':src', $source);
-            }
-            $s->execute();
-            while ($r = $s->fetch(\PDO::FETCH_NUM)) {
-                $vec[(int) $r[0]] = dot($qv[0], unpack_vec($r[1]));
+            // First pass: the sign bits of every vector in scope pick the nearest search.rescore; only those are read
+            // and scored in full, with the vectors that have no sign bits yet (an index from before schema 3).
+            $args = [':model' => $x->get('embed.model', 'string')] + ($source !== '' ? [':src' => $source] : []);
+            $s = $db->prepare('SELECT v.hash, s.bits FROM vectors v LEFT JOIN signs s ON s.hash = v.hash AND s.model = v.model
+                WHERE v.model = :model AND v.hash IN (SELECT c.hash FROM chunks c'
+                . ($source !== '' ? ' JOIN docs d ON d.id = c.doc_id WHERE d.source = :src)' : ')'));
+            $s->execute($args);
+            $signs = $s->fetchAll(\PDO::FETCH_KEY_PAIR);
+            $bare = array_keys($signs, null, true);
+            $near = nearest_signs(array_filter($signs, 'is_string'), sign_bits($qv[0]), max($cand, $x->int('search.rescore', 1)));
+            $s = $db->prepare("SELECT c.id, v.vec FROM vectors v JOIN chunks c ON c.hash = v.hash JOIN docs d ON d.id = c.doc_id
+                WHERE v.model = :model AND v.hash = :hash$where");
+            foreach (array_merge($near, $bare) as $hash) {
+                $s->execute($args + [':hash' => $hash]);
+                while ($r = $s->fetch(\PDO::FETCH_NUM)) {
+                    $vec[(int) $r[0]] = dot($qv[0], unpack_vec($r[1]));
+                }
             }
             arsort($vec);
             $vec = array_slice($vec, 0, $cand, true);

@@ -175,6 +175,61 @@ export KOMBINAT_CONFIG
 grep -q 'error: embed.command exited with code 1' <<<"$(cli index)" || fail "a failing embedder must be reported"
 res=$(cli query --json frobnicator)
 [[ $(jq -r '.results[0].match' <<<"$res") == fts && $(jq -r '.vectors.error' <<<"$res") != "" ]] || fail "full text must answer without vectors: $res"
+
+# Many vectors: sign bits pick what is scored in full. The stub gives every word a direction of 256 signs.
+cat >"$root/signs.php" <<'PHP'
+<?php
+$req = json_decode(stream_get_contents(STDIN), true);
+$out = [];
+foreach ($req['input'] as $text) {
+    $v = array_fill(0, 256, 0);
+    preg_match_all('/[a-z]+/', strtolower(strtr($text, ['automobile' => 'car'])), $m);
+    foreach ($m[0] as $w) {
+        foreach (unpack('C*', hash('sha256', $w, true)) as $i => $byte) {
+            for ($b = 0; $b < 8; $b++) {
+                $v[($i - 1) * 8 + $b] += $byte >> $b & 1 ? 1 : -1;
+            }
+        }
+    }
+    $out[] = $v;
+}
+echo json_encode(['embeddings' => $out]);
+PHP
+many=$root/many
+mkdir -p "$many"
+for w in a b c d e f; do for v in g h i j k l; do printf 'word%s%s thing%s%s\n' "$w" "$v" "$v" "$w" >"$many/$w$v.md"; done; done
+printf 'red automobile\n' >"$many/zz.md"
+export KOMBINAT_DATA=$root/manydata
+# shellcheck disable=SC2016 # $p and $argv are PHP variables
+sql() { php -r '$p = new PDO("sqlite:" . $argv[1]); foreach ($p->query($argv[2]) ?: [] as $r) echo $r[0], "\n";' "$KOMBINAT_DATA/memory5.db" "$1"; }
+# shellcheck disable=SC2016 # $m and $e are jq variables
+many_cfg() { jq -cn --arg m "$many" --arg e "$root/signs.php" '{index: {files: [$m]}, search: {limit: 1, candidates: 1, rescore: 3, min_similarity: 0.2},
+  embed: {enabled: true, command: ["php", $e], model: "signs"}} | '"${1:-.}"; }
+KOMBINAT_CONFIG=$(many_cfg)
+export KOMBINAT_CONFIG
+cli index >/dev/null
+[[ $(sql 'SELECT COUNT(*) FROM signs') == 37 && $(sql 'SELECT DISTINCT length(CAST(bits AS BLOB)) FROM signs') == 32 ]] || fail "one bit per dimension for every vector"
+hit() { cli query --json car | jq -r '.results[0] | "\(.ref) \(.match) \(.similarity)"'; }
+want=$(KOMBINAT_CONFIG=$(many_cfg '.search.rescore = 1000') hit)
+[[ $want == "$many/zz.md vector "* && $(hit) == "$want" ]] || fail "the first pass must keep the exact best hit: $want, $(hit)"
+[[ $(cli query --json --source memory car | jq -r '.results | length') == 0 ]] || fail "the first pass must respect the source"
+# Vectors outside the picked ones are not read: with this one's sign bits inverted, the hit is gone.
+zz="(SELECT c.hash FROM chunks c JOIN docs d ON d.id = c.doc_id WHERE d.ref LIKE '%/zz.md')"
+bits=$(sql "SELECT hex(bits) FROM signs WHERE hash = $zz")
+sql "UPDATE signs SET bits = x'$(tr 0-9A-F FEDCBA9876543210 <<<"$bits")' WHERE hash = $zz"
+[[ $(hit) != "$want" ]] || fail "the first pass must bound what is scored"
+# An index from before schema 3: it answers at once, and one run adds the bits without reading files again or embedding.
+sql 'DROP TABLE signs'
+sql 'PRAGMA user_version = 2'
+[[ $(hit) == "$want" ]] || fail "an index without sign bits must answer as before: $(hit)"
+[[ $(sql 'SELECT COUNT(*) FROM signs') == 0 ]] || fail "a query must not do the upgrade"
+out=$(KOMBINAT_CONFIG=$(many_cfg '.embed.command = ["false"]') cli index)
+grep -q 'files: 37 seen, 0 indexed, 37 unchanged' <<<"$out" || fail "the upgrade must not index files again: $out"
+grep -q 'vectors: 0 added, 0 pending$' <<<"$out" || fail "the upgrade must not embed: $out"
+[[ $(sql 'SELECT COUNT(*) FROM signs') == 37 && $(sql "SELECT hex(bits) FROM signs WHERE hash = $zz") == "$bits" && $(hit) == "$want" ]] || fail "upgraded sign bits"
+rm "$many/zz.md"
+cli index >/dev/null
+[[ $(sql 'SELECT COUNT(*) FROM signs') == 36 ]] || fail "sign bits must leave with their vector"
 unset KOMBINAT_CONFIG KOMBINAT_DATA
 
 # Sources: folders as projects (git-aware), a hidden root, the agent gate, budget-cut passes, removal.
