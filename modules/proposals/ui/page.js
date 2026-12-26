@@ -30,6 +30,7 @@ export default async function mount(root, ctx) {
   let filter = 'new';
   let limit = PAGE;
   let timer = 0;
+  let viewed = null; // the run in the dialog
   const cfg = await cli(['config']);
   const isHuman = (actor) => actor === 'local' || cfg.gates.human_actors.includes(actor);
 
@@ -73,7 +74,15 @@ export default async function mount(root, ctx) {
     if (!(dirty && doc && shown === doc.id)) drawDetails(doc);
     clearTimeout(timer);
     // Nothing reports a finished answer until somebody asks the worker for it.
-    if (st.active_run) timer = setTimeout(() => (document.hidden || dialog.open ? null : load().catch(() => {})), 15000);
+    if (st.active_run) poll();
+    // An open run dialog follows its run.
+    const run = dialog.open && last.find((x) => x.id === viewed?.id);
+    if (run && run.status !== viewed.status) await runView(run.id);
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    timer = setTimeout(() => (document.hidden ? poll() : load().catch(() => { if (alive) poll(); })), 15000);
   }
 
   const pick = (id) => guarded(async () => {
@@ -237,6 +246,7 @@ export default async function mount(root, ctx) {
   // --- Dialogs: a proposal's fields, a run to start, a run to read.
 
   function show(heading, ...kids) {
+    viewed = null;
     dialog.replaceChildren(h('div', {}, h('div.head', {}, h('h2', {}, heading), h('div.push', {}, h('button.btn', { type: 'button', onclick: () => dialog.close() }, t('ui.close')))), ...kids.flat(2)));
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
@@ -337,6 +347,7 @@ export default async function mount(root, ctx) {
         onclick: guarded(async () => { dialog.close(); await pick(k)(); }) }, '#' + k)))],
       r.skipped?.length > 0 && [h('h3', {}, t('ui.run.skipped')), h('ul', {}, r.skipped.map((s) => h('li', {}, h('b', {}, s.title || '–'), ' – ', s.reason)))],
       h('h3', {}, t('ui.manifest')), manifest(r.manifest), lenses(r.lenses));
+    viewed = { id: r.id, status: r.status };
   }
 
   onEvents(() => load().catch(() => {}));
