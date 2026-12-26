@@ -46,3 +46,40 @@ dir = ""
 # array of strings, default [] — extra PCRE patterns (without delimiters) redacted from packs and articles,
 # on top of the built-in secret shapes. An invalid pattern stops the run with an error.
 patterns = []
+
+[run]
+# boolean, default false — whether the scheduled tick (every 5 minutes under `kombinat serve`) sends packs to an
+# agent. Off, the module only answers commands; a round in progress waits and goes on when it is on again.
+on = false
+# kebab-case fleet agent name, default "" — the one agent the packs go to; "" = a local model: the dispatcher's
+# best pick among the fleet's agents of kind local that can run here. An agent that is not local is used only
+# when named here, and then its provider receives the redacted packs.
+agent = ""
+# boolean, default false — allow an agent whose place in the dispatcher is "free": a service that may keep prompts
+# or train on them. The dispatcher's own `share` must allow it too.
+allow_sharing = false
+# integer 1-8760, default 24 — hours from the start of one round to the start of the next.
+every_hours = 24
+# integer 1-100, default 4 — the most new or stale units one round takes.
+units = 4
+# integer 1-10, default 3 — refused answers, failed jobs and lost sends one unit may cost in a round before it is left for a later one.
+tries = 3
+# HH:MM local time, defaults "00:00" and "00:00" — the hours in which packs are sent; equal = always, from after to
+# = over midnight. An answer that is ready is taken in at any hour.
+from = "00:00"
+to = "00:00"
+
+[modules]
+# module name, default "dispatcher" — where packs are queued.
+dispatcher = "dispatcher"
+# module name, default "worker" — where the answers are read.
+worker = "worker"
+# module name, default "fleet" — where the local models are listed.
+fleet = "fleet"
+
+[gates]
+# array of actor names, default ["cli", "web", "tui"] — the human's interfaces; they may run tick. A run by hand
+# without the core counts as the human.
+human_actors = ["cli", "web", "tui"]
+# array of actor names, default ["core:schedule"] — the actors besides the human that may run tick.
+tick_actors = ["core:schedule"]
