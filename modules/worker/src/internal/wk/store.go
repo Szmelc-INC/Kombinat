@@ -66,14 +66,23 @@ type Job struct {
 	Dir            string   `json:"dir,omitempty"`
 	Model          string   `json:"model,omitempty"`
 	Effort         string   `json:"effort,omitempty"`
+	// Tools names the set of MCP servers the command carries.
+	Tools string `json:"tools,omitempty"`
+	// Session is the conversation the agent's program saves for this job;
+	// Continues is the job whose conversation this one goes on with.
+	Session   string `json:"session,omitempty"`
+	Continues int64  `json:"continues,omitempty"`
 }
 
 // snapshotPayload adds what the job froze to an event's payload.
 func (j *Job) snapshotPayload(p map[string]any) map[string]any {
-	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort} {
+	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort, "tools": j.Tools} {
 		if v != "" {
 			p[k] = v
 		}
+	}
+	if j.Continues != 0 {
+		p["continues"] = j.Continues
 	}
 	return p
 }
@@ -184,12 +193,19 @@ func (s Store) prune(d *storeDoc, keep int) {
 		os.Remove(s.outFile(j.ID))
 	}
 	kept := d.Jobs[:0]
+	used := map[string]bool{}
 	for _, j := range d.Jobs {
 		if !drop[j.ID] {
 			kept = append(kept, j)
+			used[j.Session] = true
 		}
 	}
 	d.Jobs = kept
+	for _, j := range done[:len(done)-keep] {
+		if sessionRe.MatchString(j.Session) && !used[j.Session] {
+			os.RemoveAll(s.sessionDir(j.Session))
+		}
+	}
 }
 
 // ---- heartbeats --------------------------------------------------------------

@@ -1,8 +1,8 @@
 {
   "name": "worker",
   "display_name": "Worker",
-  "version": "0.2.0",
-  "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices and a human-chosen directory for full-access agents; agent answers are stored as data, never run.",
+  "version": "0.3.0",
+  "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices, a human-chosen directory for full-access agents, configured sets of MCP servers and conversations that a later job continues; agent answers are stored as data, never run.",
   "depends": [],
   "provides": {
     "api": [],
@@ -36,6 +36,8 @@
       "fleet.module",
       "workdir.roots",
       "workdir.actors",
+      "tools.actors",
+      "tools.servers",
       "agents"
     ]
   },

@@ -1,0 +1,305 @@
+package wk
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+// What the fleet's adapters can do beyond one prompt, by driver. The adapter
+// checks it again: one that does not know the flag fails the job.
+var (
+	mcpDrivers     = []string{"claude"}
+	sessionDrivers = []string{"claude"}
+)
+
+// ---- sets of MCP servers -----------------------------------------------------------
+
+// ToolServer is one MCP server of a set: a program the agent starts and
+// talks to over stdio, or the address of one that runs already.
+type ToolServer struct {
+	Set     string   `json:"set"`
+	Name    string   `json:"name"`
+	Command []string `json:"command"`
+	URL     string   `json:"url"`
+	Env     []string `json:"env"`
+}
+
+const maxSetServers = 16
+
+// checkTools groups tools.servers into sets. The default list holds one
+// entry with every key empty, which shows the shape and makes no set.
+func (c *Config) checkTools() error {
+	for _, a := range c.Tools.Actors {
+		if a == "" || strings.ContainsAny(a, " \t\n") {
+			return fail(exitConfig, "tools.actors %q is not an actor name", a)
+		}
+	}
+	c.toolSets = map[string][]ToolServer{}
+	for i, s := range c.Tools.Servers {
+		if s.Set == "" && s.Name == "" && s.URL == "" && len(s.Command) == 0 && len(s.Env) == 0 {
+			continue
+		}
+		if err := s.check(); err != nil {
+			return fail(exitConfig, "tools.servers[%d] %v", i, err)
+		}
+		set := c.toolSets[s.Set]
+		if slices.ContainsFunc(set, func(o ToolServer) bool { return o.Name == s.Name }) {
+			return fail(exitConfig, "tools.servers[%d] server %q is twice in set %s", i, s.Name, s.Set)
+		}
+		if len(set) == maxSetServers {
+			return fail(exitConfig, "tools.servers[%d] set %s has more than %d servers", i, s.Set, maxSetServers)
+		}
+		c.toolSets[s.Set] = append(set, s)
+	}
+	return nil
+}
+
+func (s ToolServer) check() error {
+	if !nameRe.MatchString(s.Set) || len(s.Set) > 64 {
+		return fmt.Errorf("set %q is not a kebab-case name", s.Set)
+	}
+	if !nameRe.MatchString(s.Name) || len(s.Name) > 64 {
+		return fmt.Errorf("name %q is not a kebab-case name", s.Name)
+	}
+	if (len(s.Command) > 0) == (s.URL != "") {
+		return fmt.Errorf("%s needs either a command or a url", s.Name)
+	}
+	// The agent's program would replace ${NAME}: the stamp must show what runs.
+	for _, v := range append(append([]string{s.URL}, s.Command...), s.Env...) {
+		if strings.ContainsRune(v, 0) || strings.Contains(v, "${") {
+			return fmt.Errorf("%s: %q holds a NUL byte or ${", s.Name, v)
+		}
+	}
+	if s.URL != "" {
+		u, err := url.Parse(s.URL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%s: url must be http(s)://HOST/PATH without credentials, query or fragment", s.Name)
+		}
+		if len(s.Env) > 0 {
+			return fmt.Errorf("%s: env goes only with a command", s.Name)
+		}
+		return nil
+	}
+	// A relative path would be looked up where the agent works and writes.
+	if p := s.Command[0]; p == "" || (strings.Contains(p, "/") && !filepath.IsAbs(p)) {
+		return fmt.Errorf("%s: the program %q must be a name on PATH or an absolute path", s.Name, p)
+	}
+	for _, e := range s.Env {
+		k, _, ok := strings.Cut(e, "=")
+		if !ok || !envNameRe.MatchString(k) || strings.HasPrefix(k, "KOMBINAT_") || secretNameRe.MatchString(k) {
+			return fmt.Errorf("%s: env %q is refused (want NAME=VALUE; KOMBINAT_* and secret-shaped names never pass)", s.Name, k)
+		}
+	}
+	return nil
+}
+
+// pickTools returns the servers of the set a job names. The set is the
+// human's config; the job only names it.
+func (w *Worker) pickTools(a Agent, set string) ([]ToolServer, error) {
+	if set == "" {
+		return nil, nil
+	}
+	if !w.listed(w.Cfg.Tools.Actors) {
+		return nil, fail(exitConfig, "--tools: actor %s may not choose tools (tools.actors)", w.Actor)
+	}
+	servers, ok := w.Cfg.toolSets[set]
+	if !ok {
+		names := []string{}
+		for n := range w.Cfg.toolSets {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			names = []string{"none"}
+		}
+		return nil, fail(exitUsage, "--tools: no set %q in tools.servers (configured: %s)", set, strings.Join(names, ", "))
+	}
+	if !slices.Contains(mcpDrivers, a.Driver) {
+		return nil, fail(exitUsage, "agent %s cannot take MCP servers (drivers that can: %s)", a.Name, strings.Join(mcpDrivers, ", "))
+	}
+	for _, s := range servers {
+		if len(s.Command) > 0 {
+			if _, err := lookPath(s.Command[0]); err != nil {
+				return nil, fail(exitConfig, "--tools: server %s of set %s: %s: %v", s.Name, set, s.Command[0], err)
+			}
+		}
+	}
+	return servers, nil
+}
+
+// mcpConfig is the set as the JSON of an MCP config file. It goes into the
+// job's argv, so the snapshot and the stamp hold all of it.
+func mcpConfig(servers []ToolServer) string {
+	type server struct {
+		Type    string            `json:"type"`
+		Command string            `json:"command,omitempty"`
+		Args    []string          `json:"args,omitempty"`
+		Env     map[string]string `json:"env,omitempty"`
+		URL     string            `json:"url,omitempty"`
+	}
+	all := map[string]server{}
+	for _, s := range servers {
+		if s.URL != "" {
+			all[s.Name] = server{Type: "http", URL: s.URL}
+			continue
+		}
+		v := server{Type: "stdio", Command: s.Command[0], Args: s.Command[1:], Env: map[string]string{}}
+		for _, e := range s.Env {
+			k, val, _ := strings.Cut(e, "=")
+			v.Env[k] = val
+		}
+		all[s.Name] = v
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": all})
+	return string(b)
+}
+
+// toolLines shows the servers of a set to the human who stamps the job.
+func toolLines(servers []ToolServer) string {
+	var b strings.Builder
+	for _, s := range servers {
+		if s.URL != "" {
+			fmt.Fprintf(&b, "  %s: %s\n", s.Name, s.URL)
+			continue
+		}
+		cmd, _ := json.Marshal(s.Command)
+		fmt.Fprintf(&b, "  %s: runs %s", s.Name, cmd)
+		if len(s.Env) > 0 {
+			env, _ := json.Marshal(s.Env)
+			fmt.Fprintf(&b, " with %s", env)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// ---- saved conversations ---------------------------------------------------------------
+
+// sessionRe is the id of a saved conversation: a lower-case UUID, chosen here
+// before the agent starts, so the stamp shows it and no answer is parsed.
+var sessionRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func newSession() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b) // never fails: crypto/rand stops the program instead
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func (s Store) sessionDir(id string) string { return s.path("sessions", id) }
+
+// continuable returns the job whose conversation may go on: it ran, it is
+// over, it saved its conversation and no later job used that since.
+func (d *storeDoc) continuable(id int64) (*Job, error) {
+	j := d.find(id)
+	switch {
+	case j == nil:
+		return nil, fail(exitNotFound, "--continue: no job %d", id)
+	case j.Session == "":
+		return nil, fail(exitConflict, "--continue: job %d kept no conversation (it was queued without --keep-session)", id)
+	case j.Active():
+		return nil, fail(exitConflict, "--continue: job %d is not finished (%s)", id, j.State)
+	case j.Started == "":
+		return nil, fail(exitConflict, "--continue: job %d never ran, so there is nothing to continue", id)
+	}
+	for _, x := range d.Jobs {
+		if x.Session != j.Session || x.ID <= id {
+			continue
+		}
+		if x.Active() {
+			return nil, fail(exitConflict, "--continue: job %d continues job %d already (%s)", x.ID, id, x.State)
+		}
+		if x.Started != "" {
+			return nil, fail(exitConflict, "--continue: job %d went on with this conversation after job %d: continue job %d", x.ID, id, x.ID)
+		}
+	}
+	return j, nil
+}
+
+// earlier checks that a request may go on with the conversation of
+// r.Continue and fills in what the request left out: the directory, the
+// tools, the model and the effort of that job. Each is then checked like a
+// value the caller gave.
+func (w *Worker) earlier(r *EnqueueRequest, a Agent) (*Job, error) {
+	d, err := w.Store.Read()
+	if err != nil {
+		return nil, err
+	}
+	j, err := d.continuable(r.Continue)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case j.RequestedBy != w.Actor:
+		return nil, fail(exitConflict, "--continue: job %d was queued by %s, and only its requester may continue it (you are %s)", j.ID, j.RequestedBy, w.Actor)
+	case j.Agent != a.Name:
+		return nil, fail(exitConflict, "--continue: job %d ran agent %s, not %s", j.ID, j.Agent, a.Name)
+	case !slices.Contains(sessionDrivers, a.Driver):
+		return nil, fail(exitUsage, "--continue: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
+	}
+	given := r.Dir
+	if given == "" {
+		given = j.Dir
+	}
+	if j.Dir == "" {
+		if given != "" {
+			return nil, fail(exitConflict, "--continue: job %d ran in an empty directory of its own, not in %s", j.ID, given)
+		}
+		if st, err := os.Stat(w.Store.sessionDir(j.Session)); err != nil || !st.IsDir() {
+			return nil, fail(exitConflict, "--continue: the directory job %d ran in is gone", j.ID)
+		}
+	} else {
+		if now, err := filepath.EvalSymlinks(j.Dir); err != nil {
+			return nil, fail(exitConflict, "--continue: the directory of job %d changed: %v", j.ID, err)
+		} else if now != j.Dir {
+			return nil, fail(exitConflict, "--continue: the directory of job %d changed: %s now resolves to %s", j.ID, j.Dir, now)
+		}
+		if now, err := filepath.EvalSymlinks(given); err != nil || now != j.Dir {
+			return nil, fail(exitConflict, "--continue: job %d ran in %s, not in %s", j.ID, j.Dir, given)
+		}
+	}
+	r.Dir = given
+	for _, v := range []struct {
+		to   *string
+		from string
+	}{{&r.Tools, j.Tools}, {&r.Model, j.Model}, {&r.Effort, j.Effort}} {
+		if *v.to == "" {
+			*v.to = v.from
+		}
+	}
+	if err := w.savedSession(a, j.Session); err != nil {
+		return nil, fail(exitConflict, "--continue: job %d cannot be continued: %v", j.ID, err)
+	}
+	return j, nil
+}
+
+// savedSession asks the adapter whether the conversation is still there. Only
+// the adapter looks: with --check it starts no agent.
+func (w *Worker) savedSession(a Agent, id string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, a.Command[0], "--resume", id, "--check")
+	cmd.Env = adapterEnv(a, "", os.TempDir(), 0)
+	errTail := &tail{max: 2000}
+	cmd.Stderr = errTail
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if l := lastLine(termText(string(errTail.buf))); l != "" {
+			return errors.New(l)
+		}
+	}
+	return err
+}

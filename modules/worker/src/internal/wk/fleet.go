@@ -176,8 +176,11 @@ func checkParams(a Agent, model, effort string) error {
 
 // Human reports whether the caller may choose a directory: a run by hand,
 // or an actor of workdir.actors.
-func (w *Worker) Human() bool {
-	return w.RawActor == "" || slices.Contains(w.Cfg.Workdir.Actors, w.RawActor)
+func (w *Worker) Human() bool { return w.listed(w.Cfg.Workdir.Actors) }
+
+// listed reports whether the caller is one of actors, or a run by hand.
+func (w *Worker) listed(actors []string) bool {
+	return w.RawActor == "" || slices.Contains(actors, w.RawActor)
 }
 
 // within reports whether p is root or lies under it (both clean, absolute).
