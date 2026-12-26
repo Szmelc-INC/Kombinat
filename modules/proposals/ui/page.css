@@ -12,7 +12,8 @@
 .pr-dialog h3{margin:1em 0 .4em}
 .pr-dialog .form label{min-width:0}
 .pr-dialog .form textarea{min-height:64px}
-.pr-cols select,.pr-cols input{width:100%}
+.pr-cols select,.pr-cols input{width:100%;min-width:0}
+.pr-cols label{min-width:0}
 .pr-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .pr-path{overflow-wrap:anywhere}
 .pr-bad{color:var(--ex-t);overflow-wrap:anywhere}
