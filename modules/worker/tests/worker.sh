@@ -412,6 +412,11 @@ ran "$two"
 [[ $out == "$where|"*"|--resume|$sess|"*"heard: first second" ]] || fail "continuing job ran as: $out"
 expect 4 run enqueue reader --prompt x --continue "$one"
 [[ $err == *"continue job $two"* ]] || fail "continue of an older turn: $err"
+# a stamped one says that its directory is not empty
+expect 0 run --json enqueue reader --prompt x --continue "$two" --tools cad
+detail=$("$bin" module run approvals -- --json show "$(jq -r .approval <<<"$out")" | jq -r .data.request.detail)
+[[ $detail == *"directory: the one job $two ran in"* ]] || fail "the stamp must show the shared directory: $detail"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
 # the conversation goes away: before the start the job fails, later enqueue refuses
 expect 0 run --json enqueue reader --prompt third --continue "$two"
 three=$(jq -r .id <<<"$out")

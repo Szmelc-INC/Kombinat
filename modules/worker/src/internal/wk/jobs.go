@@ -258,9 +258,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if gated {
 		cmd, _ := json.Marshal(j.Command)
 		detail := fmt.Sprintf("worker job %d\nagent: %s (adapter %s, tier %s, from %s)\ncommand: %s\n", j.ID, j.Agent, j.Adapter, j.Tier, j.Source, cmd)
-		if j.Dir != "" {
+		switch {
+		case j.Dir != "":
 			detail += fmt.Sprintf("directory: %s (the agent works here with full access)\n", j.Dir)
-		} else {
+		case j.Continues != 0:
+			detail += fmt.Sprintf("directory: the one job %d ran in, with what it left there\n", j.Continues)
+		default:
 			detail += "directory: an empty one of its own\n"
 		}
 		if j.Tools != "" {
