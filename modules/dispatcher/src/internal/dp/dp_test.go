@@ -243,11 +243,47 @@ func TestSharesPrompts(t *testing.T) {
 	}
 }
 
+// A quality moves the score by weight × (value − 0.75) and shows even when it adds nothing; without a
+// value nothing changes, and it never lifts a refusal.
+func TestQuality(t *testing.T) {
+	c, n := Defaults(), Need{Role: "write", Complexity: 3, Needs: "none"}
+	s := snap(harness("alpha", "read"), harness("beta", "read"), harness("full", "full"))
+	plain, err := c.Choose(s, n, PickOpts{})
+	if err != nil || plain.Agent != "alpha" || strings.Contains(plain.Reason, "quality") {
+		t.Fatalf("without a quality: %v %s", err, plain.Reason)
+	}
+	s.Quality = map[string]float64{"beta": 0.95, "full": 1, "gone": 1}
+	p, _ := c.Choose(s, n, PickOpts{})
+	if p.Agent != "beta" || p.Parts["quality"] != 0.2 || !strings.Contains(p.Reason, "; quality 0.95") {
+		t.Errorf("a better agent: %s %v %s", p.Agent, p.Parts, p.Reason)
+	}
+	if p.Candidates[1].Score != plain.Score || p.Candidates[1].Quality != nil {
+		t.Errorf("an agent without a value changed: %+v", p.Candidates[1])
+	}
+	if w := why(p, "auto-full"); w != "full access, the work does not need it" {
+		t.Errorf("a quality lifted a refusal: %s", w)
+	}
+	s.Quality = map[string]float64{"alpha": 0}
+	if p, _ = c.Choose(s, n, PickOpts{}); p.Agent != "beta" {
+		t.Errorf("bad work was not counted: %s", p.Reason)
+	}
+	s.Quality = map[string]float64{"alpha": 0.75}
+	p, _ = c.Choose(s, n, PickOpts{})
+	if _, in := p.Parts["quality"]; in || p.Agent != "alpha" || p.Score != plain.Score || *p.Candidates[0].Quality != 0.75 || !strings.Contains(p.Reason, "; quality 0.75") {
+		t.Errorf("a value that adds nothing: %+v", p.Candidates[0])
+	}
+	c.Score.Quality, s.Quality = 0, map[string]float64{"beta": 1}
+	if p, _ = c.Choose(s, n, PickOpts{}); p.Agent != "alpha" {
+		t.Errorf("weight 0: %s", p.Reason)
+	}
+}
+
 func TestConfigChecks(t *testing.T) {
 	for _, raw := range []string{
 		`{"auto": "Auto"}`, `{"need": {"no_workdir": "skip"}}`, `{"complexity": [0, 0]}`,
 		`{"hints": {"x": {"role": "dance", "needs": "none"}}}`, `{"exclude": ["["]}`,
 		`{"rules": [{"id": "r", "when": {"role": ["nope"]}}]}`, `{"modules": {"worker": "dispatcher"}}`,
+		`{"score": {"quality": -1}}`, `{"modules": {"quality": "dispatcher"}}`,
 	} {
 		if _, err := LoadConfig(raw); err == nil {
 			t.Errorf("%s passed", raw)

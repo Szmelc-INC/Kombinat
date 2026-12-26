@@ -96,7 +96,10 @@ type Config struct {
 	Untrusted      []string           `json:"untrusted"`
 	Tiers          map[string]int     `json:"tiers"`
 	Weights        map[string]float64 `json:"weights"`
-	Retry          struct {
+	Score          struct {
+		Quality float64 `json:"quality"`
+	} `json:"score"`
+	Retry struct {
 		PostponeMinutes int `json:"postpone_minutes"`
 		MaxPostpones    int `json:"max_postpones"`
 		MaxAttempts     int `json:"max_attempts"`
@@ -104,6 +107,8 @@ type Config struct {
 	Modules struct {
 		Fleet  string `json:"fleet"`
 		Worker string `json:"worker"`
+		// Quality is the optional module whose --json quality rates the agents ("" = none).
+		Quality string `json:"quality"`
 	} `json:"modules"`
 	Gates struct {
 		HumanActors []string `json:"human_actors"`
@@ -156,6 +161,7 @@ func Defaults() Config {
 	c.Tiers = map[string]int{}
 	c.Weights = map[string]float64{"fit": 3, "over_tier": 1, "under_tier": 4, "good_at": 1.5, "cost": 0.3,
 		"headroom": 2, "load": 1.5, "spread": 0.4, "success": 2, "prefer": 2, "curated": 1}
+	c.Score.Quality = 1
 	c.Retry.PostponeMinutes, c.Retry.MaxPostpones, c.Retry.MaxAttempts = 30, 16, 2
 	c.Modules.Fleet, c.Modules.Worker = "fleet", "worker"
 	c.Gates.HumanActors = []string{"cli", "web", "tui"}
@@ -297,6 +303,9 @@ func (c *Config) check() error {
 			return bad("weights."+k, "%g is outside 0–100", v)
 		}
 	}
+	if v := c.Score.Quality; v < 0 || v > 100 {
+		return bad("score.quality", "%g is outside 0–100", v)
+	}
 	for _, r := range []struct {
 		k         string
 		v, lo, hi int
@@ -308,7 +317,10 @@ func (c *Config) check() error {
 			return bad(r.k, "%d is outside %d–%d", r.v, r.lo, r.hi)
 		}
 	}
-	for k, v := range map[string]string{"modules.fleet": c.Modules.Fleet, "modules.worker": c.Modules.Worker} {
+	for k, v := range map[string]string{"modules.fleet": c.Modules.Fleet, "modules.worker": c.Modules.Worker, "modules.quality": c.Modules.Quality} {
+		if k == "modules.quality" && v == "" {
+			continue
+		}
 		if !nameRe.MatchString(v) || v == "dispatcher" {
 			return bad(k, "%q is not another module's name", v)
 		}

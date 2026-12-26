@@ -134,6 +134,38 @@ expect 0 run --json pick --agent open
 rm "$root/config/dispatcher.toml"
 mv "$root/fleet.keep" "$root/config/fleet.toml"
 
+# Quality from an optional module: off, missing, failing, senseless, empty or slow, the pick stays the same.
+answer() { printf '#!/bin/sh\n[ "$*" = "--json quality" ] || exit 2\n%s\n' "$1" >"$gifts/src/cli.sh"; }
+rated() { answer "printf '%s' '{\"ok\": true, \"op\": \"quality\", \"data\": {\"agents\": [$1]}}'"; }
+expect 0 run --json pick
+plain=$(jq -S 'del(.notes)' <<<"$out")
+[[ $(jq -c .notes <<<"$out") == '[]' && $plain != *quality* ]] || fail "no quality by default: $out"
+same() { # WHAT NOTE
+  expect 0 run --json pick
+  [[ $(jq -S 'del(.notes)' <<<"$out") == "$plain" ]] || fail "$1 changed the pick: $out"
+  # shellcheck disable=SC2053 # the note is a pattern
+  [[ $(jq -r '.notes | join(" ")' <<<"$out") == $2 ]] || fail "$1, notes: $(jq -c .notes <<<"$out")"
+}
+printf '[modules]\nquality = "nobody"\n' >"$root/config/dispatcher.toml"
+same "a missing module" "no quality: *"
+printf '[modules]\nquality = "gifts"\n' >"$root/config/dispatcher.toml"
+answer 'echo broken >&2; exit 1'
+same "a failing module" "no quality: gifts exited 1: broken"
+answer 'echo no json'
+same "an answer that is no JSON" "no quality: gifts: bad JSON answer*"
+answer 'echo "[]"'
+same "another shape" "no quality: gifts: bad JSON answer*"
+rated '{"agent": "good", "value": null}, {"agent": "bad", "value": 7}, {"agent": "nobody", "value": 1}'
+same "no usable value" ""
+answer 'exec sleep 12'
+same "a slow module" "no quality: *"
+rated '{"agent": "good", "value": 0.95}, {"agent": "ghost", "value": 1}'
+expect 0 run --json pick
+[[ $(jq -r '.pick | "\(.agent):\(.parts.quality):\(.candidates[0].quality)"' <<<"$out") == good:0.2:0.95 && $(jq -r .pick.reason <<<"$out") == *"; quality 0.95"* ]] || fail "a better agent: $out"
+expect 0 run pick
+grep -q '^auto-good .*quality +0.2.*; quality 0.95$' <<<"$out" || fail "the value among the reasons: $out"
+rm "$root/config/dispatcher.toml"
+
 # A failed job goes to another agent under the same dispatch id, one tier stronger.
 expect 0 runin --json enqueue auto --stdin --title "Write the guide" --size M <<<"Write a short guide."
 [[ $(jq -r '"\(.id):\(.state):\(.agent):\(.job):\(.status)"' <<<"$out") == "1:queued:bad:1:sent" ]] || fail "enqueue: $out"

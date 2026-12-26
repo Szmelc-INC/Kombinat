@@ -343,6 +343,9 @@ func (c *cli) pick(args []string) error {
 				}
 				what = fmt.Sprintf("%g = %s", cd.Score, strings.Join(parts, ", "))
 			}
+			if cd.Quality != nil {
+				what += fmt.Sprintf("; quality %g", round2(*cd.Quality))
+			}
 			rows = append(rows, []string{cd.Entry, cd.Agent, cd.Pool, strconv.Itoa(cd.Tier), what})
 		}
 		c.table("ENTRY\tAGENT\tPOOL\tTIER\tSCORE OR WHY NOT", rows)

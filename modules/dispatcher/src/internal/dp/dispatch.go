@@ -76,7 +76,41 @@ func (m *Module) Snapshot() (Snapshot, error) {
 		s.Notes = append(s.Notes, "no success rates: fleet stats: "+short(err.Error(), 200))
 	}
 	s.Stats = st.Agents
+	if name := m.Cfg.Modules.Quality; name != "" {
+		q, err := m.quality(name)
+		if err != nil {
+			s.Notes = append(s.Notes, "no quality: "+short(err.Error(), 200))
+		}
+		s.Quality = q
+	}
 	return s, nil
+}
+
+// qualityWait bounds the question to the optional module: one that hangs must
+// not use up the 30 s of this run.
+const qualityWait = 5 * time.Second
+
+// quality asks an optional module for the quality of the agents, 0 to 1. An
+// agent without a value, or with one outside that range, is left out.
+func (m *Module) quality(module string) (map[string]float64, error) {
+	var doc struct {
+		Data struct {
+			Agents []struct {
+				Agent string   `json:"agent"`
+				Value *float64 `json:"value"`
+			} `json:"agents"`
+		} `json:"data"`
+	}
+	if err := m.Bus.within(qualityWait).CallJSON(module, &doc, "quality"); err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for _, a := range doc.Data.Agents {
+		if a.Value != nil && *a.Value >= 0 && *a.Value <= 1 {
+			out[a.Agent] = *a.Value
+		}
+	}
+	return out, nil
 }
 
 // ---- the view callers see ------------------------------------------------------------------

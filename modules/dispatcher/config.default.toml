@@ -101,6 +101,11 @@ success = 2
 prefer = 2
 curated = 1
 
+[score]
+# number 0-100, default 1 — the weight of an agent's quality, used only with modules.quality: × (value - 0.75),
+# so 0.75 adds nothing, better work adds and worse work takes away; an agent without a value gets nothing.
+quality = 1
+
 [retry]
 # integer 1-1440, default 30 — how long work waits when no agent can take it now (limits, cooldown, busy).
 postpone_minutes = 30
@@ -115,6 +120,9 @@ max_attempts = 2
 fleet = "fleet"
 # module name, default "worker" — where the work is queued (`enqueue AGENT --stdin`) and followed (`show JOB`).
 worker = "worker"
+# module name, default "" = none — an optional module whose `--json quality` gives each agent a value from 0 to 1
+# (the evaluations plugin). A module that is missing, fails or is too slow changes nothing in the pick.
+quality = ""
 
 [gates]
 # array of actor names, default ["cli", "web", "tui"] — the human's actors: cancel any dispatch, run tick.

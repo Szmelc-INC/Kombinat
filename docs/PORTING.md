@@ -84,7 +84,7 @@
 - **Not found.** No v1 branch holds job-search helpers; if they are wanted, they need a new row.
 - **Covered by the core already.** Host-header guard, token bootstrap (mode 0600), append-only log with DB triggers, key-based redaction, WAL storage with forward-only migrations, shell-free subprocess runs; v1 wrote module enable state into tracked manifests, v2 keeps it in the store (`DECISIONS.md` 12).
 - **Ports in Kombinat-Plugins.** Rows marked `done (Kombinat-Plugins#N)` are plugins of that repository and are installed through the workshop; they are not in this repository's `modules/`.
-- **R22:** the quality per agent is published by the plugin, and the dispatcher does not use it yet (issue 74).
+- **R22:** the quality per agent is published by the plugin; the dispatcher uses it when `modules.quality` names the plugin (`DECISIONS.md` 57).
 - **R17, R22 and R51:** which agents share prompts with third parties is one field of the fleet, `shares_prompts` (`DECISIONS.md` 56).
 - **R23 and R24:** one plugin. Left out: the block editor, workflows inside workflows and a start from the schedule. The worker has no options for MCP servers per job or for continuing an agent's session, so a stage sent back is a new job that gets the old report and the remarks (issue 78).
 - **R18:** tested against a stand-in for Discord only. Approving from Discord is off by default (issue 79). Left out: tickets, direct messages and a sink for notifications.

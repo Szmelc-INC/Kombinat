@@ -172,7 +172,9 @@ type Snapshot struct {
 	Pools  []FleetPool
 	Busy   []FleetBusy
 	Stats  []FleetStat
-	Notes  []string
+	// Quality is the value per agent, 0 to 1, of the module in modules.quality; an agent without one is absent.
+	Quality map[string]float64
+	Notes   []string
 }
 
 func (s Snapshot) poolOf(a FleetAgent) *FleetPool {
@@ -334,8 +336,10 @@ type Candidate struct {
 	Score  float64            `json:"score,omitempty"`
 	Parts  map[string]float64 `json:"parts,omitempty"`
 	Params map[string]string  `json:"params,omitempty"`
-	cost   int
-	under  bool
+	// Quality is the agent's value from modules.quality, shown also when it adds nothing to the score.
+	Quality *float64 `json:"quality,omitempty"`
+	cost    int
+	under   bool
 }
 
 // Pick is the chosen agent and why.
@@ -430,6 +434,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			}
 		}
 		cd := Candidate{Entry: e.ID, Agent: e.Agent, Pool: pool.Pool, Tier: e.Tier, Source: e.Source, Where: e.Where, Tools: e.Tools, Params: params, cost: e.Cost}
+		if q, ok := snap.Quality[e.Agent]; ok {
+			cd.Quality = &q
+		}
 		why := ""
 		switch {
 		case o.Forced != "" && e.Agent != o.Forced:
@@ -491,6 +498,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 				if s.LastProbe == "failed" {
 					parts["success"] -= w("success")
 				}
+			}
+			if cd.Quality != nil {
+				parts["quality"] = c.Score.Quality * (*cd.Quality - 0.75)
 			}
 			if slices.Contains(prefer, e.ID) || slices.Contains(prefer, e.Agent) {
 				parts["prefer"] = w("prefer")
@@ -588,6 +598,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		top = append(top, fmt.Sprintf("%s %+.1f", k, win.Parts[k]))
 	}
 	reason := fmt.Sprintf("%s; %s (pool %s, score %g: %s)", head, win.Entry, win.Pool, win.Score, strings.Join(top, ", "))
+	if win.Quality != nil {
+		reason += fmt.Sprintf("; quality %g", round2(*win.Quality))
+	}
 	if len(cands) > 1 && cands[1].OK {
 		reason += fmt.Sprintf("; next %s (%g)", cands[1].Entry, cands[1].Score)
 	}
