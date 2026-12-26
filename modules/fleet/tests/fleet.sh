@@ -41,9 +41,30 @@ for p in claude codex gemini; do
   chmod 755 "$root/fakebin/$p"
 done
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access read --model sonnet --effort high
-[[ $out == '-p|--no-session-persistence|--tools||--strict-mcp-config|--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
+[[ $out == '-p|--strict-mcp-config|--no-session-persistence|--tools||--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access full
 [[ $out == *--dangerously-skip-permissions* && $out != *--tools* ]] || fail "claude full flags: $out"
+[[ $out == *'|--strict-mcp-config|'* ]] || fail "claude full must ignore the user's MCP servers: $out"
+# what the worker may add for one job; the other adapters refuse it
+cl() { env PATH="$root/fakebin:$PATH" CLAUDE_CONFIG_DIR="$root/cc" "$ad/claude.sh" "$@"; }
+id=01234567-89ab-4cde-8f01-23456789abcd
+expect 0 cl --mcp-config '{"mcpServers":{"b":{},"a":{}}}' --session-id "$id"
+[[ $out == *"|--session-id|$id|--mcp-config|{"*"|--tools||--allowedTools|mcp__a,mcp__b|" && $out != *no-session* ]] || fail "claude tools and session: $out"
+expect 2 cl --mcp-config '{}'
+expect 2 cl --mcp-config /etc/passwd
+expect 2 cl --session-id ../x
+expect 2 cl --session-id "$id" --resume "$id"
+expect 2 cl --check
+expect 4 cl --resume "$id"
+[[ -z $out && $err == *"is gone"* ]] || fail "a conversation that is gone: $out; $err"
+mkdir -p "$root/cc/projects/x"
+echo '{}' >"$root/cc/projects/x/$id.jsonl"
+expect 0 cl --resume "$id" --check
+[[ -z $out ]] || fail "--check must start nothing: $out"
+expect 0 cl --resume "$id"
+[[ $out == *"|--resume|$id|"* && $out != *no-session* ]] || fail "claude resume: $out"
+expect 2 "$ad/echo.sh" --resume "$id"
+expect 2 "$ad/codex.sh" --mcp-config '{"mcpServers":{"a":{}}}'
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/ollama.sh" --access full --model m
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/gemini.sh" --effort high
 

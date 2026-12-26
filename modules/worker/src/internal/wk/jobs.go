@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -75,11 +76,15 @@ type EnqueueRequest struct {
 	Model    string
 	Effort   string
 	Dir      string
+	Tools    string // a set of tools.servers
+	// KeepSession saves the conversation; Continue goes on with a saved one.
+	KeepSession bool
+	Continue    int64
 }
 
-// gated reports whether a job waits for an approval: its tier is gated, or
-// it runs in a directory of its own.
-func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" }
+// gated reports whether a job waits for an approval: its tier is gated, it
+// runs in a directory of its own, or it gets MCP servers.
+func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" || j.Tools != "" }
 
 func cleanPrompt(p string, max int) (string, error) {
 	p = strings.TrimSpace(p)
@@ -135,8 +140,31 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if note != "" {
 		w.Logf("agent %s from the worker's own list: %s", a.Name, note)
 	}
+	session := ""
+	if r.Continue != 0 {
+		prev, err := w.earlier(&r, a)
+		if err != nil {
+			return nil, err
+		}
+		session = prev.Session
+	} else if r.KeepSession {
+		if !slices.Contains(sessionDrivers, a.Driver) {
+			return nil, fail(exitUsage, "--keep-session: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
+		}
+		session = newSession()
+	}
 	if err := checkParams(a, r.Model, r.Effort); err != nil {
 		return nil, err
+	}
+	servers, err := w.pickTools(a, r.Tools)
+	if err != nil {
+		return nil, err
+	}
+	if r.Tools != "" {
+		// A server is a program that may do anything, whatever the agent's own
+		// tier: the job asks as exec, which no policy stamps by itself unless
+		// the human turned stamps off for exec.
+		a.Tier = "exec"
 	}
 	dir := ""
 	if r.Dir != "" {
@@ -181,7 +209,16 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, Title: title, Priority: r.Priority,
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
-		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort}
+		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue}
+	if len(servers) > 0 {
+		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
+	}
+	switch {
+	case r.Continue != 0:
+		j.Command = append(j.Command, "--resume", session)
+	case session != "":
+		j.Command = append(j.Command, "--session-id", session)
+	}
 	gated := w.gated(j)
 	if gated && !w.Bus.Has() {
 		return nil, fail(exitConfig, "agent %s has tier %s, which waits for an approval: run through kombinat with the modules.call grant", r.Agent, a.Tier)
@@ -202,6 +239,11 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		if active >= w.Cfg.Queue.MaxActive {
 			return false, fail(exitConflict, "%d jobs are active; queue.max_active is %d", active, w.Cfg.Queue.MaxActive)
 		}
+		if r.Continue != 0 { // again under the lock: two callers may continue one job at once
+			if _, err := d.continuable(r.Continue); err != nil {
+				return false, err
+			}
+		}
 		j.ID = d.NextID
 		d.NextID++
 		if err := os.WriteFile(w.Store.promptFile(j.ID), []byte(prompt), 0o600); err != nil {
@@ -221,11 +263,21 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		} else {
 			detail += "directory: an empty one of its own\n"
 		}
+		if j.Tools != "" {
+			detail += fmt.Sprintf("tools: set %s, MCP servers the agent may use for anything they can do:\n%s", j.Tools, toolLines(servers))
+		}
+		if j.Continues != 0 {
+			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)\n", j.Continues, j.Session)
+		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)
 		}
 		detail += "\n--- prompt on stdin ---\n" + prompt
-		ap, err := w.Bus.approvalRequest(a.Tier, cleanLine("Run agent "+j.Agent+": "+title, 200), detail, fmt.Sprintf("job/%d", j.ID), w.Cfg.Gate.Requester)
+		with := ""
+		if j.Tools != "" {
+			with = " with tools " + j.Tools
+		}
+		ap, err := w.Bus.approvalRequest(a.Tier, cleanLine("Run agent "+j.Agent+with+": "+title, 200), detail, fmt.Sprintf("job/%d", j.ID), w.Cfg.Gate.Requester)
 		if err != nil {
 			// Nothing waits on a job without its approval: take it back out.
 			_ = w.Store.Update(func(d *storeDoc) (bool, error) {
@@ -399,6 +451,12 @@ func (w *Worker) claim() (*claimed, error) {
 					dirErr = "it now resolves to " + got
 				}
 			}
+			sessErr := ""
+			if j.Continues != 0 && j.Dir == "" {
+				if st, err := os.Stat(w.Store.sessionDir(j.Session)); err != nil || !st.IsDir() {
+					sessErr = fmt.Sprintf("cannot continue job %d: the directory its conversation ran in is gone", j.Continues)
+				}
+			}
 			switch {
 			case !ok:
 				c.refused = fmt.Sprintf("agent %s is no longer configured", j.Agent)
@@ -406,6 +464,8 @@ func (w *Worker) claim() (*claimed, error) {
 				c.refused = fmt.Sprintf("agent %s changed tier from %s to %s since the job was queued", j.Agent, j.Tier, a.Tier)
 			case dirErr != "":
 				c.refused = fmt.Sprintf("directory %s changed since the job was queued: %s", j.Dir, dirErr)
+			case sessErr != "":
+				c.refused = sessErr
 			case w.gated(j) && j.Approval == 0:
 				c.refused = fmt.Sprintf("tier %s now waits for an approval, and this job has none", j.Tier)
 			default:
