@@ -17,8 +17,8 @@ const VERBS = [
     'request' => [['tier', 'title', 'detail'], ['subject', 'requester']],
     'list' => [[], ['state', 'tier', 'requester', 'subject', 'limit']],
     'show' => [['id'], []],
-    'approve' => [['id'], ['reason', 'by', 'digest']],
-    'reject' => [['id'], ['reason', 'by', 'digest']],
+    'approve' => [['id'], ['reason', 'by', 'user', 'digest']],
+    'reject' => [['id'], ['reason', 'by', 'user', 'digest']],
     'withdraw' => [['id'], ['reason', 'by']],
     'claim' => [['id', 'tier'], ['digest', 'by']],
 ];
@@ -28,15 +28,16 @@ Usage: approvals [--json] VERB ARGS...
   request TIER TITLE DETAIL|- [--subject task/12] [--requester NAME]
   list [--state S] [--tier T] [--requester NAME] [--subject REF] [--limit N]
   show ID
-  approve ID [--reason TEXT] [--by NAME] [--digest HEX]
-  reject ID --reason TEXT [--by NAME] [--digest HEX]
+  approve ID [--reason TEXT] [--by NAME] [--user ID] [--digest HEX]
+  reject ID --reason TEXT [--by NAME] [--user ID] [--digest HEX]
   withdraw ID [--reason TEXT] [--by NAME]
   claim ID TIER --digest HEX [--by NAME]
   config      print the effective configuration as JSON
   help        print this help
 Tiers: read, write, exec. States: pending, approved, rejected, withdrawn, claimed, expired.
+approve and reject are for the actors of gates.human_actors only.
 "-" reads the detail from stdin.
-Exit codes: 0 ok, 1 internal, 2 invalid, 3 not found, 4 conflict, 5 config.
+Exit codes: 0 ok, 1 internal, 2 invalid, 3 not found, 4 conflict, 5 config, 7 denied.
 
 TXT;
 
@@ -183,7 +184,7 @@ function show(array $r, array $stamps): string
     }
     $out .= "stamps:\n";
     foreach ($stamps as $s) {
-        $out .= "  {$s['created_at']} {$s['verdict']} by {$s['by']}" . ($s['reason'] === '' ? '' : ': ' . str_replace("\n", "\n    ", $s['reason'])) . "\n";
+        $out .= "  {$s['created_at']} {$s['verdict']} by {$s['by']}" . ($s['actor'] === '' ? '' : " ({$s['actor']}" . ($s['user'] === '' ? '' : ", user {$s['user']}") . ')') . ($s['reason'] === '' ? '' : ': ' . str_replace("\n", "\n    ", $s['reason'])) . "\n";
     }
     return $out;
 }

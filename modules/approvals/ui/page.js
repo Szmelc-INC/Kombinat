@@ -61,7 +61,7 @@ export default async function mount(root, ctx) {
         h('pre.out', {}, r.detail),
         actions.length > 0 && h('div.form', {}, reason, h('div.inline', {}, actions)))),
       panel(`${t('stamps')}: ${doc.stamps.length}`, doc.stamps.length === 0 ? h('p.empty', {}, t('stamps.empty')) : h('ul.rows', {}, doc.stamps.map((s) =>
-        h('li', {}, h('b', {}, t('verdict.' + s.verdict)), h('span', {}, s.by), h('span.grow.reason', {}, s.reason), h('span.act', {}, when(s.created_at)))))));
+        h('li', {}, h('b', {}, t('verdict.' + s.verdict)), h('span', {}, s.by), s.actor && h('span.small.mute', {}, [s.actor, s.user && t('user', { user: s.user })].filter(Boolean).join(' · ')), h('span.grow.reason', {}, s.reason), h('span.act', {}, when(s.created_at)))))));
   }
 
   onEvents(() => load().catch(() => {}));
