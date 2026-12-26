@@ -1,7 +1,7 @@
 {
   "name": "memory5",
   "display_name": "Memory 5",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Hybrid search (full text plus optional vectors) over the sources the human edits (folders as projects, files, web pages, keywords), the Kombinat root's docs, journals and user memories; scans only what is due and changed, redacts before indexing and returns results as framed data, never instructions.",
   "depends": [],
   "provides": {
@@ -56,6 +56,7 @@
       "search.min_similarity",
       "search.rrf_k",
       "search.candidates",
+      "search.rescore",
       "embed.enabled",
       "embed.command",
       "embed.url",

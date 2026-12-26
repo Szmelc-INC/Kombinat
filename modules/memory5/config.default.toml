@@ -61,6 +61,9 @@ min_similarity = 0.45
 rrf_k = 60
 # integer, default 50 — candidates each ranking (full-text and vectors) contributes before fusion.
 candidates = 50
+# integer, default 1000 — vectors scored in full per query, picked by a fast first pass over the sign bits of all of
+# them; an index with no more vectors than this is always scored in full. Higher is slower and misses less.
+rescore = 1000
 
 [embed]
 # boolean, default false — compute vectors; full-text search works without them.
