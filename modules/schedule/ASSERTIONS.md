@@ -9,4 +9,5 @@
 - Invariant: a slot is claimed (`sending`, with a claim token) under an exclusive `flock` before the worker is called, and only the holder of that claim records the outcome, so no two processes send one slot; a claim older than 10 minutes is held for the human.
 - Invariant: the work order frames every proposal field and the human's note as data between markers that do not occur inside them; no event and no core run record carries it (`log_stdout` is false).
 - Invariant: the state (`schedule.json`) changes only under an exclusive `flock` and is replaced by a rename, mode 0600; every change appends a history step to the slot and emits one `schedule.*` event.
+- Invariant: the page changes state only through this module's cli, so every gate above holds for it too; titles, comments, reasons, notes and answers reach the page as text, never as HTML, and both language packs hold every text it asks for (`tests/page.sh`).
 - Fallback: a proposals or worker call that fails stops a planning pass with the error, holds a slot whose send failed with the reason, and leaves a sent slot as it was for the next sync.
