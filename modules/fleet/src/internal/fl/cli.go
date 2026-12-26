@@ -49,7 +49,8 @@ const help = `fleet — the agent registry: configured, discovered and module ag
   probe NAME                     queue the probe prompt for an agent through the worker
   probes [--limit N]             probe verdicts (pending, ready, answered, failed, cancelled)
   stats [--days N]               jobs, success rate and time per agent, from the worker's events
-  meter                          jobs per pool in the last hour and day against meter.caps, cooldowns
+  meter                          jobs per pool in the last hour and day against meter.caps, cooldowns,
+                                 the usage windows of the pools in meter.usage
   now                            who works now: running, queued and stamp-waiting jobs per agent
   config                         the merged config as JSON
 
@@ -452,6 +453,26 @@ func (c *cli) meter(args []string) error {
 				dash(strings.Join(p.Agents, " ")), dash(p.Why)})
 		}
 		c.table("POOL\tSTATE\tHOUR\tDAY\tAGENTS\tWHY", rows)
+		rows = rows[:0]
+		for _, p := range pools {
+			for _, w := range p.Usage {
+				used, resets, read := "-", "-", "-"
+				if w.Used != nil {
+					used = fmt.Sprintf("%.0f%%", *w.Used)
+				}
+				if w.Resets != nil {
+					resets = w.Resets.Local().Format("2006-01-02 15:04")
+				}
+				if w.Read != nil {
+					read = w.Read.Local().Format("2006-01-02 15:04")
+				}
+				rows = append(rows, []string{p.Pool, w.Window, w.State, used, fmt.Sprintf("%d%%", 100-w.Reserve), resets, read})
+			}
+		}
+		if len(rows) > 0 {
+			fmt.Fprintln(c.out)
+			c.table("POOL\tWINDOW\tREADING\tUSED\tAGENTS STOP AT\tRESETS\tREAD", rows)
+		}
 		if cut {
 			fmt.Fprintln(c.out, "only the newest stats.max_events worker events were read")
 		}

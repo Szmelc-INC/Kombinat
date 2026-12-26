@@ -334,11 +334,14 @@ type Pool struct {
 	PerDay        int       `json:"per_day"`
 	Headroom      *float64  `json:"headroom"`
 	CooldownUntil time.Time `json:"cooldown_until,omitzero"`
+	// Usage is there only for a pool of meter.usage.
+	Usage []Window `json:"usage,omitempty"`
 }
 
 // Meter reads the last 24 hours of worker events: jobs queued per pool
-// against meter.caps, and a cooldown after a job failed on a rate limit.
-// It only reports; it blocks nothing.
+// against meter.caps, and a cooldown after a job failed on a rate limit; a
+// pool of meter.usage also gets its subscription's usage windows. It only
+// reports; it blocks nothing.
 func (f *Fleet) Meter() ([]Pool, bool, error) {
 	now := time.Now()
 	evs, cut, err := f.Bus.EventsSince("worker", now.Add(-24*time.Hour), f.Cfg.Stats.MaxEvents)
@@ -360,6 +363,9 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 	for _, a := range reg {
 		p := get(a.Pool)
 		p.Agents = append(p.Agents, a.Name)
+	}
+	for name := range f.Cfg.usage {
+		get(name) // listed even without an agent, so a misspelt pool shows
 	}
 	cool := time.Duration(f.Cfg.Meter.CooldownMinutes) * time.Minute
 	for _, e := range evs {
@@ -401,7 +407,26 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 				why = append(why, fmt.Sprintf("%d of %d jobs in %s", c.used, c.cap, c.span))
 			}
 		}
-		if capped {
+		capHead := head
+		var notes []string
+		p.Usage = f.usageWindows(p.Pool, now)
+		tight := false
+		for _, w := range p.Usage {
+			head = min(head, w.headroom())
+			switch {
+			case w.Blocks:
+				why = append(why, w.text(now))
+			case w.State != "fresh":
+				notes = append(notes, w.text(now))
+			case 1-w.headroom() >= f.Cfg.Meter.LowRatio:
+				tight = true
+				notes = append(notes, w.text(now))
+			}
+		}
+		if len(p.Usage) > 0 && len(p.Agents) == 0 {
+			notes = append(notes, "no agent of the registry is in this pool")
+		}
+		if capped || len(p.Usage) > 0 {
 			h := head
 			p.Headroom = &h
 		}
@@ -411,13 +436,15 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 			why = append(why, "a job hit a rate limit; resting until "+p.CooldownUntil.Format("2006-01-02 15:04 UTC"))
 		case len(why) > 0:
 			p.State = "out"
-		case capped && 1-head >= f.Cfg.Meter.LowRatio:
+		case capped && 1-capHead >= f.Cfg.Meter.LowRatio:
 			p.State = "low"
-			why = append(why, fmt.Sprintf("%.0f%% of a cap used", (1-head)*100))
+			why = append(why, fmt.Sprintf("%.0f%% of a cap used", (1-capHead)*100))
+		case tight:
+			p.State = "low"
 		default:
 			p.State = "ok"
 		}
-		p.Why = strings.Join(why, "; ")
+		p.Why = strings.Join(append(why, notes...), "; ")
 		sort.Strings(p.Agents)
 		out = append(out, *p)
 	}
