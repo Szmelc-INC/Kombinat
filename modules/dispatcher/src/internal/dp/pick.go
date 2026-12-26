@@ -120,6 +120,22 @@ type FleetAgent struct {
 	Found   bool     `json:"found"`
 	Missing string   `json:"missing"`
 	Desc    string   `json:"description"`
+	// Shares is the fleet's shares_prompts; nil = the fleet does not say.
+	Shares *bool `json:"shares_prompts"`
+}
+
+// sharing says why an agent counts as a free service, whatever the catalog or
+// its kind says ("" = the fleet states that it does not share prompts). Only a
+// stated false clears it: a module's agent or an older fleet that says nothing
+// must not look safe.
+func (a FleetAgent) sharing() string {
+	switch {
+	case a.Shares == nil:
+		return "the fleet does not say whether it shares prompts (shares_prompts)"
+	case *a.Shares:
+		return "it shares prompts with third parties"
+	}
+	return ""
 }
 
 // FleetPool is one pool of `fleet --json meter`.
@@ -245,7 +261,7 @@ func (c Config) autoEntry(a FleetAgent) Entry {
 }
 
 // entries are the catalog entries of agents the fleet knows, then an automatic one for every agent
-// no usable catalog entry covers.
+// no usable catalog entry covers. The place of an agent that shares prompts is always free.
 func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 	agents := map[string]FleetAgent{}
 	for _, a := range snap.Agents {
@@ -267,6 +283,11 @@ func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 	for _, a := range snap.Agents {
 		if !covered[a.Name] {
 			out = append(out, c.autoEntry(a))
+		}
+	}
+	for i := range out {
+		if agents[out[i].Agent].sharing() != "" {
+			out[i].Where = "free"
 		}
 	}
 	return out, agents
@@ -587,6 +608,9 @@ func (c Config) refusal(e Entry, a FleetAgent, n Need, rules []Rule, lo, hi int)
 		return "full access, the work does not need it"
 	}
 	if e.Where == "free" && !c.Share {
+		if why := a.sharing(); why != "" {
+			return why + ": share is off"
+		}
 		return "a free external service: share is off"
 	}
 	if c.LocalOnly && (e.Where != "local" || (a.Kind != "local" && a.Kind != "test")) {

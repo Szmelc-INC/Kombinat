@@ -9,6 +9,7 @@
 - Precondition: `scan --write` and `scan --clear` are refused with exit 7, before anything is written, unless `KOMBINAT_ACTOR` is empty (a run by hand) or in `gates.scan_actors`.
 - Invariant: `scan` reads `PATH` and the loopback Ollama URL only; it writes `KOMBINAT_DATA/discovered.json` only with `--write` or `--clear`, and each such write emits one `fleet.scanned`.
 - Invariant: `models` and `efforts` hold at most 32 distinct values each, only on driver agents, each matching the adapters' value rule (no leading `-`); an agent that breaks this is refused like any invalid agent.
+- Invariant: `agents` and `show` print `shares_prompts: false` only when the human's config, a scan or the module that ships the agent stands behind it; an agent whose module does not state it is printed without the key, never as `false`. A value that is not a boolean stops every command (config, exit 5) or skips the module's whole list with a warning.
 - Invariant: `stats`, `meter` and `now` only read (worker events and worker lists); the meter blocks nothing.
 - Invariant: state files (`discovered.json`, `probes.json`) change only under an exclusive `flock` and are replaced by a rename, mode 0600.
 - Fallback: a module of `sources.modules` that fails, answers invalid JSON or ships an invalid agent is skipped with a warning; the rest of the registry stands.

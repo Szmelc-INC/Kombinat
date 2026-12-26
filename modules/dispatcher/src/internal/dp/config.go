@@ -20,7 +20,8 @@ var (
 // Tools ranks what an agent may touch: none < read < full.
 var Tools = map[string]int{"none": 0, "read": 1, "full": 2}
 
-// Wheres are where a prompt goes: this machine, a paid service, a free one that may train on it.
+// Wheres are where a prompt goes: this machine, a paid service, a free one that may train on it
+// (always the place of an agent whose fleet entry does not say shares_prompts = false).
 var Wheres = []string{"local", "cloud", "free"}
 
 // JudgmentRoles are the roles an untrusted agent never gets: they need judgment.

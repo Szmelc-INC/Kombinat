@@ -6,7 +6,8 @@ enabled = false
 # kebab-case word, default "auto" — the agent name in `enqueue AGENT` that means "the dispatcher picks";
 # any other name is the caller's choice: that agent or none, never retried on another.
 auto = "auto"
-# boolean, default false — whether prompts may go to free external services (where = "free") that may train on them.
+# boolean, default false — whether prompts may go to free external services that may train on them: catalog entries
+# with where = "free", and every agent the fleet does not list with shares_prompts = false, whatever its entry says.
 share = false
 # boolean, default false — only agents on this machine (where = "local").
 local_only = false

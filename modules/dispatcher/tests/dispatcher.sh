@@ -104,6 +104,36 @@ expect 0 run pick --role chat --complexity 1
 expect 4 run pick --role code --needs full
 expect 4 run pick --agent nobody-here
 
+# An agent that shares prompts is a free service: refused while share is off, also when named, and by its
+# catalog entry too. One of a module that does not say is refused the same way.
+gifts=$root/modules/gifts
+mkdir -p "$gifts/src" "$gifts/locales"
+cat >"$gifts/module.json" <<'EOF'
+{"name": "gifts", "display_name": "Gifts", "version": "0.1.0", "description": "Ships an agent for the dispatcher test.",
+ "depends": [], "provides": {"api": [], "events": [], "capabilities": [], "config": ["enabled"]},
+ "entrypoints": {"api": false, "cli": true, "ui": false, "worker": false}, "locales": ["en", "pl"]}
+EOF
+printf 'enabled = false\n' >"$gifts/config.default.toml"
+for f in MODULE.md ASSERTIONS.md; do printf '# Gifts\n' >"$gifts/$f"; done
+printf -- '---\nname: gifts\ndescription: Ships an agent for the dispatcher test.\nlicense: MIT\n---\n\n# Gifts\n' >"$gifts/SKILL.md"
+for l in en pl; do printf '{"module.gifts.title": "Gifts", "module.gifts.description": "Test."}\n' >"$gifts/locales/$l.json"; done
+printf '#!/bin/sh\nprintf %%s '"'"'[{"name": "gift", "command": ["cat"], "tier": "read"}]'"'"'\n' >"$gifts/src/cli.sh"
+"$bin" module enable gifts >/dev/null 2>&1 || fail "enable gifts"
+cp "$root/config/fleet.toml" "$root/fleet.keep"
+{ printf '[sources]\nmodules = ["gifts"]\n'; cat "$root/fleet.keep"; printf '[[agents]]\nname = "open"\ncommand = ["cat"]\ntier = "read"\nshares_prompts = true\n'; } >"$root/config/fleet.toml"
+printf '[[catalog]]\nid = "open-cloud"\nagent = "open"\ntier = 3\ncost = 0\nspeed = 3\ntools = "read"\nwhere = "cloud"\ngood_at = ["write"]\n' >"$root/config/dispatcher.toml"
+expect 0 run --json pick
+pick=$out
+[[ $(why open-cloud) == "it shares prompts with third parties: share is off" ]] || fail "a sharing agent: $(why open-cloud)"
+[[ $(why auto-gift) == "the fleet does not say whether it shares prompts (shares_prompts): share is off" ]] || fail "an unknown agent: $(why auto-gift)"
+expect 4 run pick --agent open
+expect 4 run pick --agent gift
+{ printf 'share = true\n'; cat "$root/config/dispatcher.toml"; } >"$root/dp.toml" && mv "$root/dp.toml" "$root/config/dispatcher.toml"
+expect 0 run --json pick --agent open
+[[ $(jq -r '.pick.candidates[0] | "\(.agent):\(.where)"' <<<"$out") == open:free ]] || fail "with share on: $out"
+rm "$root/config/dispatcher.toml"
+mv "$root/fleet.keep" "$root/config/fleet.toml"
+
 # A failed job goes to another agent under the same dispatch id, one tier stronger.
 expect 0 runin --json enqueue auto --stdin --title "Write the guide" --size M <<<"Write a short guide."
 [[ $(jq -r '"\(.id):\(.state):\(.agent):\(.job):\(.status)"' <<<"$out") == "1:queued:bad:1:sent" ]] || fail "enqueue: $out"

@@ -7,7 +7,7 @@ import (
 )
 
 func harness(name, access string) FleetAgent {
-	return FleetAgent{Name: name, Kind: "harness", Access: access, Pool: name, Found: true}
+	return FleetAgent{Name: name, Kind: "harness", Access: access, Pool: name, Found: true, Shares: new(bool)}
 }
 
 func snap(agents ...FleetAgent) Snapshot {
@@ -106,7 +106,7 @@ func TestChooseRefusesAndScores(t *testing.T) {
 	c := Defaults()
 	full := harness("coder-full", "full")
 	out := harness("tired", "read")
-	s := snap(harness("alpha", "read"), full, out, FleetAgent{Name: "tiny-0.6b", Kind: "local", Model: "tiny-0.6b", Pool: "gpu", Found: true})
+	s := snap(harness("alpha", "read"), full, out, FleetAgent{Name: "tiny-0.6b", Kind: "local", Model: "tiny-0.6b", Pool: "gpu", Found: true, Shares: new(bool)})
 	s.Pools[2].State, s.Pools[2].Why = "out", "8 of 8 jobs in the last 24 h"
 	p, err := c.Choose(s, Need{Role: "review", Complexity: 3, Needs: "none"}, PickOpts{})
 	if err != nil {
@@ -192,6 +192,54 @@ func TestArraysReplaceWhole(t *testing.T) {
 	}
 	if c, err := LoadConfig(`{"share": true}`); err != nil || len(c.Catalog) != len(Defaults().Catalog) || len(c.Rules) != len(Defaults().Rules) {
 		t.Errorf("without the keys the defaults stay: %v", err)
+	}
+}
+
+// An agent that shares prompts is a free service whatever its catalog entry or kind says, and one
+// the fleet says nothing about is too: a missing field must not open anything.
+func TestSharesPrompts(t *testing.T) {
+	yes := true
+	for _, tc := range []struct {
+		shares *bool
+		why    string
+	}{
+		{&yes, "it shares prompts with third parties: share is off"},
+		{nil, "the fleet does not say whether it shares prompts (shares_prompts): share is off"},
+	} {
+		c := Defaults()
+		cat, loc := harness("claude", "read"), FleetAgent{Name: "near", Kind: "local", Model: "near:8b", Pool: "gpu", Found: true, Shares: tc.shares}
+		cat.Models, cat.Efforts, cat.Shares = []string{"sonnet"}, []string{"medium", "high"}, tc.shares
+		s, n := snap(cat, loc), Need{Role: "summarize", Complexity: 3, Needs: "none"}
+		for _, o := range []PickOpts{{}, {Forced: "claude"}} {
+			p, err := c.Choose(s, n, o)
+			if err == nil {
+				t.Fatalf("%s got the work with share off", p.Agent)
+			}
+			if w := why(p, "claude-sonnet-medium"); w != tc.why {
+				t.Errorf("catalog entry: %s", w)
+			}
+		}
+		p, _ := c.Choose(s, n, PickOpts{})
+		if w := why(p, "auto-near"); w != tc.why {
+			t.Errorf("automatic entry: %s", w)
+		}
+		c.Share = true
+		p, err := c.Choose(s, n, PickOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cd := range p.Candidates {
+			if cd.Where != "free" {
+				t.Errorf("%s: where %s", cd.Entry, cd.Where)
+			}
+		}
+		if p, err := c.Choose(s, Need{Role: "review", Complexity: 3, Needs: "none"}, PickOpts{}); err == nil {
+			t.Errorf("judgment went to %s", p.Agent)
+		}
+		c.LocalOnly = true
+		if p, err := c.Choose(s, n, PickOpts{}); err == nil {
+			t.Errorf("local_only let %s through", p.Agent)
+		}
 	}
 }
 
