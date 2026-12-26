@@ -149,6 +149,7 @@ func (m *Module) Propose(o ProposeOpts) (*Run, error) {
 	if tier != "" && wok && slices.Contains(wc.Gate.Tiers, tier) {
 		return nil, fail(exitDenied, "the worker stamps tier %q (its gate.tiers): the approval would copy the pack into the log; pick an agent of an ungated tier", tier)
 	}
+	m.cleared = m.clearSenses(o.Agent, tier, wc, wok)
 	rng := m.rng()
 	lenses := drawLenses(m.Cfg.LensesList, m.Cfg.Proposer.Lenses, rng)
 	claim := token()
@@ -205,6 +206,10 @@ func (m *Module) Propose(o ProposeOpts) (*Run, error) {
 	if err == nil && !slices.Contains(m.Cfg.Gates.AgentTiers, job.Tier) {
 		_, _ = m.Bus.RunCLI(m.Cfg.Modules.Worker, []string{"cancel", strconv.FormatInt(job.ID, 10), "--reason", "proposals: tier not in gates.agent_tiers"}, "")
 		err = fmt.Errorf("the worker queued agent %s at tier %q, which gates.agent_tiers does not allow; job %d cancelled", o.Agent, job.Tier, job.ID)
+	}
+	if err == nil && m.sensesOn() && m.cleared.ok && job.Tier != tier {
+		_, _ = m.Bus.RunCLI(m.Cfg.Modules.Worker, []string{"cancel", strconv.FormatInt(job.ID, 10), "--reason", "proposals: tier changed"}, "")
+		err = fmt.Errorf("the worker queued agent %s at tier %q, not the %q its extra sources were cleared for; job %d cancelled", o.Agent, job.Tier, tier, job.ID)
 	}
 	ok := false
 	uerr := m.Store.Update(func(d *storeDoc) (bool, error) {

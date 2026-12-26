@@ -2,7 +2,7 @@
 # Proposals tests: the cli standalone, then the mesh with the fleet and the
 # worker: a scheduled tick, fake agents (a canned answer, an answer without
 # JSON, an exec agent), the human's verdicts, the feedback in the next pack,
-# the denylist, the redaction and a git repository.
+# the denylist, the redaction, a git repository and the extra sources.
 # Run by `make modules-test` with KOMBINAT_BIN set to the built core.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -148,7 +148,7 @@ prompt=$(wk --json show 1 | jq -r .prompt)
 [[ $prompt == *"<<<DATA feedback"*"Glitch gallery made of the log"* ]] || fail "feedback block"
 [[ $prompt == *"The plain line stays."* && $prompt != *SHOULDNOTLEAK123* ]] || fail "redaction of NOTES.md"
 [[ $prompt != *TOPSECRETVALUE* ]] || fail "a denied file reached the pack"
-[[ $prompt == *"proposals 0.2.0"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
+[[ $prompt == *"proposals 0.3.0"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
 if command -v git >/dev/null; then
   [[ $prompt == *"## app ("*"first commit of app"*"A tiny app for the test."* ]] || fail "git repository digest"
   [[ $prompt == *"and project ("* ]] || fail "the prompt asks for no project"
@@ -214,6 +214,35 @@ printf '[gate]\ntiers = ["read", "exec"]\n' >"$root/config/worker.toml"
 expect 7 run propose --agent fake
 [[ $err == *"stamps tier \"read\""* ]] || fail "gated tier: $err"
 rm "$root/config/worker.toml"
+
+# the extra sources: only for the configured read agent, confirmed by the fleet
+mkdir -p "$root/human/Music" "$root/human/.ssh" "$root/drive"
+touch "$root/human/plan.txt" "$root/human/my passwords.txt" "$root/drive/film.mkv"
+export HOME=$root/human
+cp "$root/config/proposals.toml" "$root/proposals.keep"
+sed -i "s|^\[pack\]\$|&\nhome = true\ndisks = true\ndrives = [\"$root/drive\"]\nfeeds = [\"http://127.0.0.1:1/x?key=HIDDENKEY\"]|" "$root/config/proposals.toml"
+notes() { jq -r '.manifest[] | select(.name | test("^(home$|disks$|drive |feed )")) | "\(.name)=\(.note)"' <<<"$out"; }
+expect 0 run --json pack --count 2
+[[ $(jq -r .prompt <<<"$out") == *"<<<DATA disks"*"plan.txt"*"film.mkv"* ]] || fail "extra sources: $(notes)"
+[[ $out != *passwords* && $out != *HIDDENKEY* ]] || fail "a held-back name or a feed's address reached the pack"
+[[ $(notes) == *"feed 127.0.0.1=refused"* ]] || fail "a local feed: $(notes)"
+expect 0 run --json propose --agent nojson --count 1
+expect 0 run --json run 3
+[[ $(notes | grep -c "=left out: only for the agent of proposer.agent") == 4 ]] || fail "another agent: $(notes)"
+[[ $(wk --json show 3 | jq -r .prompt) != *plan.txt* ]] || fail "another agent got the home directory"
+expect 0 wk run --once
+expect 0 run sync
+expect 0 run --json propose --count 1
+expect 0 run --json run 4
+[[ $(wk --json show 4 | jq -r .prompt) == *plan.txt* ]] || fail "the configured agent: $(notes)"
+expect 0 wk run --once
+expect 0 run sync
+sed -i 's|^tasks = ""$|&\nfleet = ""|' "$root/config/proposals.toml"
+expect 0 run --json pack --count 2
+[[ $(notes | grep -c "=left out: the fleet did not confirm") == 4 && $out != *plan.txt* ]] || fail "without the fleet: $(notes)"
+mv "$root/proposals.keep" "$root/config/proposals.toml"
+expect 0 run --json pack --count 2
+[[ -z $(notes) ]] || fail "sources that are off: $(notes)"
 
 # a scheduled tick waits for the interval
 expect 0 run --json tick

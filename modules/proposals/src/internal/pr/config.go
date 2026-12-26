@@ -7,9 +7,11 @@ package pr
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -71,6 +73,18 @@ type Config struct {
 		ProjectsForgotten int          `json:"projects_forgotten"`
 		ProjectsMax       int          `json:"projects_max"`
 		Deny              []string     `json:"deny"`
+		Home              bool         `json:"home"`
+		HomeDepth         int          `json:"home_depth"`
+		Disks             bool         `json:"disks"`
+		Drives            []string     `json:"drives"`
+		DrivesDepth       int          `json:"drives_depth"`
+		NamesMax          int          `json:"names_max"`
+		Feeds             []string     `json:"feeds"`
+		FeedsTitles       int          `json:"feeds_titles"`
+		FeedsMaxBytes     int          `json:"feeds_max_bytes"`
+		FeedsPrivate      bool         `json:"feeds_private"`
+		SensesSeconds     int          `json:"senses_seconds"`
+		SensesBytes       int          `json:"senses_bytes"`
 	} `json:"pack"`
 	Keep struct {
 		Runs    int `json:"runs"`
@@ -100,6 +114,9 @@ func Defaults() Config {
 	}
 	k.ProjectRoots, k.Deny = []string{}, []string{}
 	k.ProjectsRecent, k.ProjectsForgotten, k.ProjectsMax = 5, 3, 40
+	k.HomeDepth, k.Drives, k.DrivesDepth, k.NamesMax = 1, []string{}, 1, 150
+	k.Feeds, k.FeedsTitles, k.FeedsMaxBytes = []string{}, 10, 1<<20
+	k.SensesSeconds, k.SensesBytes = 8, 1500
 	c.Keep.Runs, c.Keep.History = 200, 5000
 	c.Categories = []Category{
 		{"upkeep", "Repairs and tidying: broken things, loose ends, old debt."},
@@ -187,6 +204,10 @@ func (c *Config) check() error {
 		{"pack.log_recent", c.Pack.LogRecent, 0, 500}, {"pack.log_max_events", c.Pack.LogMaxEvents, 0, 100000},
 		{"pack.projects_recent", c.Pack.ProjectsRecent, 0, 50}, {"pack.projects_forgotten", c.Pack.ProjectsForgotten, 0, 50},
 		{"pack.projects_max", c.Pack.ProjectsMax, 0, 1000},
+		{"pack.home_depth", c.Pack.HomeDepth, 1, 3}, {"pack.drives_depth", c.Pack.DrivesDepth, 1, 3},
+		{"pack.names_max", c.Pack.NamesMax, 1, 2000}, {"pack.feeds_titles", c.Pack.FeedsTitles, 1, 50},
+		{"pack.feeds_max_bytes", c.Pack.FeedsMaxBytes, 1000, 16 << 20},
+		{"pack.senses_seconds", c.Pack.SensesSeconds, 1, 15}, {"pack.senses_bytes", c.Pack.SensesBytes, 200, 20000},
 		{"keep.runs", c.Keep.Runs, 1, 100000}, {"keep.history", c.Keep.History, 100, 1000000},
 	} {
 		if err := rng(r.k, r.v, r.lo, r.hi); err != nil {
@@ -246,6 +267,22 @@ func (c *Config) check() error {
 	for _, d := range c.Pack.Deny {
 		if strings.TrimSpace(d) == "" || len(d) > 200 {
 			return bad("pack.deny", "want patterns of 1–200 bytes")
+		}
+	}
+	if len(c.Pack.Drives) > 10 {
+		return bad("pack.drives", "at most 10 directories")
+	}
+	for _, d := range c.Pack.Drives {
+		if len(d) > 400 || !(strings.HasPrefix(d, "/") || strings.HasPrefix(d, "~/")) || filepath.Clean(d) == "/" || strings.ContainsFunc(d, unicode.IsControl) {
+			return bad("pack.drives", "%q must be a directory, absolute or starting with ~/, and not /", d)
+		}
+	}
+	if len(c.Pack.Feeds) > 10 {
+		return bad("pack.feeds", "at most 10 feeds")
+	}
+	for i, u := range c.Pack.Feeds {
+		if why := checkFeedURL(u); why != "" {
+			return bad(fmt.Sprintf("pack.feeds[%d]", i), "%s", why)
 		}
 	}
 	if len(c.Categories) < 1 || len(c.Categories) > 40 {
