@@ -115,6 +115,7 @@ type FleetAgent struct {
 	Access  string   `json:"access"`
 	Pool    string   `json:"pool"`
 	Adapter string   `json:"adapter"`
+	Driver  string   `json:"driver"`
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
 	Found   bool     `json:"found"`
@@ -313,9 +314,33 @@ func paramsProblem(a FleetAgent, params map[string]string) string {
 	return ""
 }
 
+// What a driver can do beyond one prompt. The worker decides (it holds the
+// same two lists and asks the adapter); these only keep the pick from sending
+// it an agent it would refuse. An agent without a driver can do neither.
+var (
+	mcpDrivers     = []string{"claude"}
+	sessionDrivers = []string{"claude"}
+)
+
+// driverProblem says why the agent's driver cannot give this work what it asks for ("" = it can).
+func driverProblem(a FleetAgent, o PickOpts) string {
+	switch {
+	case o.Tools && !slices.Contains(mcpDrivers, a.Driver):
+		return "it cannot take a set of tools (drivers that can: " + strings.Join(mcpDrivers, ", ") + ")"
+	case o.Keep && !slices.Contains(sessionDrivers, a.Driver):
+		return "it cannot keep a conversation (drivers that can: " + strings.Join(sessionDrivers, ", ") + ")"
+	}
+	return ""
+}
+
 // PickOpts are the limits of one pick: an agent the human chose, agents that
 // already failed this work, the attempt (0 = first) and the caller's params.
+// Tools and Keep say what the agent's driver must be able to do; Entry is the
+// one a conversation began with, taken again when it still can do the work.
 type PickOpts struct {
+	Tools   bool
+	Keep    bool
+	Entry   string
 	Forced  string
 	Exclude []string
 	Attempt int
@@ -336,6 +361,8 @@ type Candidate struct {
 	Score  float64            `json:"score,omitempty"`
 	Parts  map[string]float64 `json:"parts,omitempty"`
 	Params map[string]string  `json:"params,omitempty"`
+	// Keeps says that the agent's driver can save a conversation and go on with it.
+	Keeps bool `json:"keeps_session"`
 	// Quality is the agent's value from modules.quality, shown also when it adds nothing to the score.
 	Quality *float64 `json:"quality,omitempty"`
 	cost    int
@@ -353,6 +380,7 @@ type Pick struct {
 	Score      float64            `json:"score"`
 	Parts      map[string]float64 `json:"parts"`
 	Reason     string             `json:"reason"`
+	Keeps      bool               `json:"keeps_session"`
 	Candidates []Candidate        `json:"candidates"`
 }
 
@@ -433,7 +461,7 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 				params[k] = v
 			}
 		}
-		cd := Candidate{Entry: e.ID, Agent: e.Agent, Pool: pool.Pool, Tier: e.Tier, Source: e.Source, Where: e.Where, Tools: e.Tools, Params: params, cost: e.Cost}
+		cd := Candidate{Entry: e.ID, Agent: e.Agent, Pool: pool.Pool, Tier: e.Tier, Source: e.Source, Where: e.Where, Tools: e.Tools, Params: params, Keeps: slices.Contains(sessionDrivers, a.Driver), cost: e.Cost}
 		if q, ok := snap.Quality[e.Agent]; ok {
 			cd.Quality = &q
 		}
@@ -456,6 +484,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			why = "already failed this work"
 		default:
 			why = paramsProblem(a, params)
+		}
+		if why == "" {
+			why = driverProblem(a, o)
 		}
 		if why == "" {
 			why = c.refusal(e, a, n, rules, lo, hi)
@@ -565,6 +596,13 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		}
 		return a.Entry < b.Entry
 	})
+	if o.Entry != "" {
+		if i := slices.IndexFunc(cands, func(cd Candidate) bool { return cd.OK && cd.Entry == o.Entry }); i > 0 {
+			first := cands[i]
+			copy(cands[1:i+1], cands[:i])
+			cands[0] = first
+		}
+	}
 	if ok == 0 {
 		counts := map[string]int{}
 		var order []string
@@ -605,7 +643,7 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		reason += fmt.Sprintf("; next %s (%g)", cands[1].Entry, cands[1].Score)
 	}
 	return Pick{Agent: win.Agent, Entry: win.Entry, Pool: win.Pool, Params: win.Params, Tier: win.Tier, Required: required,
-		Score: win.Score, Parts: win.Parts, Reason: reason, Candidates: cands}, nil
+		Score: win.Score, Parts: win.Parts, Reason: reason, Keeps: win.Keeps, Candidates: cands}, nil
 }
 
 // refusal says why an entry cannot do this work ("" = it can): the router's rules.
