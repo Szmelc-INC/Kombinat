@@ -200,6 +200,20 @@ func Defaults() Config {
 func LoadConfig(raw string) (Config, error) {
 	c := Defaults()
 	if strings.TrimSpace(raw) != "" {
+		// Decoding into a filled slice keeps the fields an element leaves out, so a
+		// human's entry would inherit those of the default at the same index.
+		var given struct {
+			Catalog json.RawMessage `json:"catalog"`
+			Rules   json.RawMessage `json:"rules"`
+		}
+		if json.Unmarshal([]byte(raw), &given) == nil {
+			if given.Catalog != nil {
+				c.Catalog = nil
+			}
+			if given.Rules != nil {
+				c.Rules = nil
+			}
+		}
 		if err := json.Unmarshal([]byte(raw), &c); err != nil {
 			return c, fail(exitConfig, "KOMBINAT_CONFIG: %v", err)
 		}

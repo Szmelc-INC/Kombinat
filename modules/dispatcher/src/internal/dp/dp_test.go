@@ -177,6 +177,24 @@ func TestChooseCatalogRulesAndRetry(t *testing.T) {
 	}
 }
 
+// A human's catalog and rules replace the defaults whole: nothing of the default at the same index stays.
+func TestArraysReplaceWhole(t *testing.T) {
+	entry := `{"id": "mine", "agent": "mine", "tier": 3, "tools": "none", "where": "cloud"}`
+	c, err := LoadConfig(`{"catalog": [` + entry + `], "rules": [{"id": "r"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := c.Catalog[0]; len(c.Catalog) != 1 || e.Params != nil || e.Cost != 0 || e.GoodAt != nil || e.Note != "" {
+		t.Errorf("the entry inherited from a default: %+v", e)
+	}
+	if r := c.Rules[0]; len(c.Rules) != 1 || r.When.Role != nil || r.When.ComplexityMax != 0 || r.MaxTier != 0 || r.Note != "" {
+		t.Errorf("the rule inherited from a default: %+v", r)
+	}
+	if c, err := LoadConfig(`{"share": true}`); err != nil || len(c.Catalog) != len(Defaults().Catalog) || len(c.Rules) != len(Defaults().Rules) {
+		t.Errorf("without the keys the defaults stay: %v", err)
+	}
+}
+
 func TestConfigChecks(t *testing.T) {
 	for _, raw := range []string{
 		`{"auto": "Auto"}`, `{"need": {"no_workdir": "skip"}}`, `{"complexity": [0, 0]}`,
