@@ -28,11 +28,13 @@ var States = []string{StatePending, StateQueued, StateRunning, StateDone, StateF
 // Job is one prompt for one agent. The prompt and the answer live in files
 // next to the store (jobs/ID.prompt, jobs/ID.out), never in the event log.
 type Job struct {
-	ID          int64  `json:"id"`
-	Agent       string `json:"agent"`
-	Adapter     string `json:"adapter"`
-	Tier        string `json:"tier"`
-	Task        int64  `json:"task,omitempty"`
+	ID      int64  `json:"id"`
+	Agent   string `json:"agent"`
+	Adapter string `json:"adapter"`
+	Tier    string `json:"tier"`
+	Task    int64  `json:"task,omitempty"`
+	// OwnPrompt: the caller gave the prompt and the task only follows the job.
+	OwnPrompt   bool   `json:"own_prompt,omitempty"`
 	Title       string `json:"title"`
 	Priority    int    `json:"priority"`
 	State       string `json:"state"`

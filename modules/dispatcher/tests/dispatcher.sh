@@ -63,11 +63,11 @@ expect 5 env KOMBINAT_CONFIG='{"weights": {"luck": 1}}' "$root/dp" list
 
 # ---- mesh ------------------------------------------------------------------------------
 mkdir -p "$root/modules" "$root/config"
-for m in fleet worker proposals schedule dispatcher; do cp -R "$mods/$m" "$root/modules/$m"; done
+for m in fleet worker tasks proposals schedule dispatcher; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show dispatcher)
 diff <(jq -S . <<<"$core_cfg") <("$root/dp" config | jq -S .) >/dev/null || fail "config.default.toml and the Go defaults disagree: $(diff <(jq -S . <<<"$core_cfg") <("$root/dp" config | jq -S .) | head -20)"
 "$bin" module check >/dev/null 2>&1 || fail "module check: $("$bin" module check 2>&1)"
-for m in fleet worker proposals schedule dispatcher; do "$bin" module enable "$m" >/dev/null 2>&1; done
+for m in fleet worker tasks proposals schedule dispatcher; do "$bin" module enable "$m" >/dev/null 2>&1; done
 printf '[modules]\ngrants = ["worker:*", "fleet:*", "proposals:*", "schedule:*", "dispatcher:*"]\n' >"$root/config/core.toml"
 # bad fails every job and wins the first pick (a tie goes by name); good answers;
 # ghost is not installed; claude is known to the catalog but lists no models.
@@ -500,4 +500,13 @@ cat "$root/due.json" >"$state/dispatcher.json"
 expect 0 run tick
 expect 0 run --json show "$id"
 [[ $(jq -r '"\(.status):\(.agent)"' <<<"$out") == sent:good ]] || fail "and goes out once somebody does: $out"
+
+# A task goes along with the work: the agent gets the caller's words, the task follows the job.
+rm "$root/config/dispatcher.toml"
+expect 0 "$bin" module run tasks -- --json add "Water the plants" --status planned
+tid=$(jq -r .data.task.id <<<"$out")
+expect 0 run --json enqueue good --prompt "My own words" --task "$tid"
+[[ $(jq -r .status <<<"$out") == sent ]] || fail "work with a task: $out"
+[[ $(wk --json show "$(jq -r .job <<<"$out")" | jq -r '"\(.task):\(.prompt)"') == "$tid:My own words" ]] || fail "the job of work with a task: $out"
+[[ $("$bin" module run tasks -- --json show "$tid" | jq -r .data.task.status) == queued ]] || fail "the task of dispatched work must be queued"
 echo "✓ dispatcher (capabilities: $([[ $who == gifts ]] && echo "a stand-in" || echo "the real module"))"
