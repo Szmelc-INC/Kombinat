@@ -50,7 +50,10 @@ const help = `proposals — ideas for work: the proposer thinks them up, the hum
   approve ID                       new → approved (human only)
   reject ID [--reason TEXT]        new or approved → rejected (human only; a reason is required
                                    for a proposal someone else made, so the proposer learns)
-  reopen ID                        approved or rejected → new (human only)
+  reopen ID                        back to new, also from taken or done (human only)
+  mark ID taken|done|back --slot N --approval TIME [--job N] [--checked-by WHO] [--note TEXT]
+                                   what became of the work (only the module that sends it:
+                                   gates.outcome_actors)
   purge ID                         remove a rejected proposal; its title and reason stay
   propose [--count N] [--focus TEXT] [--agent NAME]   start a proposer run through the worker
   runs [--limit N]                 proposer runs, newest first
@@ -65,7 +68,7 @@ const help = `proposals — ideas for work: the proposer thinks them up, the hum
           --effort S|M|L|XL --impact 1-5 --hint code|research|write|ops|art|human
           --tag T (repeat) --source S (repeat) --project DIR (absolute or ~/);
           edit --tags "", --sources "" and --project "" clear them.
-  States: new, approved, rejected; taken and done belong to the dispatcher.
+  States: new, approved, rejected; taken (its work was sent) and done follow the work.
   --json before the command prints JSON. propose, sync and tick need the module bus (grants
   modules.call and events.read); list, show, runs and status read finished answers on the way.
   Exit codes: 0 ok, 1 internal, 2 usage, 3 not found, 4 conflict, 5 config, 7 forbidden.
@@ -168,6 +171,8 @@ func (c *cli) dispatch(cmd string, args []string) error {
 		return c.verdict(cmd, args)
 	case "reject":
 		return c.reject(args)
+	case "mark":
+		return c.mark(args)
 	case "propose":
 		return c.propose(args)
 	case "runs":
@@ -351,7 +356,7 @@ func (c *cli) list(args []string) error {
 		}
 		rows := [][]string{}
 		for _, p := range out {
-			rows = append(rows, []string{strconv.FormatInt(p.ID, 10), p.Status, p.Category, dash(p.Effort), impact(p.Impact), p.ProposedBy, short(p.Title, 70)})
+			rows = append(rows, []string{strconv.FormatInt(p.ID, 10), p.label(), p.Category, dash(p.Effort), impact(p.Impact), p.ProposedBy, short(p.Title, 70)})
 		}
 		c.table("ID\tSTATUS\tCATEGORY\tEFFORT\tIMPACT\tBY\tTITLE", rows)
 	})
@@ -402,7 +407,7 @@ func (c *cli) show(args []string) error {
 				fmt.Fprintf(c.out, "  %-11s %s\n", k, strings.ReplaceAll(v, "\n", "\n              "))
 			}
 		}
-		line("status", p.Status)
+		line("status", p.label())
 		line("category", p.Category)
 		line("horizon", p.Horizon)
 		line("effort", p.Effort)
@@ -424,7 +429,11 @@ func (c *cli) show(args []string) error {
 		line("tags", strings.Join(p.Tags, ", "))
 		line("sources", strings.Join(p.Sources, "; "))
 		if p.DecidedBy != "" {
-			line("decided", fmt.Sprintf("%s by %s at %s", p.Status, p.DecidedBy, p.DecidedAt))
+			verb := p.Status
+			if verb == StatusTaken || verb == StatusDone {
+				verb = StatusApproved
+			}
+			line("decided", fmt.Sprintf("%s by %s at %s", verb, p.DecidedBy, p.DecidedAt))
 		}
 		line("reason", p.Reason)
 		if o := p.Original; o != nil {
@@ -620,6 +629,36 @@ func (c *cli) reject(args []string) error {
 		return err
 	}
 	return c.print(p, func() { fmt.Fprintf(c.out, "proposal %d rejected: %s\n", p.ID, p.Title) })
+}
+
+func (c *cli) mark(args []string) error {
+	f, _, pos, err := flags(args, []string{"--slot", "--approval", "--job", "--checked-by", "--note"}, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return fail(exitUsage, "mark takes ID and one of %s", strings.Join(workStates, ", "))
+	}
+	id, err := oneID("mark", pos[:1])
+	if err != nil {
+		return err
+	}
+	w := Work{State: pos[1], Approval: f["--approval"], CheckedBy: f["--checked-by"], Note: f["--note"]}
+	for _, x := range []struct {
+		k string
+		v *int64
+	}{{"--slot", &w.Slot}, {"--job", &w.Job}} {
+		if s, ok := f[x.k]; ok {
+			if *x.v, err = strconv.ParseInt(s, 10, 64); err != nil || *x.v < 1 {
+				return fail(exitUsage, "%s must be a whole number from 1", x.k)
+			}
+		}
+	}
+	p, err := c.m.Mark(id, w)
+	if err != nil {
+		return err
+	}
+	return c.print(p, func() { fmt.Fprintf(c.out, "proposal %d %s: %s\n", p.ID, p.label(), p.Title) })
 }
 
 func (c *cli) proposeOpts(args []string, withAgent bool) (ProposeOpts, error) {

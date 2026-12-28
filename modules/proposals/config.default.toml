@@ -54,6 +54,8 @@ human_actors = ["cli", "web", "tui"]
 run_actors = ["cli", "web", "tui", "core:schedule"]
 # array of read, write, exec, default ["read"] — the tiers an agent may have to receive the pack; a stamp of a higher tier would copy the pack into the log.
 agent_tiers = ["read"]
+# array of module:NAME, default ["module:schedule"] — the modules that send approved work and say what became of it (mark: taken, done, back). Nobody else can, the human included; [] turns it off.
+outcome_actors = ["module:schedule"]
 
 [pack]
 # integer 2000-1048576, default 12000 — the most bytes a pack holds; the worker's queue.prompt_max_bytes caps it too.

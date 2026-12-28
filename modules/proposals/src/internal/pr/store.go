@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Proposal states. new waits for the human; taken and done belong to the
-// dispatcher (queue R16) and no command of this module sets them.
+// Proposal states. new waits for the human; taken and done follow the work
+// and only Mark sets them (DECISIONS.md 72).
 const (
 	StatusNew      = "new"
 	StatusApproved = "approved"
@@ -71,6 +71,7 @@ type Proposal struct {
 	Reason     string    `json:"reason,omitempty"`
 	Original   *Fields   `json:"original,omitempty"`
 	Comments   []Comment `json:"comments,omitempty"`
+	Work       *Work     `json:"work,omitempty"`
 }
 
 // Tombstone keeps what a purged proposal leaves behind: enough for the
