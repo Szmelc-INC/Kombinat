@@ -274,6 +274,7 @@ func (c *cli) show(args []string) error {
 			shares = yes(*a.SharesPrompts)
 		}
 		line("shares_prompts", shares)
+		line("api", yes(a.API))
 		line("pool", a.Pool)
 		line("timeout", fmt.Sprintf("%d s (0 = the worker's run.timeout_seconds)", a.TimeoutSeconds))
 		line("pass_env", dash(strings.Join(a.PassEnv, " ")))

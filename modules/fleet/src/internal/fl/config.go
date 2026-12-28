@@ -59,6 +59,9 @@ type Spec struct {
 	// Effort (the worker's --model and --effort); empty = none.
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
+	// API lets the agent call the core's API as itself while a job of it runs
+	// (the worker asks for the token). Only the human's config sets it.
+	API bool `json:"api"`
 	// SharesPrompts says that the agent's prompts go to a third party that may
 	// keep them or train on them. nil = nobody said (only an agent of a module's
 	// list): it is then left out of the JSON, never printed as false.

@@ -72,6 +72,12 @@ type Job struct {
 	// Continues is the job whose conversation this one goes on with.
 	Session   string `json:"session,omitempty"`
 	Continues int64  `json:"continues,omitempty"`
+	// API: the agent gets a token while this job runs. Origin is the agent
+	// that asked for the job through its own token and Depth how deep the
+	// work was handed on; both are empty for a job no agent asked for.
+	API    bool   `json:"api,omitempty"`
+	Origin string `json:"origin,omitempty"`
+	Depth  int    `json:"depth,omitempty"`
 }
 
 // snapshotPayload adds what the job froze to an event's payload.
@@ -81,6 +87,9 @@ func (j *Job) snapshotPayload(p map[string]any) map[string]any {
 			p[k] = v
 		}
 	}
+	if j.API {
+		p["api"] = true
+	}
 	if j.Continues != 0 {
 		p["continues"] = j.Continues
 	}
@@ -89,7 +98,7 @@ func (j *Job) snapshotPayload(p map[string]any) map[string]any {
 
 // snapshot is the agent a job froze when it was queued.
 func (j *Job) snapshot() Agent {
-	return Agent{Name: j.Agent, Command: j.Command, Adapter: j.Adapter, Tier: j.Tier, TimeoutSeconds: j.TimeoutSeconds, PassEnv: j.PassEnv}
+	return Agent{Name: j.Agent, Command: j.Command, Adapter: j.Adapter, Tier: j.Tier, TimeoutSeconds: j.TimeoutSeconds, PassEnv: j.PassEnv, API: j.API}
 }
 
 // Active reports whether the job still waits or runs.
@@ -256,6 +265,7 @@ func cutSuffix(s, suf string) (string, bool) {
 // ---- redaction -----------------------------------------------------------------
 
 var builtinRedact = []*regexp.Regexp{
+	agentTokenRe,
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
 	regexp.MustCompile(`\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}`),
 	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`),

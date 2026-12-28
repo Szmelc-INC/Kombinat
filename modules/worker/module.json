@@ -1,8 +1,8 @@
 {
   "name": "worker",
   "display_name": "Worker",
-  "version": "0.3.1",
-  "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices, a human-chosen directory for full-access agents, configured sets of MCP servers and conversations that a later job continues; agent answers are stored as data, never run.",
+  "version": "0.4.0",
+  "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices, a human-chosen directory for full-access agents, configured sets of MCP servers and conversations that a later job continues; an agent the human marks may hand work on through the API as itself, to a fixed depth; agent answers are stored as data, never run.",
   "depends": [],
   "provides": {
     "api": [],
@@ -27,6 +27,7 @@
       "run.sweep_seconds",
       "queue.prompt_max_bytes",
       "queue.max_active",
+      "queue.max_active_per_agent",
       "queue.keep_finished",
       "gate.tiers",
       "gate.requester",
@@ -48,6 +49,6 @@
     "worker": true
   },
   "locales": ["en", "pl"],
-  "grants": ["worker", "modules.call", "events.read", "env"],
+  "grants": ["worker", "modules.call", "events.read", "env", "actors.issue"],
   "log_stdout": false
 }

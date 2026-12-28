@@ -28,6 +28,8 @@ sweep_seconds = 30
 prompt_max_bytes = 12000
 # integer 1-10000, default 100 — jobs waiting, queued or running at once.
 max_active = 100
+# integer 1-1000, default 3 — jobs one agent may have waiting, queued or running at once when it queues them itself (api).
+max_active_per_agent = 3
 # integer 0-100000, default 500 — finished jobs kept with their prompt and answer; older ones are deleted.
 keep_finished = 500
 
@@ -89,6 +91,7 @@ env = []
 #   timeout_seconds 0-86400; 0 = run.timeout_seconds
 #   pass_env        variables the agent gets (no PATH, KOMBINAT_* or secret-shaped names); each must also stand in
 #                   runtime.pass_env of config/core.toml, and a job that runs without one says so in its notes
+#   api             true = the agent holds an API token while a job of it runs (MODULE.md, Agents that hand work on)
 # Default: one harmless agent that answers with its prompt, to check the worker end to end.
 [[agents]]
 name = "echo"
@@ -97,3 +100,4 @@ adapter = "cat"
 tier = "read"
 timeout_seconds = 60
 pass_env = []
+api = false

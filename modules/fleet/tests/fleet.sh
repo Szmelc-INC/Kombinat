@@ -181,6 +181,9 @@ expect 0 run --json agents
 [[ $(jq -c '[.agents[] | select(.source == "module:kit") | [.name, .shares_prompts, has("shares_prompts")]]' <<<"$out") == '[["kit-open",true,true],["kit-own",false,true],["kit-null",null,false]]' ]] || fail "a module's statement: $out"
 expect 0 run show kit-open
 grep -q '^shares_prompts: *yes$' <<<"$out" || fail "show says yes: $out"
+printf '[{"name": "kit-api", "command": ["cat"], "tier": "read", "api": true}]\n' >"$kit/shares"
+expect 0 run --json agents
+[[ $(jq -c '[.agents[] | select(.source == "module:kit")] | length' <<<"$out") == 0 && $out == *"api = true"* ]] || fail "a module may not give api: $out"
 printf '[{"name": "kit-odd", "command": ["cat"], "tier": "read", "shares_prompts": "no"}]\n' >"$kit/shares"
 expect 0 run --json agents
 [[ $(jq -r '[.agents[].name] | join(",")' <<<"$out") == echo && $(jq -r '.warnings[0]' <<<"$out") == "module kit:"* ]] || fail "a value that is no boolean skips the list: $out"

@@ -237,6 +237,9 @@ func (w *Worker) earlier(r *EnqueueRequest, a Agent) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if x := d.find(r.Continue); x != nil && !w.mine(x) {
+		return nil, fail(exitNotFound, "--continue: no job %d", r.Continue)
+	}
 	j, err := d.continuable(r.Continue)
 	if err != nil {
 		return nil, err

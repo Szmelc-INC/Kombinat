@@ -34,6 +34,8 @@ type Agent struct {
 	Tier           string   `json:"tier"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
 	PassEnv        []string `json:"pass_env"`
+	// API gives the agent a token of the core's API while its job runs.
+	API bool `json:"api"`
 
 	// Known only for fleet agents; never read from the worker's own config.
 	Source  string   `json:"-"`
@@ -58,9 +60,10 @@ type Config struct {
 		SweepSeconds   int `json:"sweep_seconds"`
 	} `json:"run"`
 	Queue struct {
-		PromptMaxBytes int `json:"prompt_max_bytes"`
-		MaxActive      int `json:"max_active"`
-		KeepFinished   int `json:"keep_finished"`
+		PromptMaxBytes    int `json:"prompt_max_bytes"`
+		MaxActive         int `json:"max_active"`
+		MaxActivePerAgent int `json:"max_active_per_agent"`
+		KeepFinished      int `json:"keep_finished"`
 	} `json:"queue"`
 	Gate struct {
 		Tiers          []string `json:"tiers"`
@@ -100,6 +103,7 @@ func Defaults() Config {
 	c.Run.AliveSeconds, c.Run.SweepSeconds = 15, 30
 	c.Queue.PromptMaxBytes, c.Queue.MaxActive, c.Queue.KeepFinished = 12000, 100, 500
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
+	c.Queue.MaxActivePerAgent = 3
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
@@ -138,6 +142,7 @@ func (c *Config) check() error {
 		{"run.sweep_seconds", c.Run.SweepSeconds, 5, 3600},
 		{"queue.prompt_max_bytes", c.Queue.PromptMaxBytes, 1, 60000},
 		{"queue.max_active", c.Queue.MaxActive, 1, 10000},
+		{"queue.max_active_per_agent", c.Queue.MaxActivePerAgent, 1, 1000},
 		{"queue.keep_finished", c.Queue.KeepFinished, 0, 100000},
 		{"gate.recheck_seconds", c.Gate.RecheckSeconds, 5, 3600},
 	}

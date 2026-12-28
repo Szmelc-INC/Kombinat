@@ -73,6 +73,7 @@ type running struct {
 	stopped chan struct{}
 	mu      sync.Mutex
 	why     string // why this worker stopped it (cancel, timeout, shutdown)
+	tok     *apiToken
 }
 
 func (r *running) stop(why string) {
@@ -81,6 +82,7 @@ func (r *running) stop(why string) {
 		r.why = why
 	}
 	r.mu.Unlock()
+	go r.tok.revoke() // a stopped agent hands on no more work in its last seconds
 	_ = syscall.Kill(-r.pgid, syscall.SIGTERM)
 	go func() {
 		select {
@@ -97,8 +99,7 @@ func (r *running) reason() string {
 	return r.why
 }
 
-// adapterEnv is the minimal environment of an adapter: no core secrets,
-// no tokens, only what the agent's pass_env names.
+// adapterEnv is the minimal environment of an adapter: no core secrets, only what the agent's pass_env names.
 func adapterEnv(a Agent, workdir, scratch string, id int64) []string {
 	env := []string{"KOMBINAT_JOB=" + strconv.FormatInt(id, 10), "KOMBINAT_WORKDIR=" + workdir, "TMPDIR=" + scratch}
 	for _, k := range append([]string{"PATH", "HOME", "LANG", "LC_ALL", "TZ"}, a.PassEnv...) {
@@ -128,8 +129,9 @@ func envMissing(a Agent) string {
 // start runs one adapter in its own process group, in an empty work
 // directory, the directory of its saved conversation or the job's chosen
 // one; done receives its result. A chosen directory is the human's: it is
-// never created or removed and stays as the agent left it.
-func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
+// never created or removed and stays as the agent left it. tok, when set, is
+// the job's API token; it is revoked before the result is told.
+func (w *Worker) start(c *claimed, tok *apiToken, done chan<- finished) (*running, error) {
 	scratch := w.Store.path("work", "job-"+strconv.FormatInt(c.job.ID, 10))
 	_ = os.RemoveAll(scratch)
 	if err := os.MkdirAll(scratch, 0o700); err != nil {
@@ -150,7 +152,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		}
 	}
 	cmd := exec.Command(c.agent.Command[0], c.agent.Command[1:]...)
-	cmd.Dir, cmd.Env = workdir, adapterEnv(c.agent, workdir, scratch, c.job.ID)
+	cmd.Dir, cmd.Env = workdir, tok.env(adapterEnv(c.agent, workdir, scratch, c.job.ID))
 	cmd.Stdin = strings.NewReader(c.prompt)
 	out := &capped{max: w.Cfg.Run.OutputMaxBytes}
 	errTail := &tail{max: 2000}
@@ -161,7 +163,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		os.RemoveAll(scratch)
 		return nil, err
 	}
-	r := &running{id: c.job.ID, pgid: cmd.Process.Pid, stopped: make(chan struct{})}
+	r := &running{id: c.job.ID, pgid: cmd.Process.Pid, stopped: make(chan struct{}), tok: tok}
 	limit := time.Duration(c.agent.TimeoutSeconds) * time.Second
 	timer := time.AfterFunc(limit, func() { r.stop(fmt.Sprintf("time limit exceeded (%d s)", c.agent.TimeoutSeconds)) })
 	go func() {
@@ -169,7 +171,8 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		timer.Stop()
 		close(r.stopped)
 		_ = syscall.Kill(-r.pgid, syscall.SIGKILL) // leftovers of the group
-		res := result{wall: time.Since(began), output: strings.TrimSpace(string(out.buf)), truncated: out.extra, stderr: termText(string(errTail.buf))}
+		tok.revoke()
+		res := result{wall: time.Since(began), output: strings.TrimSpace(string(out.buf)), truncated: out.extra, stderr: termText(tok.trimTail(string(errTail.buf)))}
 		code := cmd.ProcessState.ExitCode()
 		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 			code = 128 + int(ws.Signal())
@@ -337,8 +340,13 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 				fmt.Fprintf(logOut, "job %d: failed: %s\n", c.job.ID, c.refused)
 				continue
 			}
-			r, err := w.start(c, done)
+			tok, why := w.askToken(&c.job)
+			if why != "" {
+				w.note(c.job.ID, why)
+			}
+			r, err := w.start(c, tok, done)
 			if err != nil {
+				tok.revoke()
 				w.finish(c.job.ID, result{err: "starting the adapter: " + err.Error()})
 				fmt.Fprintf(logOut, "job %d: failed to start: %v\n", c.job.ID, err)
 				continue
