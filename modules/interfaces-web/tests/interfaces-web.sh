@@ -51,6 +51,8 @@ url=$(jq -r .url "$data/ui.json")
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [[ $(code "$url/") == 200 ]] || fail "index"
 for f in app.js lib.js szmelc.css panel.css signal.css signal-sans-latin.woff2 signal-mono-latin-ext.woff2 icon.svg; do [[ $(code "$url/static/$f") == 200 ]] || fail "static/$f"; done
+# A page reaches another module only through the run route the form uses (DECISIONS.md 74).
+[[ $(curl -s "$url/static/lib.js") == *"call('POST', \`/api/modules/\${other}/run\`, { entrypoint: 'cli', args })"* ]] || fail "ctx.call"
 [[ $(curl -sI "$url/static/signal-sans-latin.woff2") == *'font/woff2'* ]] || fail "font type"
 [[ $(code -H 'Host: evil.example' "$url/") == 403 ]] || fail "foreign Host"
 [[ $(code -H 'Origin: http://evil.example' "$url/") == 403 ]] || fail "foreign Origin"

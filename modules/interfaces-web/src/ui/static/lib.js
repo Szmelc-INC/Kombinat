@@ -159,8 +159,9 @@ export function panel(title, body, actions = null) {
   return h('section.panel', {}, h('header', {}, h('span', {}, title), actions), body);
 }
 
-// --- What a module page may do: run its own module, and read the log when the
-// module holds the events.read grant (DECISIONS.md 34), nothing else.
+// --- What a module page may do: run its own module, run the cli of another
+// module as the panel (DECISIONS.md 74), and read the log when the module
+// holds the events.read grant (DECISIONS.md 34).
 
 export function pageContext(module, grants = []) {
   const run = (req) => call('POST', `/api/modules/${module}/run`, req);
@@ -177,6 +178,12 @@ export function pageContext(module, grants = []) {
     run,
     // cli runs the cli entrypoint and answers the whole run result.
     cli: (...args) => run({ entrypoint: 'cli', args }),
+    // call runs the cli entrypoint of another module, as the same actor the
+    // panel is, and answers the whole run result; every gate of that module holds.
+    call: (other, ...args) => {
+      if (typeof other !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(other)) throw new Error('call: not a module name');
+      return call('POST', `/api/modules/${other}/run`, { entrypoint: 'cli', args });
+    },
     // api sends one JSON request to the api entrypoint and answers its data.
     async api(request) {
       const res = await run({ entrypoint: 'api', stdin: JSON.stringify(request) });
