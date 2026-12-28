@@ -15,7 +15,7 @@ diff <(keys en) <(keys pl) >/dev/null || fail "en.json and pl.json hold differen
 want=$(
   grep -oE "'ui\.[a-z_.]*[a-z]'" "$page" | tr -d "'"
   printf 'ui.%s\n' {status.{new,approved,rejected,taken,done,all},run.{collecting,thinking,done,failed},horizon.{continue,new},agent_hint.{code,research,write,ops,art,human}} \
-    chip.{later,big,exists,useless,vague,risky} pack.{source,bytes,items,note} action.{add,edit,comment,approve,reject,reopen} \
+    chip.{later,big,exists,useless,vague,risky} pack.{source,bytes,items,note} action.{add,edit,comment,approve,reject,reopen,taken,done,back} work.{taken,done,back} \
     field.{title,summary,why,first_step,category,horizon,effort,impact,agent_hint,tags,sources,project}
 )
 [[ $(wc -l <<<"$want") -gt 50 ]] || fail "no texts found in the page"

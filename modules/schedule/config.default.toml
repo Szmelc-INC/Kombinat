@@ -46,6 +46,8 @@ max_proposals = 500
 proposals = "proposals"
 # module name, default "worker" — the module a send queues the work at (`enqueue AGENT --stdin`).
 worker = "worker"
+# module name, default "" = none — the module that judges finished jobs (the evaluations plugin). With it a proposal is done only on the verdict "pass", waits as taken until there is a verdict, and a work order asks for a closing STATUS line; without it a job that ended without an error makes the proposal done, marked as not checked.
+evaluations = ""
 
 [gates]
 # array of actor names, default ["cli", "web", "tui"] — the actors that plan, replan, send, edit, hold, resume and cancel. A run by hand without the core counts as the human.

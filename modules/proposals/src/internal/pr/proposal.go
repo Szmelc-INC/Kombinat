@@ -312,7 +312,7 @@ func (m *Module) Edit(id int64, c Change) (*Proposal, map[string]any, error) {
 			return false, fail(exitNotFound, "no proposal %d", id)
 		}
 		if p.Status == StatusTaken || p.Status == StatusDone {
-			return false, fail(exitConflict, "proposal %d is %s: the dispatcher holds it", id, p.Status)
+			return false, fail(exitConflict, "proposal %d is %s: reopen it to change it", id, p.Status)
 		}
 		f := p.Fields
 		f.Tags, f.Sources = slices.Clone(p.Tags), slices.Clone(p.Sources)
@@ -429,6 +429,7 @@ func (m *Module) decide(id int64, verb string, from []string, to, reason string)
 		if verb == "reject" && !m.isHuman(p.ProposedBy) && utf8.RuneCountInString(reason) < minReason {
 			return false, fail(exitUsage, "say why (--reason, at least %d characters): %s proposed it and learns from the reason", minReason, p.ProposedBy)
 		}
+		was := p.Status
 		p.Status, p.Updated = to, now()
 		if to == StatusNew {
 			p.DecidedBy, p.DecidedAt, p.Reason = "", "", ""
@@ -438,6 +439,9 @@ func (m *Module) decide(id int64, verb string, from []string, to, reason string)
 		data := map[string]any{"title": p.Title, "category": p.Category, "proposed_by": p.ProposedBy}
 		if reason != "" {
 			data["reason"] = reason
+		}
+		if was == StatusTaken || was == StatusDone {
+			data["from"] = was
 		}
 		d.record(m.Actor, verb, p.ID, 0, data)
 		d.trim(m.Cfg.Keep.Runs, m.Cfg.Keep.History)
@@ -463,8 +467,10 @@ func (m *Module) Reject(id int64, reason string) (*Proposal, error) {
 	return m.decide(id, "reject", []string{StatusNew, StatusApproved}, StatusRejected, reason)
 }
 
+// Reopen also takes back work under way or ended: its later reports then no
+// longer find their approval and change nothing.
 func (m *Module) Reopen(id int64) (*Proposal, error) {
-	return m.decide(id, "reopen", []string{StatusApproved, StatusRejected}, StatusNew, "")
+	return m.decide(id, "reopen", []string{StatusApproved, StatusRejected, StatusTaken, StatusDone}, StatusNew, "")
 }
 
 // Purge removes a rejected proposal and keeps its tombstone.

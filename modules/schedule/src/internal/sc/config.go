@@ -66,8 +66,9 @@ type Config struct {
 		MaxProposals int      `json:"max_proposals"`
 	} `json:"plan"`
 	Modules struct {
-		Proposals string `json:"proposals"`
-		Worker    string `json:"worker"`
+		Proposals   string `json:"proposals"`
+		Worker      string `json:"worker"`
+		Evaluations string `json:"evaluations"`
 	} `json:"modules"`
 	Gates struct {
 		HumanActors []string `json:"human_actors"`
@@ -152,6 +153,9 @@ func (c *Config) check() error {
 		if !nameRe.MatchString(v) || v == "schedule" {
 			return bad(k, "%q is not another module's name", v)
 		}
+	}
+	if v := c.Modules.Evaluations; v != "" && (!nameRe.MatchString(v) || v == "schedule") {
+		return bad("modules.evaluations", "%q is not another module's name", v)
 	}
 	for k, list := range map[string][]string{"gates.human_actors": c.Gates.HumanActors, "gates.tick_actors": c.Gates.TickActors} {
 		for _, a := range list {

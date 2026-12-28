@@ -55,9 +55,10 @@ type Config struct {
 		Tasks  string `json:"tasks"`
 	} `json:"modules"`
 	Gates struct {
-		HumanActors []string `json:"human_actors"`
-		RunActors   []string `json:"run_actors"`
-		AgentTiers  []string `json:"agent_tiers"`
+		HumanActors   []string `json:"human_actors"`
+		RunActors     []string `json:"run_actors"`
+		AgentTiers    []string `json:"agent_tiers"`
+		OutcomeActors []string `json:"outcome_actors"`
 	} `json:"gates"`
 	Pack struct {
 		MaxBytes          int          `json:"max_bytes"`
@@ -105,6 +106,7 @@ func Defaults() Config {
 	c.Gates.HumanActors = []string{"cli", "web", "tui"}
 	c.Gates.RunActors = []string{"cli", "web", "tui", "core:schedule"}
 	c.Gates.AgentTiers = []string{"read"}
+	c.Gates.OutcomeActors = []string{"module:schedule"}
 	k := &c.Pack
 	k.MaxBytes, k.Feedback, k.Modules, k.Tasks = 12000, 40, true, 40
 	k.LogDays, k.LogRecent, k.LogMaxEvents = 7, 30, 2000
@@ -230,6 +232,11 @@ func (c *Config) check() error {
 			if !actorRe.MatchString(a) {
 				return bad(k, "%q is not an actor name", a)
 			}
+		}
+	}
+	for _, a := range c.Gates.OutcomeActors {
+		if n, ok := strings.CutPrefix(a, "module:"); !ok || !nameRe.MatchString(n) {
+			return bad("gates.outcome_actors", "%q is not module:NAME", a)
 		}
 	}
 	if len(c.Gates.AgentTiers) == 0 {
