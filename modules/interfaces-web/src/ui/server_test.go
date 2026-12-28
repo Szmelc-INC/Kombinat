@@ -252,6 +252,19 @@ func TestModuleFiles(t *testing.T) {
 	}
 }
 
+// TestBootNames checks that a module names itself in both languages, running
+// or not, and that a pack can neither rename another module nor break boot.
+func TestBootNames(t *testing.T) {
+	f := newFixture(t)
+	f.write("modules/demo/locales/en.json", `{"module.demo.title":"Demo","module.demo.other":"x","module.off.title":"Taken"}`)
+	f.write("modules/off/locales/pl.json", `{"module.off.title":"Wyłączony","module.off.description":7}`)
+	f.write("modules/bad/locales/en.json", `{"module.bad.title":`)
+	w := f.want(200, "GET", "/boot", "", map[string]string{"Authorization": "Bearer " + f.session()})
+	if !strings.Contains(w.Body.String(), `"names":{"en":{"module.demo.title":"Demo"},"pl":{"module.off.title":"Wyłączony"}}`) {
+		t.Errorf("boot names: %s", w.Body)
+	}
+}
+
 // TestTexts checks that every text key the page names exists in the English pack.
 func TestTexts(t *testing.T) {
 	var pack map[string]string

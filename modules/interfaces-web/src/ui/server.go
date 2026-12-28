@@ -38,6 +38,8 @@ type uiConfig struct {
 		PulseSeconds int    `json:"pulse_seconds"`
 		LogLimit     int    `json:"log_limit"`
 		Control      string `json:"control_module"`
+		// First names the module pages whose tabs come first; the rest keep the core's order.
+		First []string `json:"first_pages"`
 	} `json:"ui"`
 }
 
@@ -261,17 +263,45 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// boot answers what the page needs before its first paint: the UI config and
-// the names of modules that ship a page.
+// boot answers what the page needs before its first paint: the UI config, the
+// names of modules that ship a page, and what every installed module calls
+// itself, running or not.
 func (s *server) boot(w http.ResponseWriter, r *http.Request) {
 	pages := []string{}
+	names := map[string]map[string]string{"en": {}, "pl": {}}
 	entries, _ := os.ReadDir(s.modules)
 	for _, e := range entries {
 		if _, ok := s.inModule(e.Name(), "ui/page.js"); ok {
 			pages = append(pages, e.Name())
 		}
+		for locale, texts := range names {
+			s.nameTexts(e.Name(), locale, texts)
+		}
 	}
-	answer(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"ui": s.cfg.UI, "pages": pages}})
+	answer(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"ui": s.cfg.UI, "pages": pages, "names": names}})
+}
+
+// nameTexts adds a module's own title and description in one language; a pack
+// that is missing or damaged adds nothing.
+func (s *server) nameTexts(name, locale string, texts map[string]string) {
+	path, ok := s.inModule(name, "locales/"+locale+".json")
+	if !ok {
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var pack map[string]any
+	if json.Unmarshal(b, &pack) != nil {
+		return
+	}
+	for _, key := range []string{"title", "description"} {
+		full := "module." + name + "." + key
+		if v, ok := pack[full].(string); ok && v != "" {
+			texts[full] = v
+		}
+	}
 }
 
 var moduleNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
