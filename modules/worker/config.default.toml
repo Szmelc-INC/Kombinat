@@ -87,7 +87,8 @@ env = []
 #   adapter         the label limits.per_adapter counts; "" = the program's base name
 #   tier            read, write or exec; tiers in gate.tiers wait for an approval
 #   timeout_seconds 0-86400; 0 = run.timeout_seconds
-#   pass_env        variables copied from the worker's environment (no PATH, KOMBINAT_* or secret-shaped names)
+#   pass_env        variables the agent gets (no PATH, KOMBINAT_* or secret-shaped names); each must also stand in
+#                   runtime.pass_env of config/core.toml, and a job that runs without one says so in its notes
 # Default: one harmless agent that answers with its prompt, to check the worker end to end.
 [[agents]]
 name = "echo"

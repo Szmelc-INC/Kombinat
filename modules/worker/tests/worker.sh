@@ -94,13 +94,14 @@ tier = "read"
 name = "env"
 command = ["env"]
 tier = "read"
+pass_env = ["WK_BOTH", "WK_AGENT_ONLY", "WK_UNSET"]
 EOF
 "$bin" module check >/dev/null 2>&1 || fail "module check: $("$bin" module check 2>&1)"
 for m in worker tasks approvals; do "$bin" module enable "$m" >/dev/null 2>&1; done
 
 expect 5 run enqueue shout --prompt hi
 [[ $err == *"modules.call"* ]] || fail "ungranted gate: $err"
-printf '[modules]\ngrants = ["worker:*"]\n' >"$root/config/core.toml"
+printf '[modules]\ngrants = ["worker:*"]\n[runtime]\npass_env = ["WK_BOTH", "WK_CORE_ONLY", "WK_UNSET"]\n' >"$root/config/core.toml"
 
 expect 0 run agents
 [[ $out == *"shout"*"exec (approval)"* ]] || fail "agents: $out"
@@ -116,11 +117,15 @@ log=$("$bin" --json log --action worker --subject job/1)
 [[ $(jq -r '.[-1].payload.output_sha256' <<<"$log") == "$(printf 'plain words' | sha256sum | cut -d' ' -f1)" ]] || fail "done event hash: $log"
 if grep -q 'plain words' <<<"$(jq -c '[.[] | select(.action == "worker.done")]' <<<"$log")"; then fail "the answer leaked into an event"; fi
 
-# the adapter's environment is minimal
+# the adapter's environment is minimal: a variable needs the core's list and the agent's
+export WK_BOTH=b1 WK_AGENT_ONLY=a1 WK_CORE_ONLY=c1
 expect 0 run enqueue env --prompt x
 expect 0 run run --once
+unset WK_BOTH WK_AGENT_ONLY WK_CORE_ONLY
 expect 0 run output 2
 [[ $out == *KOMBINAT_JOB=2* && $out == *KOMBINAT_WORKDIR=* ]] || fail "adapter env: $out"
+[[ $(grep '^WK_' <<<"$out") == WK_BOTH=b1 ]] || fail "pass_env: $(grep '^WK_' <<<"$out")"
+[[ $(job 2 'notes[0]') == *"without WK_AGENT_ONLY, WK_UNSET:"*runtime.pass_env* && $(job 1 notes) == null ]] || fail "missing variables must be noted: $(run --json show 2)"
 if grep -Eq '^KOMBINAT_(CONFIG|BUS|DATA|EVENTS|ACTOR)=' <<<"$out"; then fail "core variables reached the adapter: $out"; fi
 wd=$(grep '^KOMBINAT_WORKDIR=' <<<"$out" | cut -d= -f2-)
 [[ ! -e $wd ]] || fail "work dir $wd must be removed"

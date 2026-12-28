@@ -52,16 +52,20 @@ func (w *Worker) syncTask(j *Job, status string) {
 		owner = j.Agent
 	}
 	if err := w.Bus.taskStatus(j.Task, status, owner); err != nil {
-		note := fmt.Sprintf("task %d not moved to %s: %v", j.Task, status, err)
-		w.Logf("job %d: %s", j.ID, note)
-		_ = w.Store.Update(func(d *storeDoc) (bool, error) {
-			if x := d.find(j.ID); x != nil && len(x.Notes) < 20 {
-				x.Notes = append(x.Notes, note)
-				return true, nil
-			}
-			return false, nil
-		})
+		w.note(j.ID, fmt.Sprintf("task %d not moved to %s: %v", j.Task, status, err))
 	}
+}
+
+// note writes something the human should know about a job into it and the log.
+func (w *Worker) note(id int64, text string) {
+	w.Logf("job %d: %s", id, text)
+	_ = w.Store.Update(func(d *storeDoc) (bool, error) {
+		if x := d.find(id); x != nil && len(x.Notes) < 20 {
+			x.Notes = append(x.Notes, text)
+			return true, nil
+		}
+		return false, nil
+	})
 }
 
 // ---- enqueue -------------------------------------------------------------------
