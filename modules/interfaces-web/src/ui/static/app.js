@@ -1,10 +1,10 @@
 // The panel: places, one pulse for the whole page, command palette, keys.
-import { ApiError, call, copyBox, guarded, h, lang, loadTexts, moduleText, pageContext, panel, placeToasts, status, store, t, toast, when } from '/static/lib.js';
+import { ApiError, call, copyBox, fold, guarded, h, lang, loadTexts, moduleText, pageContext, panel, placeToasts, status, store, t, toast, when } from '/static/lib.js';
 
 const $ = (id) => document.getElementById(id);
 const LANGS = ['en', 'pl'];
 const THEMES = ['dark', 'light', 'signal'];
-const state = { ui: null, pages: [], modules: [], events: [], lastID: 0, online: true, timer: 0, cleanup: null, view: 0, revs: {} };
+const state = { ui: null, pages: [], names: {}, modules: [], events: [], lastID: 0, online: true, timer: 0, cleanup: null, view: 0, revs: {} };
 
 // --- Start, session, errors.
 
@@ -25,11 +25,12 @@ async function start() {
     const boot = await call('GET', '/boot');
     state.ui = boot.ui;
     state.pages = boot.pages;
+    state.names = boot.names;
     const theme = store.get('theme') ?? boot.ui.theme;
     document.documentElement.dataset.theme = THEMES.includes(theme) ? theme : 'dark';
     await loadModules();
     const locale = store.get('lang') ?? boot.ui.locale;
-    await loadTexts(LANGS.includes(locale) ? locale : 'en', runningPages());
+    await loadTexts(LANGS.includes(locale) ? locale : 'en', runningPages(), state.names);
     state.events = await call('GET', '/api/events?limit=' + state.ui.log_limit);
     state.lastID = state.events.at(-1)?.id ?? 0;
   } catch (err) {
@@ -71,11 +72,28 @@ document.addEventListener('kombinat:logout', () => {
 
 // --- Data.
 
-const runningPages = () => state.modules.filter((m) => m.status === 'running' && state.pages.includes(m.name)).map((m) => m.name);
-const title = (m) => {
-  const key = moduleText(m.name, 'title');
-  return key.startsWith('module.') ? m.manifest?.display_name ?? m.name : key;
+// The pages the human put first, then the rest in the core's order.
+function runningPages() {
+  const names = state.modules.filter((m) => m.status === 'running' && state.pages.includes(m.name)).map((m) => m.name);
+  const first = firstPages().filter((n) => names.includes(n));
+  return [...first, ...names.filter((n) => !first.includes(n))];
+}
+
+// firstPages is the choice of this browser, else ui.first_pages; it may name modules that do not run now.
+function firstPages() {
+  try {
+    const own = JSON.parse(store.get('first') ?? 'null');
+    if (Array.isArray(own)) return [...new Set(own)];
+  } catch { /* damaged: the config */ }
+  return [...new Set(state.ui.first_pages)];
+}
+
+const nameText = (m, key, other) => {
+  const text = moduleText(m.name, key);
+  return text === `module.${m.name}.${key}` ? other : text;
 };
+const title = (m) => nameText(m, 'title', m.manifest?.display_name ?? m.name);
+const describe = (m) => nameText(m, 'description', m.manifest?.description ?? '');
 
 async function loadModules() {
   state.modules = await call('GET', '/api/modules');
@@ -129,15 +147,30 @@ async function refresh() {
     for (const e of fresh.filter((x) => x.action === 'core.module.rescan')) {
       for (const n of [...(e.payload?.added ?? []), ...(e.payload?.changed ?? [])]) state.revs[n] = e.id;
     }
-    state.pages = (await call('GET', '/boot')).pages;
-    await loadModules();
-    await loadTexts(lang, runningPages());
-    chrome();
     const here = /^#\/m\/([^/]+)/.exec(location.hash)?.[1];
-    if (here && !runningPages().includes(here)) await route();
+    const ran = runningPages().includes(here);
+    ({ pages: state.pages, names: state.names } = await call('GET', '/boot'));
+    await loadModules();
+    await loadTexts(lang, runningPages(), state.names);
+    keepFocus($('top'), chrome);
+    // A page whose module stopped or came back is drawn again.
+    if (here && runningPages().includes(here) !== ran) await route();
   }
   statusbar();
   document.dispatchEvent(new CustomEvent('kombinat:events', { detail: fresh }));
+}
+
+// keepFocus redraws a part of the page and gives the keyboard back to the control that had it.
+function keepFocus(root, draw) {
+  const all = () => [...root.querySelectorAll('a, button, summary')];
+  const name = (x) => x.tagName + (x.getAttribute('href') ?? '') + (x.getAttribute('aria-label') ?? x.textContent);
+  const had = root.contains(document.activeElement) ? document.activeElement : null;
+  const at = had ? all().indexOf(had) : -1;
+  const wanted = had && name(had);
+  draw();
+  if (at < 0 || document.activeElement !== document.body) return;
+  const now = all();
+  (name(now[at] ?? had) === wanted ? now[at] : now.find((x) => name(x) === wanted) ?? now[at])?.focus({ preventScroll: true });
 }
 
 const failed = (e) => (e.action === 'core.module.run' && e.payload?.status && e.payload.status !== 'ok') || e.action === 'core.module.invalid';
@@ -160,7 +193,8 @@ function chrome() {
   $('top').replaceChildren(
     h('a.brand', { href: '#/' }, 'Kombinat'),
     h('nav', { 'aria-label': t('nav.label') }, places().map((p) => h('a', { href: p.hash }, p.name)),
-      h('details', { hidden: true }, h('summary', { 'aria-label': t('nav.label') }), h('div.menu-more', { onclick: (e) => { e.currentTarget.parentNode.open = false; } }))),
+      h('details', { hidden: true }, h('summary'), h('div.menu-more', { onclick: (e) => { e.currentTarget.parentNode.open = false; } },
+        h('button.btn.ghost', { type: 'button', onclick: () => settingsPanel(true) }, t('nav.arrange'))))),
     h('div.push', {},
       h('button.btn', { type: 'button', onclick: palette }, t('palette.open'), h('kbd', {}, bound('palette'))),
       h('button.btn', { type: 'button', onclick: guarded(logout) }, t('logout'))));
@@ -181,7 +215,7 @@ function markPlace() {
 function statusbar() {
   const running = state.modules.filter((m) => m.status === 'running').length;
   const invalid = state.modules.filter((m) => m.status === 'invalid').length;
-  $('statusbar').replaceChildren(
+  keepFocus($('statusbar'), () => $('statusbar').replaceChildren(
     state.online ? status('working', t('status.online')) : status('failed', t('status.offline')),
     h('span', {}, t('status.modules', { n: running, all: state.modules.length })),
     invalid > 0 && status('failed', t('status.invalid', { n: invalid })) || '',
@@ -192,7 +226,7 @@ function statusbar() {
       PANELS.map((id, i) => {
         const a = ACTIONS.find((x) => x.id === id);
         return [i ? ' · ' : '', h('button', { type: 'button', onclick: guarded(() => a.run()) }, `${bound(id)} ${t('bar.' + id)}`)];
-      }).flat()));
+      }).flat())));
 }
 
 function switchTheme() {
@@ -211,7 +245,7 @@ function fitPlaces() {
   if (!nav) return;
   const more = nav.querySelector('details');
   const menu = more.querySelector('div');
-  more.before(...menu.children);
+  more.before(...menu.querySelectorAll('a'));
   more.hidden = true;
   const tabs = [...nav.querySelectorAll(':scope > a')];
   const wide = () => tabs.reduce((n, a) => n + (a.parentNode === nav ? a.offsetWidth : 0), more.offsetWidth) > nav.clientWidth;
@@ -219,13 +253,17 @@ function fitPlaces() {
     more.hidden = false;
     menu.prepend(tabs.pop());
   }
-  more.querySelector('summary').textContent = `+${menu.children.length}`;
+  const n = menu.querySelectorAll('a').length;
+  const summary = more.querySelector('summary');
+  summary.textContent = `+${n}`;
+  summary.title = t('nav.more', { n });
+  summary.setAttribute('aria-label', `+${n} ${t('nav.more', { n })}`);
 }
 
 async function switchLang() {
   const next = lang === 'pl' ? 'en' : 'pl';
   store.set('lang', next);
-  await loadTexts(next, runningPages());
+  await loadTexts(next, runningPages(), state.names);
   chrome();
   await route();
 }
@@ -270,10 +308,12 @@ function onEvents(fn) {
 }
 
 function eventRow(e) {
-  return h('li', {}, h('time', {}, when(e.ts)), h('span.act', {}, e.action), h('span.grow', {}, e.summary),
-    failed(e) && status('failed', e.payload?.status ?? t('module.invalid')), h('span.act', {}, e.actor),
+  return h('li.event', {}, h('time', {}, when(e.ts)), h('span.act', {}, e.action), h('span.grow', {}, e.summary),
+    failed(e) && status('failed', failure(e)), h('span.act', {}, e.actor),
     h('button.btn.ghost', { type: 'button', 'aria-label': t('log.details') + ' #' + e.id, onclick: () => eventDialog(e) }, '#' + e.id));
 }
+
+const failure = (e) => ({ failed: t('run.failed'), timeout: t('run.timeout') })[e.payload?.status] ?? e.payload?.status ?? t('module.invalid');
 
 function eventDialog(e) {
   showDialog(`#${e.id} ${e.action}`, h('dl.facts', {}, fact(t('log.time'), when(e.ts)), fact(t('log.actor'), e.actor), fact(t('log.subject'), e.subject ?? ''), fact(t('log.summary'), e.summary)),
@@ -328,7 +368,7 @@ function home(root) {
         panel(t('home.recent'), h('ul.rows', {}, state.events.slice(-15).reverse().map(eventRow)))));
   };
   draw();
-  return onEvents(draw);
+  return onEvents(() => keepFocus(root, draw));
 }
 
 const marks = { running: 'working', disabled: 'idle', stopped: 'idle', invalid: 'failed' };
@@ -337,8 +377,9 @@ const mark = (m) => status(marks[m.status] ?? 'idle', t('module.' + m.status));
 async function lifecycle(name, action) {
   if (name === 'interfaces-web' && (action === 'disable' || action === 'stop') && !(await confirmDialog(t('module.self')))) return;
   await call('POST', `/api/modules/${encodeURIComponent(name)}/${action}`);
-  toast(`${name}: ${action}`);
   await refresh();
+  const m = state.modules.find((x) => x.name === name);
+  toast(m ? `${title(m)}: ${t('module.' + m.status)}` : name);
 }
 
 function confirmDialog(text) {
@@ -363,9 +404,9 @@ function modulesView(root) {
     h('div.table-wrap', {}, h('table', {},
       h('thead', {}, h('tr', {}, ['module.name', 'module.version', 'module.status', 'module.description', 'module.actions'].map((k) => h('th', { scope: 'col' }, t(k))))),
       h('tbody', {}, state.modules.map((m) => h('tr', {}, h('td', {}, h('a', { href: '#/modules/' + encodeURIComponent(m.name) }, title(m))), h('td', {}, m.manifest?.version ?? ''),
-        h('td', {}, mark(m)), h('td', {}, m.manifest?.description ?? (m.problems ?? []).join('; ')), h('td', {}, actions(m))))))));
+        h('td', {}, mark(m)), h('td', {}, m.status === 'invalid' ? (m.problems ?? []).join('; ') : describe(m)), h('td', {}, actions(m))))))));
   draw();
-  return onEvents(draw);
+  return onEvents(() => keepFocus(root, draw));
 }
 
 function moduleView(root, name) {
@@ -377,7 +418,7 @@ function moduleView(root, name) {
     const list = (x) => (x?.length ? x.join(', ') : '–');
     facts.replaceChildren(
       h('div.head', {}, h('h1', {}, title(m)), mark(m), h('div.push', {}, runningPages().includes(name) && h('a.btn.primary', { href: '#/m/' + name }, t('module.open')), actions(m))),
-      h('p', {}, m.manifest?.description ?? ''),
+      h('p', {}, describe(m)),
       m.problems?.length ? panel(t('module.problems'), h('ul.rows', {}, m.problems.map((x) => h('li', {}, x)))) : '',
       panel(t('module.contract'), h('div.body', {}, h('dl.facts', {}, fact(t('module.version'), m.manifest?.version ?? '–'),
         fact(t('module.entrypoints'), list(Object.values(m.entrypoints ?? {}).map((e) => `${e.kind} (${e.lang})`))), fact(t('module.depends'), list(m.manifest?.depends)),
@@ -387,7 +428,7 @@ function moduleView(root, name) {
   const m = state.modules.find((x) => x.name === name);
   const kinds = ['cli', 'api'].filter((k) => m?.entrypoints?.[k]);
   root.replaceChildren(facts, kinds.length ? runConsole(name, kinds) : '');
-  return onEvents(draw);
+  return onEvents(() => keepFocus(facts, draw));
 }
 
 // Splits a command line on blanks; "double quotes" keep blanks together.
@@ -403,7 +444,7 @@ function runConsole(name, kinds) {
   const form = h('form.form', { onsubmit: guarded(async () => {
     const r = await call('POST', `/api/modules/${encodeURIComponent(name)}/run`, { entrypoint: kind.value, args: splitArgs(args.value), stdin: stdin.value });
     out.replaceChildren(
-      h('div.inline', {}, status(r.status === 'ok' ? 'done' : 'failed', r.status), h('span.small.mute', {}, `exit ${r.exit_code} · ${r.duration_ms} ms`)),
+      h('div.inline', {}, r.status === 'ok' ? status('done', 'ok') : status('failed', failure({ payload: r })), h('span.small.mute', {}, `exit ${r.exit_code} · ${r.duration_ms} ms`)),
       r.stdout ? h('pre.out', {}, pretty(r.stdout)) : '', r.stderr || r.error ? h('pre.out', {}, [r.error, r.stderr].filter(Boolean).join('\n')) : '');
     await refresh();
   }) },
@@ -421,8 +462,8 @@ function logView(root) {
   const only = h('input', { type: 'checkbox', id: 'only-failed', onchange: () => draw() });
   const list = h('div');
   const draw = () => {
-    const q = filter.value.trim().toLowerCase();
-    const hit = state.events.filter((e) => (!only.checked || failed(e)) && (!q || `${e.id} ${e.actor} ${e.action} ${e.subject ?? ''} ${e.summary}`.toLowerCase().includes(q))).reverse();
+    const q = fold(filter.value.trim());
+    const hit = state.events.filter((e) => (!only.checked || failed(e)) && (!q || fold(`${e.id} ${e.actor} ${e.action} ${e.subject ?? ''} ${e.summary}`).includes(q))).reverse();
     const days = new Map();
     for (const e of hit) {
       const day = when(e.ts).slice(0, 10);
@@ -432,7 +473,7 @@ function logView(root) {
   };
   root.replaceChildren(h('h1', {}, t('nav.log')), h('div.inline', {}, filter, h('label.inline', { htmlFor: 'only-failed' }, only, t('log.failed'))), list);
   draw();
-  return onEvents(draw);
+  return onEvents(() => keepFocus(list, draw));
 }
 
 async function configView(root) {
@@ -446,10 +487,27 @@ async function configView(root) {
 
 // A module page is modules/NAME/ui/page.js of a running module.
 async function pageView(root, name) {
-  if (!runningPages().includes(name)) return notFound(root);
+  const m = state.modules.find((x) => x.name === name);
+  if (!m || !state.pages.includes(name)) return notFound(root);
   const body = h('div');
-  root.replaceChildren(h('div.head', {}, h('h1', {}, title(state.modules.find((m) => m.name === name)))), body);
-  return mountPage(body, name);
+  root.replaceChildren(h('div.head', {}, h('h1', {}, title(m))), body);
+  if (!runningPages().includes(name)) return body.replaceChildren(...offPage(m, name, route));
+  try {
+    return await mountPage(body, name);
+  } catch (err) {
+    root.replaceChildren(h('div.head', {}, h('h1', {}, title(m))), h('p', {}, status('failed', t('error.view'))), h('pre.out', {}, err.message), h('div.inline', {},
+      h('button.btn.primary', { type: 'button', onclick: guarded(route) }, t('retry')), h('a.btn', { href: '#/modules/' + name }, t('error.module'))));
+  }
+}
+
+// offPage says that a module does not run and offers to start it; again draws the place anew.
+function offPage(m, name, again) {
+  return [h('p', {}, t(m ? 'control.off' : 'control.missing', { name: m ? title(m) : name })), m && m.status !== 'invalid'
+    ? h('button.btn.primary', { type: 'button', onclick: guarded(async () => {
+      await lifecycle(name, m.state.enabled ? 'start' : 'enable');
+      await again();
+    }) }, t('action.' + (m.state.enabled ? 'start' : 'enable')))
+    : h('a.btn', { href: m ? '#/modules/' + name : '#/modules', onclick: closeDialog }, t('nav.modules'))];
 }
 
 // mountPage fills an element with a module's page and answers how to take it away.
@@ -461,8 +519,14 @@ async function mountPage(body, name) {
   document.head.append(css);
   const stops = [() => css.remove()];
   const grants = state.modules.find((m) => m.name === name)?.grants ?? [];
-  const undo = await page.default(body, { ...pageContext(name, grants), refresh,
-    onEvents: (fn) => stops.push(onEvents((es) => { if (es.some((e) => e.action.startsWith(name + '.'))) fn(); })) });
+  let undo;
+  try {
+    undo = await page.default(body, { ...pageContext(name, grants), refresh,
+      onEvents: (fn) => stops.push(onEvents((es) => { if (es.some((e) => e.action.startsWith(name + '.'))) fn(); })) });
+  } catch (err) {
+    stops.forEach((f) => f()); // a page that failed leaves nothing behind
+    throw err;
+  }
   return () => { stops.forEach((f) => f()); undo?.(); };
 }
 
@@ -497,8 +561,8 @@ function palette() {
   const input = h('input', { type: 'text', placeholder: t('palette.placeholder'), 'aria-label': t('palette.open'), role: 'combobox', 'aria-controls': 'palette-list', 'aria-expanded': 'true', autocomplete: 'off' });
   const pick = (c) => { d.close(); Promise.resolve(c.run()).catch((e) => toast(e.message, true)); };
   const draw = () => {
-    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    hits = commands().filter((c) => words.every((w) => c.name.toLowerCase().includes(w)));
+    const words = fold(input.value).split(/\s+/).filter(Boolean);
+    hits = commands().filter((c) => words.every((w) => fold(c.name).includes(w)));
     at = Math.max(0, Math.min(at, hits.length - 1));
     list.replaceChildren(...hits.map((c, i) => h('li', { role: 'option', id: 'cmd-' + i, 'aria-selected': String(i === at), onclick: () => pick(c) }, c.name)));
     input.setAttribute('aria-activedescendant', hits.length ? 'cmd-' + at : '');
@@ -582,12 +646,12 @@ function helpPanel() {
     show(h('div.head', {}, h('h2', {}, title(m)), mark(m), h('div.push', {}, h('a.btn', { href: '#/modules/' + encodeURIComponent(m.name), onclick: closeDialog }, t('nav.modules')))), h('pre.out', {}, d.text));
   };
   const draw = () => {
-    const q = filter.value.trim().toLowerCase();
+    const q = fold(filter.value.trim());
     const row = (id, name, note, fill) => h('li', { 'aria-current': at === id ? 'true' : null }, h('button.btn.ghost.grow', { type: 'button', onclick: open(id, fill) }, name), note);
-    const hit = (...words) => !q || words.join(' ').toLowerCase().includes(q);
+    const hit = (...words) => !q || fold(words.join(' ')).includes(q);
     side.replaceChildren(h('ul.rows', {},
       [['.about', t('help.about'), about], ['.commands', t('help.commands'), commandsHelp], ['.fix', t('help.fix'), fix]].filter((x) => hit(x[1])).map(([id, name, fill]) => row(id, name, '', fill)),
-      state.modules.filter((m) => hit(m.name, title(m), m.manifest?.description ?? '')).map((m) => row(m.name, title(m), mark(m), doc(m)))));
+      state.modules.filter((m) => hit(m.name, title(m), describe(m))).map((m) => row(m.name, title(m), mark(m), doc(m)))));
   };
   showDialog(t('key.help'), h('div.helpgrid', {}, h('div', {}, filter, side), body));
   $('dialog').className = 'wide';
@@ -640,20 +704,36 @@ function keysPanel() {
 }
 
 // F3: what this browser prefers; nothing here changes the config of Kombinat.
-function settingsPanel() {
+function settingsPanel(arrange = false) {
   const pick = (current, options, save) => h('select', { onchange: guarded(async (e) => { await save(e.target.value); toast(t('settings.saved')); }) },
     options.map(([v, text]) => h('option', { value: v, selected: v === current }, text)));
   const theme = document.documentElement.dataset.theme;
   const go = (hash, text) => h('a.btn', { href: hash, onclick: closeDialog }, text);
+  const list = h('ul.rows');
+  const drawFirst = () => {
+    const first = firstPages();
+    list.replaceChildren(...runningPages().map((n) => {
+      const on = first.includes(n);
+      const name = title(state.modules.find((m) => m.name === n));
+      return h('li', {}, h('span.grow', {}, name), h('button.btn', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${t('settings.first.put')}: ${name}`, onclick: () => {
+        store.set('first', JSON.stringify(on ? first.filter((x) => x !== n) : [...first, n]));
+        keepFocus(list, drawFirst);
+        chrome();
+      } }, on ? '✓ ' : '', t('settings.first.put')));
+    }));
+  };
+  drawFirst();
   showDialog(t('key.settings'), h('div.form', {},
     h('label', {}, t('settings.theme'), pick(theme, THEMES.map((x) => [x, t('settings.theme.' + x)]), setTheme)),
     h('label', {}, t('settings.lang'), pick(lang, [['en', 'English'], ['pl', 'Polski']], async (v) => { if (v !== lang) { await switchLang(); settingsPanel(); } })),
     h('label', {}, t('settings.start'), pick(store.get('start') ?? '#/', places().map((p) => [p.hash, p.name]), (v) => store.set('start', v))),
     h('label', {}, t('settings.pulse'), pick(String(pulseSeconds()), [...new Set([1, 2, 3, 5, 10, 30, 60, state.ui.pulse_seconds])].sort((a, b) => a - b).map((n) => [String(n), `${n} s`]), (v) => { store.set('pulse', v); schedule(); }))),
+  h('details.first', { open: arrange }, h('summary', {}, t('settings.first')), h('p.small.mute', {}, t('settings.first.help')), list),
   h('p.small.mute', {}, t('settings.help')),
   h('div.inline', {}, go('#/config', t('nav.config')), go('#/modules', t('nav.modules')), h('button.btn', { type: 'button', onclick: keysPanel }, t('key.keys')),
-    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
+    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds', 'first']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
   $('dialog').dataset.panel = 'settings';
+  if (arrange) list.querySelector('button')?.focus();
 }
 
 // F9: the page of the module that runs the machine room, as a panel over the page.
@@ -665,12 +745,7 @@ async function controlPanel() {
   $('dialog').className = 'wide';
   $('dialog').dataset.panel = 'control';
   if (!runningPages().includes(name)) {
-    body.replaceChildren(h('p', {}, t(m ? 'control.off' : 'control.missing', { name })), m && m.status !== 'invalid'
-      ? h('button.btn.primary', { type: 'button', onclick: guarded(async () => {
-        await lifecycle(name, m.state.enabled ? 'start' : 'enable');
-        await controlPanel();
-      }) }, t('action.' + (m.state.enabled ? 'start' : 'enable')))
-      : h('a.btn', { href: '#/modules', onclick: closeDialog }, t('nav.modules')));
+    body.replaceChildren(...offPage(m, name, controlPanel));
     return;
   }
   // Closed while loading: the page cleans up as soon as it is there.
@@ -681,7 +756,7 @@ async function controlPanel() {
     undo = await mountPage(body, name);
     if (closed) undo();
   } catch (err) {
-    body.replaceChildren(h('p', {}, status('failed', err.message)));
+    body.replaceChildren(h('p', {}, status('failed', t('error.view'))), h('pre.out', {}, err.message));
   }
 }
 
@@ -695,6 +770,11 @@ document.addEventListener('keydown', (e) => {
     return recording(e);
   }
   const key = keyName(e);
+  const menu = $('top').querySelector('nav details');
+  if (key === 'Escape' && menu?.open) {
+    menu.open = false;
+    return menu.querySelector('summary').focus();
+  }
   const map = binds();
   const a = ACTIONS.find((x) => map.get(x.id) === key);
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;

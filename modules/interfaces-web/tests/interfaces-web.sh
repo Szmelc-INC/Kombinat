@@ -33,7 +33,7 @@ cp -R "$here/../hello/." "$root/modules/hello"
 mkdir -p "$root/modules/hello/ui"
 printf 'export default () => {};\n' >"$root/modules/hello/ui/page.js"
 printf '[api]\nport = 0\n' >"$root/config/core.local.toml"
-printf '[server]\nport = 0\n' >"$root/config/interfaces-web.local.toml"
+printf '[server]\nport = 0\n[ui]\nfirst_pages = ["late", "hello"]\n' >"$root/config/interfaces-web.local.toml"
 "$bin" module check >/dev/null 2>&1 || fail "module check"
 (cd "$here" && CGO_ENABLED=0 go build -o "$root/web" ./src/ui) || fail "build"
 
@@ -67,6 +67,8 @@ auth=(-H "Authorization: Bearer $session")
 if grep -rq "$session" "$data"; then fail "the session is stored in plain text"; fi
 [[ $(curl -s "${auth[@]}" "$url/api/modules" | jq '.data|length') == 2 ]] || fail "proxied modules"
 [[ $(curl -s "${auth[@]}" "$url/boot" | jq -c '.data.pages') == '["hello"]' ]] || fail "boot pages"
+[[ $(curl -s "${auth[@]}" "$url/boot" | jq -c '.data.ui.first_pages') == '["late","hello"]' ]] || fail "first pages"
+[[ $(curl -s "${auth[@]}" "$url/boot" | jq -r '.data.names.pl["module.interfaces-web.title"]') == 'Interfejs WWW' ]] || fail "names in Polish"
 [[ $(code "$url/doc/hello") == 401 ]] || fail "documentation needs a session"
 [[ $(curl -s "${auth[@]}" "$url/doc/hello" | jq -r .data.text) == "# Hello"* ]] || fail "documentation"
 for bad in nope ..%2fhello Hello; do [[ $(code "${auth[@]}" "$url/doc/$bad") == 404 ]] || fail "doc/$bad"; done

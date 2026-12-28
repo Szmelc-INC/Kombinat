@@ -27,8 +27,11 @@ type Core struct {
 	prints map[string]string
 }
 
-// Close releases the store.
-func (c *Core) Close() { _ = c.Store.Close() }
+// Close waits for runs whose caller did not and releases the store.
+func (c *Core) Close() {
+	c.Runner.Wait()
+	_ = c.Store.Close()
+}
 
 // OpenCore loads the config, opens the store and discovers modules; on
 // failure it prints the reason and returns nil. Module problems do not fail

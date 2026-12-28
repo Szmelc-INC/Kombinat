@@ -25,3 +25,6 @@ pulse_seconds = 3
 log_limit = 300
 # string, a module name — the module whose page F9 opens as a panel.
 control_module = "control"
+# array of module names, default [] (all by module name) — the module pages whose tabs come first, in this order; the rest follow
+# by module name. The human may choose others in their browser (F3), and that choice wins there.
+first_pages = []

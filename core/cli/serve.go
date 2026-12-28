@@ -103,7 +103,9 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	dctx, stopDaemons := context.WithCancel(ctx)
 	daemonsDone := make(chan struct{})
 	go func() { daemons.Run(dctx); close(daemonsDone) }()
-	defer func() { stopDaemons(); <-daemonsDone }()
+	// Runs that go on without their caller end last: a worker that stops may
+	// still call a module.
+	defer func() { stopDaemons(); <-daemonsDone; core.Runner.Halt() }()
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -120,6 +122,7 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	}
 	stopDaemons()
 	<-daemonsDone
+	core.Runner.Halt()
 	env.event(shutdown, core, "core.api.stop", "API stopped", nil)
 	return ExitOK
 }
@@ -127,7 +130,7 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 // event appends a core event and only warns on failure: losing the server
 // over a log write would be worse than the missing entry, which is reported.
 func (env *Env) event(ctx context.Context, core *Core, action, summary string, payload map[string]any) {
-	if _, err := core.Log.Append(ctx, events.Event{Actor: cliActor, Action: action, Summary: summary, Payload: payload}); err != nil {
+	if _, err := core.Log.Append(context.WithoutCancel(ctx), events.Event{Actor: cliActor, Action: action, Summary: summary, Payload: payload}); err != nil {
 		env.Warnf("event %s not logged: %v", action, err)
 	}
 }
