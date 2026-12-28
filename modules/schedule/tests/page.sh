@@ -27,7 +27,8 @@ while read -r k; do
 done < <(keys en | grep -F '.ui.')
 # the notes the page knows are the ones the cli writes
 for n in 'no module bus: approved proposals not counted' 'proposals: '; do
-  grep -qF "'$n'" "$page" && grep -qF "st.Notes, \"$n\"" "$here/src/internal/sc/cli.go" || fail "the note \"$n\" differs between the page and the cli"
+  grep -qF "'$n'" "$page" || fail "the page does not know the note \"$n\""
+  grep -qF "st.Notes, \"$n\"" "$here/src/internal/sc/cli.go" || fail "the cli does not write the note \"$n\""
 done
 if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write' "$page"; then fail "the page writes HTML"; fi
 echo "✓ schedule page"
