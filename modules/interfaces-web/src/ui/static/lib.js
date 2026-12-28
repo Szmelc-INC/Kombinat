@@ -75,10 +75,11 @@ async function pack(module, locale) {
   }
 }
 
-export async function loadTexts(locale, modules) {
+// names holds the titles and descriptions of every module by locale, from /boot; the packs come from modules that run.
+export async function loadTexts(locale, modules, names = {}) {
   lang = locale;
   const packs = await Promise.all([...new Set(['interfaces-web', ...modules])].flatMap((m) => [pack(m, 'en'), locale === 'en' ? {} : pack(m, locale)]));
-  texts = Object.assign({}, ...packs);
+  texts = Object.assign({}, names.en, names[locale], ...packs);
   document.documentElement.lang = locale;
 }
 
@@ -100,6 +101,9 @@ const FALLBACK = {
   'module.interfaces-web.error.title': 'Kombinat cannot be reached',
   'module.interfaces-web.error.server': 'The web interface does not answer.',
 };
+
+// fold prepares a text for a search: no capitals and no accents, so "zrodla" finds "Źródła".
+export const fold = (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l');
 
 // --- Small widgets.
 
@@ -164,7 +168,7 @@ export function pageContext(module, grants = []) {
     module, h, toast, guarded, when, status, panel, copyBox, lang,
     // events reads the log: {after, before, limit, actor, action, subject, q, wait}.
     async events(query = {}) {
-      if (!grants.includes('events.read')) throw new Error(`${module} does not hold the events.read grant`);
+      if (!grants.includes('events.read')) throw new Error(t('error.grant', { grant: `${module}:events.read` }));
       const q = new URLSearchParams();
       for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
       return call('GET', '/api/events?' + q.toString());

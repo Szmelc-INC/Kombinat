@@ -474,4 +474,18 @@ expect 4 run enqueue coder --prompt x --continue "$two" --dir "$proj/app.old"
 mv "$proj/other" "$proj/moved"
 expect 4 run enqueue coder --prompt x --continue "$two"
 [[ $err == *"changed"* ]] || fail "a directory that changed: $err"
+
+# a prompt beside the task is what the agent gets, also in a retry; the task follows the job
+expect 0 "$bin" module run tasks -- --json add 'Say bye' --status planned
+tid=$(jq -r .data.task.id <<<"$out")
+expect 0 run --json enqueue reader --task "$tid" --prompt 'my own words'
+own=$(jq -r .id <<<"$out")
+[[ $("$bin" module run tasks -- --json show "$tid" | jq -r .data.task.status) == queued ]] || fail "a task beside a prompt must be queued"
+expect 0 run run --once
+[[ $("$bin" module run tasks -- --json show "$tid" | jq -r .data.task.status) == "done" ]] || fail "a task beside a prompt must be done"
+expect 0 run --json retry "$own"
+[[ $(jq -r .task <<<"$out") == "$tid" && $(run --json show "$(jq -r .id <<<"$out")" | jq -r .prompt) == 'my own words' ]] || fail "retry of a job with its own prompt: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+expect 2 run enqueue reader --task "$tid" --prompt a --stdin
+expect 2 run enqueue reader
 printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools and continue tests passed\n'

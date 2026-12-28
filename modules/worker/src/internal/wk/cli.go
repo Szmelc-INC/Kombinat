@@ -54,7 +54,7 @@ func exitCode(err error) int {
 const help = `worker — claims queued agent jobs and runs them within limits; answers are data, never run
 
   agents                                       the worker's own agents (used when the fleet cannot answer)
-  enqueue AGENT (--prompt TEXT | --stdin | --task ID) [--title TEXT] [--priority N]
+  enqueue AGENT (--prompt TEXT | --stdin | --task ID, or a text and --task ID) [--title TEXT] [--priority N]
           [--model M] [--effort E] [--dir PATH] [--tools SET] [--keep-session] [--continue JOB]
                                                queue a job for an agent of the fleet registry; a gated
                                                tier asks approvals first; --model/--effort pick from the
@@ -297,13 +297,15 @@ func (c *cli) enqueue(args []string) error {
 		}
 	}
 	sources := 0
-	for _, k := range []string{"--prompt", "--task", "--stdin"} {
+	for _, k := range []string{"--prompt", "--stdin"} {
 		if _, ok := f[k]; ok {
 			sources++
 		}
 	}
-	if sources != 1 {
-		return fail(exitUsage, "enqueue needs exactly one of --prompt, --stdin, --task")
+	_, r.TaskText = f["--task"]
+	r.TaskText = r.TaskText && sources == 0
+	if sources > 1 || (sources == 0 && !r.TaskText) {
+		return fail(exitUsage, "enqueue needs --prompt or --stdin, one of them, or --task alone")
 	}
 	if _, ok := f["--stdin"]; ok {
 		b, err := io.ReadAll(io.LimitReader(c.stdin, int64(c.w.Cfg.Queue.PromptMaxBytes)+1))

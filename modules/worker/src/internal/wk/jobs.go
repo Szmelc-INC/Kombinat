@@ -72,9 +72,12 @@ func (w *Worker) note(id int64, text string) {
 
 // EnqueueRequest is what the CLI collected.
 type EnqueueRequest struct {
-	Agent    string
-	Prompt   string
-	Task     int64
+	Agent  string
+	Prompt string
+	Task   int64
+	// TaskText takes the prompt from the task; without it Task only follows
+	// the job, and Prompt is what the agent gets.
+	TaskText bool
 	Title    string
 	Priority int
 	Model    string
@@ -187,9 +190,6 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	}
 	title := cleanLine(r.Title, 200)
 	if r.Task != 0 {
-		if r.Prompt != "" {
-			return nil, fail(exitUsage, "give a prompt or a task, not both")
-		}
 		t, err := w.Bus.taskShow(r.Task)
 		if err != nil {
 			var me *moduleError
@@ -198,7 +198,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			}
 			return nil, err
 		}
-		r.Prompt = TaskPrompt(t)
+		if r.TaskText {
+			r.Prompt = TaskPrompt(t)
+		}
 		if title == "" {
 			title = cleanLine(t.Title, 200)
 		}
@@ -210,7 +212,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if title == "" {
 		title = cleanLine(w.Cfg.Scrub(strings.SplitN(prompt, "\n", 2)[0]), 80)
 	}
-	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, Title: title, Priority: r.Priority,
+	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, OwnPrompt: r.Task != 0 && !r.TaskText, Title: title, Priority: r.Priority,
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
 		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue}
