@@ -15,7 +15,7 @@ func issuer(t *testing.T, ctx context.Context, maxDepth int, granted bool) (*Run
 	t.Helper()
 	root := t.TempDir()
 	grantedModule(t, root, "boss", "true\n", "actors.issue", "modules.call", "modules.lifecycle")
-	shellModule(t, root, "target", `printf '%s %s %s' "$KOMBINAT_ACTOR" "${KOMBINAT_ORIGIN:-none}" "${KOMBINAT_DEPTH:-none}"`)
+	shellModule(t, root, "target", `printf '%s %s %s' "$KOMBINAT_ACTOR" "${KOMBINAT_ORIGIN:-none}" "${KOMBINAT_DEPTH:-none}"; printf ' %s' "${KOMBINAT_ORIGIN_REF:-none}"`)
 	grants := `"boss:modules.call", "boss:modules.lifecycle"`
 	if granted {
 		grants += `, "boss:actors.issue"`
@@ -35,7 +35,7 @@ func issuer(t *testing.T, ctx context.Context, maxDepth int, granted bool) (*Run
 	return r, bus
 }
 
-const ask = `{"ttl_seconds":60,"depth":1}`
+const ask = `{"ttl_seconds":60,"depth":1,"ref":"job/7"}`
 
 func TestAgentTokenLife(t *testing.T) {
 	r, bus := issuer(t, context.Background(), 2, true)
@@ -49,10 +49,10 @@ func TestAgentTokenLife(t *testing.T) {
 	if len(raw) != len(AgentTokenPrefix)+64 || d["actor"] != "agent-echo" || d["depth"] != float64(1) || d["url"] != "http://127.0.0.1:1" {
 		t.Fatalf("answer: %v", d)
 	}
-	if actor, depth, ok := r.Agents.Match(raw); !ok || actor != "agent-echo" || depth != 1 {
-		t.Fatalf("match: %s %d %v", actor, depth, ok)
+	if d, ok := r.Agents.Match(raw); !ok || d != (Delegation{"agent-echo", 1, "job/7"}) {
+		t.Fatalf("match: %+v %v", d, ok)
 	}
-	if _, _, ok := r.Agents.Match(raw[:len(raw)-1]); ok {
+	if _, ok := r.Agents.Match(raw[:len(raw)-1]); ok {
 		t.Fatal("a cut token matched")
 	}
 
@@ -70,13 +70,13 @@ func TestAgentTokenLife(t *testing.T) {
 	if code, _ = busDo(t, c, "DELETE", strings.Replace(path, "echo", "else", 1), ""); code != 404 {
 		t.Fatalf("revoked under another actor: %d", code)
 	}
-	if _, _, ok := r.Agents.Match(raw); !ok {
+	if _, ok := r.Agents.Match(raw); !ok {
 		t.Fatal("closing another bus ended the token")
 	}
 	if code, _ = busDo(t, c, "DELETE", path, ""); code != 200 {
 		t.Fatalf("revoke: %d", code)
 	}
-	if _, _, ok := r.Agents.Match(raw); ok {
+	if _, ok := r.Agents.Match(raw); ok {
 		t.Fatal("a revoked token matches")
 	}
 
@@ -107,6 +107,7 @@ func TestAgentTokenRefusals(t *testing.T) {
 		{"agent-echo", `{"ttl_seconds":0,"depth":1}`, 400},
 		{"agent-echo", `{"ttl_seconds":86401,"depth":1}`, 400},
 		{"agent-echo", `{"ttl_seconds":60,"depth":1,"actor":"cli"}`, 400},
+		{"agent-echo", `{"ttl_seconds":60,"depth":1,"ref":"a b"}`, 400},
 		{"agent-echo", ``, 400},
 	} {
 		code, env := busDo(t, c, "POST", "/actors/"+x.actor+"/tokens", x.body)
@@ -135,36 +136,36 @@ func TestAgentTokenEndsWithItsBusAndTime(t *testing.T) {
 	_, env := busDo(t, busClient(bus.Path), "POST", "/actors/agent-echo/tokens", ask)
 	raw := env["data"].(map[string]any)["token"].(string)
 	bus.Close()
-	if _, _, ok := r.Agents.Match(raw); ok {
+	if _, ok := r.Agents.Match(raw); ok {
 		t.Fatal("a token outlived its bus")
 	}
 	// A request answered while the bus closes gets none.
-	if _, _, err := r.Agents.issue(bus.h, "agent-echo", 1, time.Minute); err == nil {
+	if _, _, err := r.Agents.issue(bus.h, Delegation{Actor: "agent-echo", Depth: 1}, time.Minute); err == nil {
 		t.Fatal("a closed bus issued")
 	}
 
 	h := &busHandler{}
-	raw, _, err := r.Agents.issue(h, "agent-echo", 1, 20*time.Millisecond)
+	raw, _, err := r.Agents.issue(h, Delegation{Actor: "agent-echo", Depth: 1}, 20*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(40 * time.Millisecond)
-	if _, _, ok := r.Agents.Match(raw); ok {
+	if _, ok := r.Agents.Match(raw); ok {
 		t.Fatal("an expired token matches")
 	}
 	for i := 0; i < maxBusTokens; i++ {
-		if _, _, err := r.Agents.issue(h, "agent-echo", 1, time.Minute); err != nil {
+		if _, _, err := r.Agents.issue(h, Delegation{Actor: "agent-echo", Depth: 1}, time.Minute); err != nil {
 			t.Fatalf("token %d (the expired one must not count): %v", i, err)
 		}
 	}
-	if _, _, err := r.Agents.issue(h, "agent-echo", 1, time.Minute); err == nil {
+	if _, _, err := r.Agents.issue(h, Delegation{Actor: "agent-echo", Depth: 1}, time.Minute); err == nil {
 		t.Fatal("no cap on the tokens of one bus")
 	}
 }
 
 // A run that an agent asked for hands its depth on and gains no powers.
 func TestAgentChain(t *testing.T) {
-	ctx := WithAgent(context.Background(), "agent-echo", 2)
+	ctx := WithAgent(context.Background(), Delegation{"agent-echo", 2, "job/7"})
 	r, bus := issuer(t, context.Background(), 8, true)
 	m, _, _ := r.Manager.Running(ctx, "boss")
 	inner, err := r.OpenBus(ctx, m, "agent-echo", 0, 0)
@@ -182,15 +183,15 @@ func TestAgentChain(t *testing.T) {
 		t.Errorf("an agent's run changed a lifecycle: %d", code)
 	}
 	code, env := busDo(t, c, "POST", "/modules/target/run", "")
-	if code != 200 || env["data"].(map[string]any)["stdout"] != "module:boss agent-echo 2" {
+	if code != 200 || env["data"].(map[string]any)["stdout"] != "module:boss agent-echo 2 job/7" {
 		t.Fatalf("nested run: %d %v", code, env)
 	}
 	list, _ := r.Manager.Log.List(ctx, events.Query{Action: "core.module.run", Subject: "target", Limit: 1})
-	if p := list[0].Payload; p["origin"] != "agent-echo" || p["delegation"] != float64(2) {
+	if p := list[0].Payload; p["origin"] != "agent-echo" || p["delegation"] != float64(2) || p["origin_ref"] != "job/7" {
 		t.Fatalf("event: %+v", list[0])
 	}
 	// Without an agent nothing changes.
-	if _, env = busDo(t, busClient(bus.Path), "POST", "/modules/target/run", ""); env["data"].(map[string]any)["stdout"] != "module:boss none none" {
+	if _, env = busDo(t, busClient(bus.Path), "POST", "/modules/target/run", ""); env["data"].(map[string]any)["stdout"] != "module:boss none none none" {
 		t.Fatalf("plain run: %v", env)
 	}
 }

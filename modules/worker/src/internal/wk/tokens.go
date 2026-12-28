@@ -18,11 +18,12 @@ import (
 // level deeper than the job. The token goes into the adapter's environment
 // and nowhere else: no file, argv, job, event, log line or error holds it.
 
-// Caller is the agent behind this run, as the core says: the run's origin and
-// how deep the work was handed on. Empty for a human, a schedule or a module.
+// Caller is the agent behind this run, as the core says: the run's origin, how
+// deep the work was handed on and the job the agent runs in. Empty for a human, a schedule or a module.
 type Caller struct {
 	Origin string
 	Depth  int
+	Job    int64
 }
 
 // agentCommands are what the worker answers to an agent, for its own jobs.
@@ -39,12 +40,31 @@ func callerFromEnv() (Caller, error) {
 		return c, fail(exitConfig, "KOMBINAT_ORIGIN and KOMBINAT_DEPTH must name an agent and a depth of at least 1")
 	}
 	c.Depth = n
+	// Only this worker's own tokens name a job: work that another module's
+	// token asks for belongs to no job and could not be counted.
+	id, _ := strings.CutPrefix(os.Getenv("KOMBINAT_ORIGIN_REF"), "job/")
+	if c.Job, err = strconv.ParseInt(id, 10, 64); err != nil || c.Job < 1 {
+		return c, fail(exitConfig, "KOMBINAT_ORIGIN_REF must name the job of %s, as job/ID", c.Origin)
+	}
 	return c, nil
 }
 
 // mine reports whether the caller may see and touch a job: an agent only
 // those it asked for, anyone else all of them.
 func (w *Worker) mine(j *Job) bool { return w.Caller.Origin == "" || j.Origin == w.Caller.Origin }
+
+// askedBy returns the running job in which the caller's agent asks for work, or
+// why it may ask for no more. It is read under the store's lock.
+func (w *Worker) askedBy(d *storeDoc) (*Job, error) {
+	p := d.find(w.Caller.Job)
+	switch {
+	case p == nil || p.State != StateRunning || "agent-"+p.Agent != w.Caller.Origin:
+		return nil, fail(exitConflict, "job %d of %s does not run any more, so it queues nothing", w.Caller.Job, w.Caller.Origin)
+	case p.Asked >= w.Cfg.Queue.MaxPerJob:
+		return nil, fail(exitConflict, "job %d has asked for %d jobs; queue.max_per_job is %d", p.ID, p.Asked, w.Cfg.Queue.MaxPerJob)
+	}
+	return p, nil
+}
 
 // checkCaller refuses what an agent may not ask for. --dir and --tools fall to
 // listed, which knows no agent.
@@ -128,7 +148,7 @@ func (w *Worker) askToken(j *Job) (tok *apiToken, why string) {
 	}
 	// A little longer than the job may run, for its last seconds after SIGTERM.
 	ttl := min(j.TimeoutSeconds+10, 86400)
-	if _, err := w.Bus.do(ctx, http.MethodPost, path, map[string]any{"ttl_seconds": ttl, "depth": j.Depth + 1}, &got); err != nil {
+	if _, err := w.Bus.do(ctx, http.MethodPost, path, map[string]any{"ttl_seconds": ttl, "depth": j.Depth + 1, "ref": fmt.Sprintf("job/%d", j.ID)}, &got); err != nil {
 		return nil, without + w.Cfg.Scrub(err.Error())
 	}
 	tok = &apiToken{value: got.Token, url: got.URL, end: func() {

@@ -443,7 +443,7 @@ func (c *cli) show(args []string) error {
 		}
 		line("requested by", j.RequestedBy)
 		if j.Origin != "" {
-			line("asked for by", fmt.Sprintf("%s, %d deep", j.Origin, j.Depth))
+			line("asked for by", fmt.Sprintf("%s in job %d, %d deep", j.Origin, j.Parent, j.Depth))
 		}
 		if j.API {
 			line("api", "a token while it runs")

@@ -121,9 +121,9 @@ func authenticate(tokens Tokens, agents *modules.AgentTokens, next http.Handler)
 		ctx := r.Context()
 		actor, ok := tokens.match(got)
 		if !ok {
-			var depth int
-			if actor, depth, ok = agents.Match(got); ok {
-				ctx = modules.WithAgent(ctx, actor, depth)
+			var d modules.Delegation
+			if d, ok = agents.Match(got); ok {
+				actor, ctx = d.Actor, modules.WithAgent(ctx, d)
 			}
 		}
 		if !found || !ok {

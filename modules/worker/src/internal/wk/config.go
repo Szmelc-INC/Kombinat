@@ -63,6 +63,7 @@ type Config struct {
 		PromptMaxBytes    int `json:"prompt_max_bytes"`
 		MaxActive         int `json:"max_active"`
 		MaxActivePerAgent int `json:"max_active_per_agent"`
+		MaxPerJob         int `json:"max_per_job"`
 		KeepFinished      int `json:"keep_finished"`
 	} `json:"queue"`
 	Gate struct {
@@ -103,7 +104,7 @@ func Defaults() Config {
 	c.Run.AliveSeconds, c.Run.SweepSeconds = 15, 30
 	c.Queue.PromptMaxBytes, c.Queue.MaxActive, c.Queue.KeepFinished = 12000, 100, 500
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
-	c.Queue.MaxActivePerAgent = 3
+	c.Queue.MaxActivePerAgent, c.Queue.MaxPerJob = 3, 20
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
@@ -143,6 +144,7 @@ func (c *Config) check() error {
 		{"queue.prompt_max_bytes", c.Queue.PromptMaxBytes, 1, 60000},
 		{"queue.max_active", c.Queue.MaxActive, 1, 10000},
 		{"queue.max_active_per_agent", c.Queue.MaxActivePerAgent, 1, 1000},
+		{"queue.max_per_job", c.Queue.MaxPerJob, 1, 1000},
 		{"queue.keep_finished", c.Queue.KeepFinished, 0, 100000},
 		{"gate.recheck_seconds", c.Gate.RecheckSeconds, 5, 3600},
 	}

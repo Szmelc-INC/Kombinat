@@ -1,12 +1,14 @@
 package wk
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testToken = "kombinat_agent_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
@@ -107,9 +109,11 @@ func TestTokenIsClearedFromText(t *testing.T) {
 
 func TestCallerFromEnv(t *testing.T) {
 	for _, x := range []struct {
-		origin, depth string
-		ok            bool
-	}{{"", "", true}, {"agent-a", "1", true}, {"agent-a", "", false}, {"agent-a", "0", false}, {"agent-a", "x", false}, {"", "2", false}} {
+		origin, depth, ref string
+		ok                 bool
+	}{{"", "", "", true}, {"agent-a", "1", "job/3", true}, {"agent-a", "", "job/3", false}, {"agent-a", "0", "job/3", false}, {"agent-a", "x", "job/3", false},
+		{"", "2", "job/3", false}, {"agent-a", "1", "", false}, {"agent-a", "1", "task/3", false}, {"agent-a", "1", "job/0", false}} {
+		t.Setenv("KOMBINAT_ORIGIN_REF", x.ref)
 		t.Setenv("KOMBINAT_ORIGIN", x.origin)
 		t.Setenv("KOMBINAT_DEPTH", x.depth)
 		if _, err := callerFromEnv(); (err == nil) != x.ok {
@@ -118,17 +122,132 @@ func TestCallerFromEnv(t *testing.T) {
 	}
 }
 
+// runningJob queues a job for an agent and marks it as running in w.
+func runningJob(t *testing.T, w *Worker, agent string) *Job {
+	t.Helper()
+	j, err := w.Enqueue(EnqueueRequest{Agent: agent, Prompt: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setJob(t, w, j.ID, func(x *Job) { x.State, x.Worker = StateRunning, w.Name })
+	return j
+}
+
+func setJob(t *testing.T, w *Worker, id int64, change func(*Job)) {
+	t.Helper()
+	if err := w.Store.Update(func(d *storeDoc) (bool, error) { change(d.find(id)); return true, nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An agent that queues and cancels in a loop runs into the bound of its job
+// and never displaces the human's finished jobs out.
+func TestAnAgentKeepsTheHumansHistory(t *testing.T) {
+	dir := t.TempDir()
+	cfg := `{"queue": {"max_per_job": 6, "keep_finished": 3}, "agents": [{"name": "a", "command": ["cat"], "tier": "read"}]}`
+	human := testWorker(t, dir, "w", cfg)
+	var old []int64
+	for i := 0; i < 3; i++ {
+		j := runningJob(t, human, "a")
+		human.finish(j.ID, result{output: "answer"})
+		old = append(old, j.ID)
+	}
+	parent := runningJob(t, human, "a")
+	agent := testWorker(t, dir, "w", cfg)
+	agent.Actor, agent.Caller = "agent-a", Caller{"agent-a", 1, parent.ID}
+	var asked []int64
+	for {
+		j, err := agent.Enqueue(EnqueueRequest{Agent: "a", Prompt: "x"})
+		if err != nil {
+			if !strings.Contains(err.Error(), "max_per_job") {
+				t.Fatal(err)
+			}
+			break
+		}
+		asked = append(asked, j.ID)
+		if len(asked) > 6 {
+			t.Fatal("no bound on what one job queues")
+		}
+		if _, _, err := agent.Cancel(j.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := runningJob(t, human, "a")
+	human.finish(other.ID, result{output: "x"}) // prunes: the oldest of the human's goes, for a job of the human's
+	left := func() (ids []int64) {
+		d, _ := human.Store.Read()
+		for _, j := range d.Jobs {
+			ids = append(ids, j.ID)
+		}
+		return ids
+	}
+	want := append(append([]int64{old[1], old[2], parent.ID}, asked...), other.ID)
+	if got := left(); len(asked) != 6 || !slices.Equal(got, want) {
+		t.Fatalf("while the agent runs: %v, want %v", got, want)
+	}
+	human.finish(parent.ID, result{output: "x"})
+	want = append([]int64{old[2], parent.ID}, append(slices.Clone(asked[3:]), other.ID)...)
+	if got := left(); !slices.Equal(got, want) {
+		t.Fatalf("after it: %v, want %v", got, want)
+	}
+	if _, err := agent.Enqueue(EnqueueRequest{Agent: "a", Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "does not run any more") {
+		t.Fatalf("a job that is over queued work: %v", err)
+	}
+}
+
+// A job another worker gave up while this one stood still: its agent stops,
+// its token ends and the record stays as it is.
+func TestAGivenUpJobIsStopped(t *testing.T) {
+	w := testWorker(t, t.TempDir(), "w", `{"run": {"poll_ms": 100}, "agents": [{"name": "a", "command": ["sleep", "20"], "tier": "read", "api": true}]}`)
+	var asked *[]string
+	w.Bus, asked = fakeBus(t, 201, `{"ok":true,"data":{"id":7,"token":"`+testToken+`","url":"http://127.0.0.1:2138"}}`)
+	w.Cfg.Fleet.Module = ""
+	j, err := w.Enqueue(EnqueueRequest{Agent: "a", Prompt: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			time.Sleep(50 * time.Millisecond)
+			if d, err := w.Store.Read(); err == nil && d.find(j.ID).State == StateRunning {
+				break
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+		_ = w.Store.Update(func(d *storeDoc) (bool, error) {
+			x := d.find(j.ID)
+			x.State, x.Error = StateFailed, "abandoned"
+			return true, nil
+		})
+	}()
+	start := time.Now()
+	if _, err := w.Loop(true, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the agent ran on for %s", took)
+	}
+	d, _ := w.Store.Read()
+	if x := d.find(j.ID); x.State != StateFailed || x.Error != "abandoned" {
+		t.Fatalf("job: %+v", x)
+	}
+	if !slices.Contains(*asked, "DELETE /actors/agent-a/tokens/7") {
+		t.Fatalf("the token was not revoked: %q", *asked)
+	}
+}
+
 func TestWhatAnAgentMayQueue(t *testing.T) {
 	dir := t.TempDir()
 	cfg := `{"queue": {"max_active_per_agent": 2}, "gate": {"tiers": []}, "workdir": {"actors": ["agent-a", "module:m"]}, "tools": {"actors": ["agent-a", "module:m"]},
-	  "agents": [{"name": "r", "command": ["cat"], "tier": "read"}, {"name": "w", "command": ["cat"], "tier": "write"}]}`
+	  "agents": [{"name": "r", "command": ["cat"], "tier": "read"}, {"name": "a", "command": ["cat"], "tier": "read"}, {"name": "w", "command": ["cat"], "tier": "write"}]}`
 	human := testWorker(t, dir, "w", cfg)
 	theirs, err := human.Enqueue(EnqueueRequest{Agent: "r", Prompt: "x", Priority: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
+	parent := runningJob(t, human, "a")
 	agent := testWorker(t, dir, "w", cfg)
-	agent.Actor, agent.RawActor, agent.Caller = "agent-a", "agent-a", Caller{"agent-a", 2}
+	agent.Actor, agent.RawActor, agent.Caller = "agent-a", "agent-a", Caller{"agent-a", 2, parent.ID}
 	// Neither its own name on a list nor a listed module on its behalf helps.
 	for _, actor := range []string{"agent-a", "module:m", ""} {
 		agent.RawActor = actor
@@ -150,12 +269,12 @@ func TestWhatAnAgentMayQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mine.Origin != "agent-a" || mine.Depth != 2 || strings.Contains(mine.Title, "kombinat_agent_") {
+	if mine.Origin != "agent-a" || mine.Depth != 2 || mine.Parent != parent.ID || strings.Contains(mine.Title, "kombinat_agent_") {
 		t.Fatalf("job: %+v", mine)
 	}
 	// The bound counts the agent behind a module too, and nobody else's jobs.
 	via := testWorker(t, dir, "w", cfg)
-	via.Actor, via.Caller = "module:m", Caller{"agent-a", 1}
+	via.Actor, via.Caller = "module:m", Caller{"agent-a", 1, parent.ID}
 	if _, err := via.Enqueue(EnqueueRequest{Agent: "r", Prompt: "x"}); err != nil {
 		t.Fatal(err)
 	}

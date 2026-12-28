@@ -30,7 +30,10 @@ prompt_max_bytes = 12000
 max_active = 100
 # integer 1-1000, default 3 — jobs one agent may have waiting, queued or running at once when it queues them itself (api).
 max_active_per_agent = 3
-# integer 0-100000, default 500 — finished jobs kept with their prompt and answer; older ones are deleted.
+# integer 1-1000, default 20 — jobs the agent of one job may queue in all while it runs (api), finished and cancelled ones too.
+max_per_job = 20
+# integer 0-100000, default 500 — finished jobs kept with their prompt and answer; older ones are deleted. Jobs that agents
+# queued themselves are counted apart, so as many of those are kept besides.
 keep_finished = 500
 
 [gate]

@@ -23,10 +23,11 @@ import (
 // Agent tokens (DECISIONS.md 65) let an agent call the API as itself while a
 // job of it runs. A module granted actors.issue asks for one over its bus:
 //
-//	POST   /actors/agent-NAME/tokens       {"ttl_seconds": N, "depth": D}
+//	POST   /actors/agent-NAME/tokens       {"ttl_seconds": N, "depth": D, "ref": "job/7"}
 //	DELETE /actors/agent-NAME/tokens/{id}  ends it early
 //
-// A token lives only in this process and no longer than the bus it was asked
+// ref names the work the agent does with it, in the issuer's own words; the
+// core only hands it on. A token lives only in this process and no longer than the bus it was asked
 // for on, so a worker that dies or a core that stops leaves none behind.
 const (
 	// AgentActorPrefix starts every actor a token is issued for, so none can be
@@ -61,10 +62,19 @@ type AgentTokens struct {
 	live map[[sha256.Size]byte]agentToken
 }
 
+// Delegation is who a token stands for: the agent, how deep the work was
+// handed on, and the work it was issued for.
+type Delegation struct {
+	Actor string
+	Depth int
+	Ref   string
+}
+
+var refRe = regexp.MustCompile(`^[a-z0-9][a-z0-9/._-]{0,63}$`)
+
 type agentToken struct {
+	Delegation
 	id      int64
-	actor   string
-	depth   int
 	expires time.Time
 	bus     *busHandler
 }
@@ -72,7 +82,7 @@ type agentToken struct {
 // errDepth marks a token refused because the chain is long enough.
 var errDepth = errors.New("delegation is too deep")
 
-func (a *AgentTokens) issue(h *busHandler, actor string, depth int, ttl time.Duration) (string, agentToken, error) {
+func (a *AgentTokens) issue(h *busHandler, d Delegation, ttl time.Duration) (string, agentToken, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", agentToken{}, err
@@ -83,10 +93,10 @@ func (a *AgentTokens) issue(h *busHandler, actor string, depth int, ttl time.Dur
 	switch {
 	case a.MaxDepth < 1:
 		return "", agentToken{}, fmt.Errorf("%w: agent tokens are off (agents.max_depth is 0)", ErrConflict)
-	case depth > a.MaxDepth:
-		return "", agentToken{}, fmt.Errorf("%w: depth %d, agents.max_depth is %d", errDepth, depth, a.MaxDepth)
-	case slices.Contains(a.Taken, actor):
-		return "", agentToken{}, fmt.Errorf("%w: actor %s has a token file of its own", ErrConflict, actor)
+	case d.Depth > a.MaxDepth:
+		return "", agentToken{}, fmt.Errorf("%w: depth %d, agents.max_depth is %d", errDepth, d.Depth, a.MaxDepth)
+	case slices.Contains(a.Taken, d.Actor):
+		return "", agentToken{}, fmt.Errorf("%w: actor %s has a token file of its own", ErrConflict, d.Actor)
 	case h.closed:
 		return "", agentToken{}, fmt.Errorf("%w: the module bus is closing", ErrConflict)
 	}
@@ -102,7 +112,7 @@ func (a *AgentTokens) issue(h *busHandler, actor string, depth int, ttl time.Dur
 		return "", agentToken{}, fmt.Errorf("%w: %d tokens are live already", ErrConflict, mine)
 	}
 	a.last++
-	t := agentToken{id: a.last, actor: actor, depth: depth, expires: now.Add(ttl), bus: h}
+	t := agentToken{Delegation: d, id: a.last, expires: now.Add(ttl), bus: h}
 	if a.live == nil {
 		a.live = map[[sha256.Size]byte]agentToken{}
 	}
@@ -115,7 +125,7 @@ func (a *AgentTokens) revoke(h *busHandler, actor string, id int64) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for k, t := range a.live {
-		if t.id == id && t.bus == h && t.actor == actor {
+		if t.id == id && t.bus == h && t.Actor == actor {
 			delete(a.live, k)
 			return true
 		}
@@ -139,19 +149,19 @@ func (a *AgentTokens) closeBus(h *busHandler) {
 	}
 }
 
-// Match returns the actor and depth of a live token. It looks up a hash, so
+// Match returns who a live token stands for. It looks up a hash, so
 // its timing says nothing about a token.
-func (a *AgentTokens) Match(raw string) (actor string, depth int, ok bool) {
+func (a *AgentTokens) Match(raw string) (d Delegation, ok bool) {
 	if a == nil || !strings.HasPrefix(raw, AgentTokenPrefix) {
-		return "", 0, false
+		return d, false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	t, ok := a.live[sha256.Sum256([]byte(raw))]
 	if !ok || !time.Now().Before(t.expires) {
-		return "", 0, false
+		return d, false
 	}
-	return t.actor, t.depth, true
+	return t.Delegation, true
 }
 
 // MayCall reports whether a token may run an entrypoint of a module.
@@ -160,26 +170,27 @@ func (a *AgentTokens) MayCall(module, entrypoint string) bool {
 }
 
 // WithAgent marks ctx as a request of an agent token. Every run under it, also
-// one that a called module makes, learns the agent and the depth.
-func WithAgent(ctx context.Context, actor string, depth int) context.Context {
-	return context.WithValue(ctx, callKey{}, call{agent: actor, delegation: depth})
+// one that a called module makes, learns the agent, the depth and the ref.
+func WithAgent(ctx context.Context, d Delegation) context.Context {
+	return context.WithValue(ctx, callKey{}, call{agent: d})
 }
 
 // FromAgent reports whether ctx belongs to a request of an agent token.
-func FromAgent(ctx context.Context) bool { return callOf(ctx).agent != "" }
+func FromAgent(ctx context.Context) bool { return callOf(ctx).agent.Actor != "" }
 
 func (h *busHandler) issueToken(w http.ResponseWriter, r *http.Request) {
 	actor := r.PathValue("actor")
 	var req struct {
-		TTLSeconds int64 `json:"ttl_seconds"`
-		Depth      int   `json:"depth"`
+		TTLSeconds int64  `json:"ttl_seconds"`
+		Depth      int    `json:"depth"`
+		Ref        string `json:"ref"`
 	}
 	if err := busDecode(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		busError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	switch {
-	case h.call.agent != "":
+	case h.call.agent.Actor != "":
 		busError(w, http.StatusForbidden, "a run that an agent asked for issues no tokens")
 		return
 	case !strings.HasPrefix(actor, AgentActorPrefix) || !config.ValidName(actor):
@@ -191,11 +202,14 @@ func (h *busHandler) issueToken(w http.ResponseWriter, r *http.Request) {
 	case req.Depth < 1:
 		busError(w, http.StatusBadRequest, "depth must be at least 1")
 		return
+	case req.Ref != "" && !refRe.MatchString(req.Ref):
+		busError(w, http.StatusBadRequest, "ref must be a short reference such as job/7")
+		return
 	case h.r.Agents == nil:
 		busError(w, http.StatusConflict, "agent tokens exist only under kombinat serve")
 		return
 	}
-	raw, t, err := h.r.Agents.issue(h, actor, req.Depth, time.Duration(req.TTLSeconds)*time.Second)
+	raw, t, err := h.r.Agents.issue(h, Delegation{actor, req.Depth, req.Ref}, time.Duration(req.TTLSeconds)*time.Second)
 	switch {
 	case errors.Is(err, errDepth):
 		busError(w, http.StatusLoopDetected, err.Error())
@@ -214,7 +228,7 @@ func (h *busHandler) issueToken(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	busJSON(w, http.StatusCreated, map[string]any{"id": t.id, "token": raw, "actor": t.actor, "depth": t.depth, "expires_at": expires, "url": h.r.Agents.URL})
+	busJSON(w, http.StatusCreated, map[string]any{"id": t.id, "token": raw, "actor": t.Actor, "depth": t.Depth, "expires_at": expires, "url": h.r.Agents.URL})
 }
 
 func (h *busHandler) revokeToken(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +239,7 @@ func (h *busHandler) revokeToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The token is gone whatever the log says, so a failed write is only told.
-	if err := h.tokenEvent(r.Context(), "revoke", agentToken{id: id, actor: actor}, nil); err != nil {
+	if err := h.tokenEvent(r.Context(), "revoke", agentToken{Delegation: Delegation{Actor: actor}, id: id}, nil); err != nil {
 		busError(w, http.StatusInternalServerError, "revoked, but not logged: "+err.Error())
 		return
 	}
@@ -238,10 +252,13 @@ func (h *busHandler) tokenEvent(ctx context.Context, verb string, t agentToken, 
 		payload = map[string]any{}
 	}
 	payload["id"] = t.id
-	if t.depth > 0 {
-		payload["depth"] = t.depth
+	if t.Depth > 0 {
+		payload["depth"] = t.Depth
+	}
+	if t.Ref != "" {
+		payload["ref"] = t.Ref
 	}
 	_, err := h.r.Manager.Log.Append(context.WithoutCancel(ctx), events.Event{Actor: "module:" + h.m.Name, Action: "core.agent.token." + verb,
-		Subject: t.actor, Summary: fmt.Sprintf("%s: token %d of %s", verb, t.id, t.actor), Payload: payload})
+		Subject: t.Actor, Summary: fmt.Sprintf("%s: token %d of %s", verb, t.id, t.Actor), Payload: payload})
 	return err
 }

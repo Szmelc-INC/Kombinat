@@ -292,11 +292,18 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 		if err := w.Store.beat(w.Name); err != nil {
 			w.Logf("heartbeat: %v", err)
 		}
-		// 2. Cancel requests for our running jobs.
+		// 2. Cancel requests for our running jobs, and jobs that are ours no more:
+		// another worker gave them up while this one stood still.
 		if len(live) > 0 {
 			if d, err := w.Store.Read(); err == nil {
-				for _, j := range d.Jobs {
-					if r, ok := live[j.ID]; ok && j.CancelBy != "" && r.reason() == "" {
+				for id, r := range live {
+					j := d.find(id)
+					switch {
+					case r.reason() != "":
+					case j == nil || j.State != StateRunning || j.Worker != w.Name:
+						w.Logf("job %d: no longer ours; its agent is stopped", id)
+						r.stop("the job was given up")
+					case j.CancelBy != "":
 						why := "cancel: stopped by " + j.CancelBy
 						if j.CancelReason != "" {
 							why += ": " + j.CancelReason

@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 export KOMBINAT_ROOT=$root NO_COLOR=1
-unset KOMBINAT_DATA KOMBINAT_EVENTS KOMBINAT_CONFIG KOMBINAT_BUS KOMBINAT_ORIGIN KOMBINAT_DEPTH
+unset KOMBINAT_DATA KOMBINAT_EVENTS KOMBINAT_CONFIG KOMBINAT_BUS KOMBINAT_ORIGIN KOMBINAT_DEPTH KOMBINAT_ORIGIN_REF
 fail() {
   printf '✗ worker tokens: %s\n' "$*" >&2
   sed 's/^/   serve: /' "$root/serve.log" >&2 || true
@@ -65,6 +65,13 @@ case $what in
   chain) ask '["enqueue","boss","--prompt","chain"]' ;;
   tell) echo "it is $KOMBINAT_API_TOKEN"; echo "err $KOMBINAT_API_TOKEN" >&2; exit 3 ;;
   hang) sleep 60 ;;
+  policy) ask '["enqueue","writer","--prompt","w"]' ;;
+  spam)
+    for _ in 1 2 3 4 5; do
+      ask '["--json","enqueue","writer","--prompt","s"]'
+      child=$(jq -r '.data.stdout | fromjson | .id' "$dir/body" 2>/dev/null) && ask "[\"cancel\",\"$child\"]" >/dev/null
+    done | paste -sd' '
+    ;;
   tour)
     {
       echo "events=$(code GET /api/events '')"
@@ -92,7 +99,7 @@ case $what in
     ;;
 esac
 EOF
-printf '[limits]\nper_agent = 4\n[run]\npoll_ms = 100\n[queue]\nmax_active_per_agent = 2\n' >"$root/config/worker.toml"
+printf '[limits]\nper_agent = 4\n[run]\npoll_ms = 100\n[queue]\nmax_active_per_agent = 2\nmax_per_job = 4\n' >"$root/config/worker.toml"
 cat >"$root/config/fleet.toml" <<EOF
 [[agents]]
 name = "boss"
@@ -142,7 +149,7 @@ want='events=403 config=403 note=403 stop=403 approve=403 worker-api=403 status=
 w=$(run --json list --limit 1 | jq '.[0]')
 [[ $(jq -r '"\(.state):\(.agent):\(.depth)"' <<<"$w") == "pending_approval:writer:1" ]] || fail "a write job of an agent must wait: $w"
 detail=$("$bin" module run approvals -- --json show "$(jq -r .approval <<<"$w")" | jq -r .data.request.detail)
-[[ $detail == *"asked for by: agent-boss, an agent, 1 deep"* ]] || fail "the stamp must name the agent: $detail"
+[[ $detail == *"asked for by: agent-boss, an agent, in job $id, 1 deep"* ]] || fail "the stamp must name the agent: $detail"
 
 # ---- the token is dead after the job and stands nowhere ------------------------------------
 dead() { # the last token is refused
@@ -154,6 +161,18 @@ dead || fail "a token outlived its job"
 id=$(queue boss --prompt tell)
 until_true "job $id" ended "$id"
 [[ $(run output "$id") == "it is [redacted]" && $(job "$id" stderr_tail) == "err [redacted]" && $(job "$id" error) == *"err [redacted]" ]] || fail "a told token: $(run --json show "$id")"
+
+# ---- queueing and cancelling in a loop ends; no stamp by policy for an agent ----------------------
+for w in $(run --json list --state pending_approval | jq '.[].id'); do run cancel "$w" >/dev/null; done # the tour's
+id=$(queue boss --prompt spam)
+until_true "job $id" ended "$id"
+[[ $(run output "$id") == "0 0 0 0 4" ]] || fail "what one job may queue in all: $(run output "$id")"
+printf '[gate]\ntiers = ["exec"]\n' >"$root/config/approvals.toml"
+before=$(run --json list | jq length)
+id=$(queue boss --prompt policy)
+until_true "job $id" ended "$id"
+[[ $(run output "$id") == 5 && $(run --json list | jq length) == $((before + 1)) ]] || fail "a write job nobody stamped: $(run --json list)"
+rm "$root/config/approvals.toml"
 
 # ---- cancelled: dead at once; the worker killed: dead with it ---------------------------------
 rm "$out_dir/token"

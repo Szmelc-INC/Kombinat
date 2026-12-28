@@ -227,7 +227,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
 		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue,
-		API: a.API, Origin: w.Caller.Origin, Depth: w.Caller.Depth}
+		API: a.API, Origin: w.Caller.Origin, Depth: w.Caller.Depth, Parent: w.Caller.Job}
 	if len(servers) > 0 {
 		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
 	}
@@ -268,6 +268,13 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 				return false, err
 			}
 		}
+		if j.Origin != "" {
+			p, err := w.askedBy(d)
+			if err != nil {
+				return false, err
+			}
+			p.Asked++ // also counted when no approval can be asked for below
+		}
 		j.ID = d.NextID
 		d.NextID++
 		if err := os.WriteFile(w.Store.promptFile(j.ID), []byte(prompt), 0o600); err != nil {
@@ -297,7 +304,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)\n", j.Continues, j.Session)
 		}
 		if j.Origin != "" {
-			detail += fmt.Sprintf("asked for by: %s, an agent, %d deep\n", j.Origin, j.Depth)
+			detail += fmt.Sprintf("asked for by: %s, an agent, in job %d, %d deep\n", j.Origin, j.Parent, j.Depth)
 		}
 		if j.API {
 			detail += fmt.Sprintf("api: while it runs, the agent may call Kombinat as agent-%s with a token of its own\n", j.Agent)
@@ -312,19 +319,17 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		ap, err := w.Bus.approvalRequest(a.Tier, cleanLine("Run agent "+j.Agent+with+": "+title, 200), detail, fmt.Sprintf("job/%d", j.ID), w.Cfg.Gate.Requester)
 		if err != nil {
-			// Nothing waits on a job without its approval: take it back out.
-			_ = w.Store.Update(func(d *storeDoc) (bool, error) {
-				kept := d.Jobs[:0]
-				for _, x := range d.Jobs {
-					if x.ID != j.ID {
-						kept = append(kept, x)
-					}
-				}
-				d.Jobs = kept
-				os.Remove(w.Store.promptFile(j.ID))
-				return true, nil
-			})
+			w.drop(j.ID)
 			return nil, fmt.Errorf("asking approvals: %w", err)
+		}
+		if j.Origin != "" && ap.State != "pending" {
+			// The approvals module lets this tier pass without a human. That is
+			// for work the human asked for, never for an agent's.
+			if err := w.Bus.approvalWithdraw(ap.ID, w.Cfg.Gate.Requester, "an agent's job needs a human stamp"); err != nil {
+				w.Logf("job %d: withdrawing approval %d: %v", j.ID, ap.ID, err)
+			}
+			w.drop(j.ID)
+			return nil, fail(exitConfig, "agent %s has tier %s, and what an agent asks for above read needs a human stamp, but the approvals module stamps %s by itself (its gate.tiers)", j.Agent, j.Tier, j.Tier)
 		}
 		j.Approval, j.Digest = ap.ID, ap.Digest
 		if ap.State == "approved" {
@@ -348,6 +353,17 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	w.emit("enqueued", j, fmt.Sprintf("job %d for agent %s queued: %s", j.ID, j.Agent, j.Title), j.snapshotPayload(map[string]any{"prompt_bytes": j.PromptBytes, "priority": j.Priority}))
 	w.syncTask(j, StateQueued)
 	return j, nil
+}
+
+// drop takes a job back out that got no approval: nothing would ever wait on it.
+func (w *Worker) drop(id int64) {
+	if err := w.Store.Update(func(d *storeDoc) (bool, error) {
+		d.Jobs = slices.DeleteFunc(d.Jobs, func(x *Job) bool { return x.ID == id })
+		os.Remove(w.Store.promptFile(id))
+		return true, nil
+	}); err != nil {
+		w.Logf("job %d: dropping it: %v", id, err)
+	}
 }
 
 // ---- cancel ----------------------------------------------------------------------

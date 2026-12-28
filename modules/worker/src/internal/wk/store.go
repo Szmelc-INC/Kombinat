@@ -78,6 +78,10 @@ type Job struct {
 	API    bool   `json:"api,omitempty"`
 	Origin string `json:"origin,omitempty"`
 	Depth  int    `json:"depth,omitempty"`
+	// Parent is the job in which Origin asked for this one; Asked counts the
+	// jobs the agent of this job asked for.
+	Parent int64 `json:"parent,omitempty"`
+	Asked  int   `json:"asked,omitempty"`
 }
 
 // snapshotPayload adds what the job froze to an event's payload.
@@ -183,20 +187,37 @@ func (s Store) promptFile(id int64) string {
 }
 func (s Store) outFile(id int64) string { return s.path("jobs", strconv.FormatInt(id, 10)+".out") }
 
-// prune drops the oldest finished jobs past keep, with their files.
+// prune drops the oldest finished jobs past keep, with their files. Jobs that
+// agents asked for have a room of the same size of their own, so none of them
+// displaces a job of the human's, and they stay while the job that asked for
+// them is active: its agent may still read them.
 func (s Store) prune(d *storeDoc, keep int) {
-	var done []*Job
+	active := map[int64]bool{}
+	var human, agents []*Job
 	for _, j := range d.Jobs {
-		if !j.Active() {
-			done = append(done, j)
+		switch {
+		case j.Active():
+			active[j.ID] = true
+		case j.Origin == "":
+			human = append(human, j)
+		default:
+			agents = append(agents, j)
 		}
 	}
-	if len(done) <= keep {
+	var out []*Job
+	for _, done := range [][]*Job{human, agents} {
+		sort.Slice(done, func(a, b int) bool { return done[a].ID < done[b].ID })
+		for i := 0; i < len(done)-keep; i++ {
+			if !active[done[i].Parent] {
+				out = append(out, done[i])
+			}
+		}
+	}
+	if len(out) == 0 {
 		return
 	}
-	sort.Slice(done, func(a, b int) bool { return done[a].ID < done[b].ID })
 	drop := map[int64]bool{}
-	for _, j := range done[:len(done)-keep] {
+	for _, j := range out {
 		drop[j.ID] = true
 		os.Remove(s.promptFile(j.ID))
 		os.Remove(s.outFile(j.ID))
@@ -210,7 +231,7 @@ func (s Store) prune(d *storeDoc, keep int) {
 		}
 	}
 	d.Jobs = kept
-	for _, j := range done[:len(done)-keep] {
+	for _, j := range out {
 		if sessionRe.MatchString(j.Session) && !used[j.Session] {
 			os.RemoveAll(s.sessionDir(j.Session))
 		}

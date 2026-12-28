@@ -43,9 +43,8 @@ type callKey struct{}
 type call struct {
 	depth  int
 	origin string // the actor that started the chain
-	// agent and delegation are set when an agent token started it (agents.go).
-	agent      string
-	delegation int
+	// agent is set when an agent token started it (agents.go).
+	agent Delegation
 }
 
 // nested is the call one module further, asked for by actor.
@@ -187,7 +186,7 @@ func (h *busHandler) lifecycle(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusForbidden, "a module cannot change its own lifecycle through the bus")
 		return
 	}
-	if h.call.agent != "" {
+	if h.call.agent.Actor != "" {
 		busError(w, http.StatusForbidden, "a run that an agent asked for changes no module's lifecycle")
 		return
 	}

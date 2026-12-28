@@ -28,6 +28,7 @@
       "queue.prompt_max_bytes",
       "queue.max_active",
       "queue.max_active_per_agent",
+      "queue.max_per_job",
       "queue.keep_finished",
       "gate.tiers",
       "gate.requester",

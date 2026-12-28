@@ -139,8 +139,8 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	defer os.Remove(evf.Name())
 	extra := []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}
 	c := callOf(ctx)
-	if c.agent != "" {
-		extra = append(extra, "KOMBINAT_ORIGIN="+c.agent, "KOMBINAT_DEPTH="+strconv.Itoa(c.delegation))
+	if c.agent.Actor != "" {
+		extra = append(extra, "KOMBINAT_ORIGIN="+c.agent.Actor, "KOMBINAT_DEPTH="+strconv.Itoa(c.agent.Depth), "KOMBINAT_ORIGIN_REF="+c.agent.Ref)
 	}
 	var bus *Bus
 	if needsBus(m) {
@@ -180,8 +180,11 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	if c.depth > 0 {
 		payload["origin"], payload["depth"] = c.origin, c.depth
 	}
-	if c.agent != "" {
-		payload["delegation"] = c.delegation
+	if c.agent.Actor != "" {
+		payload["delegation"] = c.agent.Depth
+		if c.agent.Ref != "" {
+			payload["origin_ref"] = c.agent.Ref
+		}
 	}
 	if res.Error != "" {
 		payload["error"] = res.Error
