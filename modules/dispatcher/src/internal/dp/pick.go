@@ -9,19 +9,22 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ---- what the work needs ------------------------------------------------------------
 
-// Need is the role, complexity (1–5) and tools of one piece of work. Hold says
-// why it cannot go to an agent as it is ("" = it can).
+// Need is the role, complexity (1–5) and tools of one piece of work, and the
+// capabilities its agent must be registered for. Hold says why it cannot go to
+// an agent as it is ("" = it can).
 type Need struct {
-	Hint       string `json:"hint,omitempty"`
-	Role       string `json:"role"`
-	Complexity int    `json:"complexity"`
-	Needs      string `json:"needs"`
-	Downgraded bool   `json:"downgraded,omitempty"`
-	Hold       string `json:"hold,omitempty"`
+	Hint       string   `json:"hint,omitempty"`
+	Role       string   `json:"role"`
+	Complexity int      `json:"complexity"`
+	Needs      string   `json:"needs"`
+	Can        []string `json:"can,omitempty"`
+	Downgraded bool     `json:"downgraded,omitempty"`
+	Hold       string   `json:"hold,omitempty"`
 }
 
 // NeedIn is what a caller says about the work: a hint, a category and a size
@@ -89,7 +92,7 @@ func (c Config) NeedFor(in NeedIn) (Need, error) {
 		if !ok {
 			return Need{}, fail(exitUsage, "--hint %q is not one of %s", hint, strings.Join(append(sortedKeys(c.Hints), "human"), ", "))
 		}
-		n = Need{Hint: hint, Role: h.Role, Complexity: cx, Needs: h.Needs}
+		n = Need{Hint: hint, Role: h.Role, Complexity: cx, Needs: h.Needs, Can: joinCan(nil, h.Can)}
 	}
 	if in.Dir && n.Needs != "full" {
 		return Need{}, fail(exitUsage, "--dir goes with work that changes files (needs full); this work needs %s", n.Needs)
@@ -102,6 +105,44 @@ func (c Config) NeedFor(in NeedIn) (Need, error) {
 		}
 	}
 	return n, nil
+}
+
+// canRe is the shape of a capability's name, as the capabilities plugin takes it.
+var canRe = regexp.MustCompile(`^[a-z][a-z0-9]*([.-][a-z0-9]+)*(:[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127})?$`)
+
+// ownFlag are the capabilities with a flag of their own. That flag also gives
+// the job what it asks for; the bare capability would only pick an agent that
+// could have it.
+var ownFlag = map[string]string{"model": "--model", "effort": "--effort", "tools": "--tools", "conversation": "--keep-session"}
+
+// maxCan is how many capabilities one piece of work may name.
+const maxCan = 10
+
+func checkCan(can []string) error {
+	if len(can) > maxCan {
+		return fmt.Errorf("at most %d capabilities", maxCan)
+	}
+	for _, v := range can {
+		if !canRe.MatchString(v) {
+			return fmt.Errorf("%q is not a capability's name", v)
+		}
+		family, _, _ := strings.Cut(v, ":")
+		if f := ownFlag[family]; f != "" {
+			return fmt.Errorf("%q is asked for with %s, which also gives it to the job", v, f)
+		}
+	}
+	return nil
+}
+
+// joinCan adds capabilities to a list of its own, each once.
+func joinCan(have, more []string) []string {
+	out := slices.Clone(have)
+	for _, v := range more {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // ---- what the fleet says --------------------------------------------------------------
@@ -175,7 +216,49 @@ type Snapshot struct {
 	Stats  []FleetStat
 	// Quality is the value per agent, 0 to 1, of the module in modules.quality; an agent without one is absent.
 	Quality map[string]float64
-	Notes   []string
+	// Can is what modules.capabilities says per agent and capability, read only for work that
+	// names one; CanErr says why there is no answer.
+	Can    map[string]map[string]Able
+	CanErr error
+	Notes  []string
+}
+
+// Able is the answer about one capability of one agent.
+type Able struct {
+	May bool
+	Why string
+}
+
+// lacks says why the agent does not count as able to do what the work names
+// ("" = it is registered for all of it). Only a yes counts: no answer, an
+// agent or a capability the answer leaves out, is a no.
+func (s Snapshot) lacks(agent string, can []string) string {
+	if len(can) == 0 {
+		return ""
+	}
+	if s.CanErr != nil {
+		return fmt.Sprintf("%s cannot be checked: %s", strings.Join(can, ", "), short(plain(s.CanErr.Error()), 200))
+	}
+	var no []string
+	for _, v := range can {
+		switch a, ok := s.Can[agent][v]; {
+		case !ok:
+			no = append(no, "not cleared for "+v+": the answer does not list it")
+		case !a.May:
+			no = append(no, fmt.Sprintf("not cleared for %s: %s", v, short(plain(a.Why), 120)))
+		}
+	}
+	return strings.Join(no, "; ")
+}
+
+// plain keeps another module's words on one line and away from the terminal's controls.
+func plain(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, s))
 }
 
 func (s Snapshot) poolOf(a FleetAgent) *FleetPool {
@@ -367,6 +450,7 @@ type Candidate struct {
 	Quality *float64 `json:"quality,omitempty"`
 	cost    int
 	under   bool
+	lacks   bool // refused only for a capability the work names
 }
 
 // Pick is the chosen agent and why.
@@ -499,6 +583,10 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 				why = fmt.Sprintf("pool %s: %s", pool.Pool, pool.Why)
 			}
 		}
+		if why == "" {
+			why = snap.lacks(e.Agent, n.Can)
+			cd.lacks = why != ""
+		}
 		cd.Why, cd.OK = why, why == ""
 		if cd.OK {
 			parts := map[string]float64{}
@@ -568,6 +656,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		}
 	}
 	head := fmt.Sprintf("role %s, complexity %d, needs %s", n.Role, cx, n.Needs)
+	if len(n.Can) > 0 {
+		head += ", can " + strings.Join(n.Can, ", ")
+	}
 	if o.Attempt > 0 {
 		head += fmt.Sprintf(", attempt %d", o.Attempt+1)
 	}
@@ -606,7 +697,19 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 	if ok == 0 {
 		counts := map[string]int{}
 		var order []string
+		// Agents that only lack a capability come first and by name: they are what the human can act on.
+		missing := map[string][]string{}
+		var reasons []string
 		for _, cd := range cands {
+			if cd.lacks {
+				if missing[cd.Why] == nil {
+					reasons = append(reasons, cd.Why)
+				}
+				if !slices.Contains(missing[cd.Why], cd.Agent) {
+					missing[cd.Why] = append(missing[cd.Why], cd.Agent)
+				}
+				continue
+			}
 			if counts[cd.Why] == 0 {
 				order = append(order, cd.Why)
 			}
@@ -614,6 +717,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		}
 		sort.SliceStable(order, func(i, j int) bool { return counts[order[i]] > counts[order[j]] })
 		var lines []string
+		for _, why := range reasons {
+			lines = append(lines, strings.Join(missing[why], ", ")+": "+why)
+		}
 		for _, why := range order[:min(8, len(order))] {
 			if counts[why] > 1 {
 				why = fmt.Sprintf("%s (×%d)", why, counts[why])

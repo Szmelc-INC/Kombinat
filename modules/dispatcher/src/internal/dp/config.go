@@ -34,6 +34,8 @@ var WeightKeys = []string{"fit", "over_tier", "under_tier", "good_at", "cost", "
 type Hint struct {
 	Role  string `json:"role"`
 	Needs string `json:"needs"`
+	// Can are capabilities the agent must be registered for at modules.capabilities.
+	Can []string `json:"can"`
 }
 
 // Entry is one way to run an agent: the router's catalog, or an automatic one.
@@ -109,6 +111,8 @@ type Config struct {
 		Worker string `json:"worker"`
 		// Quality is the optional module whose --json quality rates the agents ("" = none).
 		Quality string `json:"quality"`
+		// Capabilities is the optional module whose --json table says what each agent can do ("" = none).
+		Capabilities string `json:"capabilities"`
 	} `json:"modules"`
 	Gates struct {
 		HumanActors []string `json:"human_actors"`
@@ -145,8 +149,8 @@ func Defaults() Config {
 	c.Auto = "auto"
 	c.Need.DefaultHint, c.Need.NoWorkdir = "write", "hold"
 	c.Hints = map[string]Hint{
-		"code": {"code", "full"}, "ops": {"code", "full"}, "research": {"research", "read"},
-		"write": {"write", "none"}, "art": {"write", "none"},
+		"code": {Role: "code", Needs: "full", Can: []string{}}, "ops": {Role: "code", Needs: "full", Can: []string{}}, "research": {Role: "research", Needs: "read", Can: []string{}},
+		"write": {Role: "write", Needs: "none", Can: []string{}}, "art": {Role: "write", Needs: "none", Can: []string{}},
 	}
 	c.CategoryHints = map[string]string{
 		"upkeep": "code", "improve": "code", "build": "code", "automate": "code",
@@ -263,6 +267,12 @@ func (c *Config) check() error {
 		if _, ok := Tools[v.Needs]; !ok {
 			return bad("hints."+h+".needs", "%q is not none, read or full", v.Needs)
 		}
+		if err := checkCan(v.Can); err != nil {
+			return bad("hints."+h+".can", "%v", err)
+		}
+		if len(v.Can) > 0 && c.Modules.Capabilities == "" {
+			return bad("hints."+h+".can", "only modules.capabilities can check it, and none is set")
+		}
 	}
 	if _, ok := c.Hints[c.Need.DefaultHint]; !ok {
 		return bad("need.default_hint", "%q is not in hints", c.Need.DefaultHint)
@@ -319,8 +329,8 @@ func (c *Config) check() error {
 			return bad(r.k, "%d is outside %d–%d", r.v, r.lo, r.hi)
 		}
 	}
-	for k, v := range map[string]string{"modules.fleet": c.Modules.Fleet, "modules.worker": c.Modules.Worker, "modules.quality": c.Modules.Quality} {
-		if k == "modules.quality" && v == "" {
+	for k, v := range map[string]string{"modules.fleet": c.Modules.Fleet, "modules.worker": c.Modules.Worker, "modules.quality": c.Modules.Quality, "modules.capabilities": c.Modules.Capabilities} {
+		if (k == "modules.quality" || k == "modules.capabilities") && v == "" {
 			continue
 		}
 		if !nameRe.MatchString(v) || v == "dispatcher" {
