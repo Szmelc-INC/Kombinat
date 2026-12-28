@@ -15,6 +15,7 @@ find_session = true
 
 [module.notifier]
 # string — the desktop notifier; called as COMMAND -a APP -u URGENCY -- TITLE BODY; "" turns popups off. Default "notify-send".
+# Under WSL "sh src/toast-wsl.sh" shows a Windows toast; paths start at the module directory.
 command = "notify-send"
 
 [module.player]
@@ -36,6 +37,23 @@ max_bytes = 300
 timeout_seconds = 6
 # integer — the largest sound file `fetch-sounds` accepts, in bytes. Default 2000000.
 max_bytes = 2000000
+
+# What the worker entrypoint follows in the event log and tells the human about by itself. It runs only under
+# `kombinat serve` and only with the grants `worker` and `events.read`, which config/core.toml does not give.
+# A change here applies after `kombinat module stop notifications` and `start`.
+[module.follow]
+# array of strings — which events become a message; [] = none. The closed list:
+#   approvals.request   a request waits for a stamp (one that a policy approves at once is no message)
+#   worker.failed       a job failed
+#   dispatcher.failed   a dispatch was given up
+#   schedule.failed     a planned slot failed
+# Failed work that another module asked for is no message: that module reports it.
+# Default ["approvals.request"].
+events = ["approvals.request"]
+# integer — seconds a message waits for more of its kind, 0 to 999; everything in that time is one message. Default 5.
+gather_seconds = 5
+# string, "en" or "pl" — the language of these messages. Default "en".
+locale = "en"
 
 # One table per level. desktop: boolean, show a popup. urgency: string, low | normal | critical.
 # sound: string, a plain file name in KOMBINAT_DATA/sounds ("" = silent level).

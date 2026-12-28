@@ -21,7 +21,8 @@ Usage: sh src/cli.sh [--json] COMMAND [ARGS]
                             BODY "-" reads the body from stdin
   mute                      silence sounds and speech (desktop popups still show)
   unmute                    allow sounds and speech again
-  status                    show the mute switch, the rate limit, the tools and the sounds
+  status                    show the mute switch, the rate limit, the tools, the sounds and
+                            what the module follows in the event log
   fetch-sounds [--force]    download or copy the sound pack into the data directory
   help                      print this help
 --json prints one JSON document instead of lines.
@@ -381,6 +382,22 @@ tool_state() { # tool_state CMD: "NAME (found)", "NAME (missing)" or "disabled"
   fi
 }
 
+# following: what the worker entrypoint tells the human about by itself.
+following() {
+  events=$(cfg MODULE_FOLLOW_EVENTS '["approvals.request"]' | tr -d '[]" ' | tr ',' ' ')
+  lacks=''
+  for grant in worker events.read; do
+    case " ${KOMBINAT_GRANTS:-} " in *" $grant "*) ;; *) lacks="$lacks${lacks:+, }$grant" ;; esac
+  done
+  if [ -z "$events" ]; then
+    echo off
+  elif [ -n "$lacks" ]; then
+    echo "off (not granted: $lacks)"
+  else
+    echo "$events"
+  fi
+}
+
 cmd_status() {
   [ $# -eq 0 ] || die_usage 'status takes no arguments'
   setup_data
@@ -397,6 +414,7 @@ cmd_status() {
   player=$(tool_state "$(cfg MODULE_PLAYER_COMMAND pw-play)")
   speech=$(tool_state "$(cfg MODULE_SPEECH_COMMAND 'espeak-ng --stdin')")
   if ! is_true "$(cfg MODULE_SPEECH_ENABLED false)"; then speech="off, $speech"; fi
+  follow=$(following)
   sounds=''
   sounds_json=''
   for level in $LEVELS; do
@@ -415,11 +433,11 @@ cmd_status() {
     sounds_json="$sounds_json${sounds_json:+,}\"$level\":$(json_str "$state")"
   done
   if [ "$JSON" = true ]; then
-    printf '{"muted":%s,"interval_seconds":%s,"last_sound":%s,"next_sound_in_seconds":%s,"notifier":%s,"player":%s,"speech":%s,"sounds":{%s}}\n' \
-      "$muted" "$iv" "$last" "$wait" "$(json_str "$notifier")" "$(json_str "$player")" "$(json_str "$speech")" "$sounds_json"
+    printf '{"muted":%s,"interval_seconds":%s,"last_sound":%s,"next_sound_in_seconds":%s,"notifier":%s,"player":%s,"speech":%s,"following":%s,"sounds":{%s}}\n' \
+      "$muted" "$iv" "$last" "$wait" "$(json_str "$notifier")" "$(json_str "$player")" "$(json_str "$speech")" "$(json_str "$follow")" "$sounds_json"
   else
-    printf 'muted: %s\ninterval: %s s\nnext sound in: %s s\nnotifier: %s\nplayer: %s\nspeech: %s\n%s' \
-      "$(if is_true "$muted"; then echo yes; else echo no; fi)" "$iv" "$wait" "$notifier" "$player" "$speech" "$sounds"
+    printf 'muted: %s\ninterval: %s s\nnext sound in: %s s\nnotifier: %s\nplayer: %s\nspeech: %s\nfollowing: %s\n%s' \
+      "$(if is_true "$muted"; then echo yes; else echo no; fi)" "$iv" "$wait" "$notifier" "$player" "$speech" "$follow" "$sounds"
   fi
 }
 
