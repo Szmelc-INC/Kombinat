@@ -7,5 +7,6 @@
 - Invariant: the server binds 127.0.0.1 only; check: `ss -ltn` shows no other address for `server.port`.
 - Invariant: the core token is never in an answer to the browser, and no session or code is stored in plain text; check: `tests/interfaces-web.sh`.
 - Invariant: only the listed core routes are forwarded, and only `ui/page.js`, `ui/page.css` and language packs of running modules are served; `MODULE.md` of installed modules goes to sessions as text.
+- Invariant: a page reaches another module only through `ctx.call`, which runs that module's `cli` over the same proxied route as the run form, so the panel's actor and that module's gates apply and nothing new is forwarded.
 - Invariant: module output and event text reach the page only as text, never as HTML.
 - Fallback: on assertion failure — the request is answered with an error and nothing reaches the core; with the core gone the page says so and keeps its last data.
