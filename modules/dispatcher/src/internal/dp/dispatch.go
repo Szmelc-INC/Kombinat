@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,6 +19,9 @@ type Module struct {
 	Actor string
 	Human bool
 	Logf  func(string, ...any)
+	// able asks modules.capabilities at most once in a run: a tick over many
+	// dispatches must not wait for a slow module again and again.
+	able func() (map[string]map[string]Able, error)
 }
 
 type event struct {
@@ -48,8 +52,9 @@ func short(s string, n int) string {
 // ---- the fleet --------------------------------------------------------------------------
 
 // Snapshot reads the fleet: its agents and the allowance meter are required,
-// who is busy and the statistics only add to the score.
-func (m *Module) Snapshot() (Snapshot, error) {
+// who is busy and the statistics only add to the score. What the agents can do
+// is read only when the work names capabilities.
+func (m *Module) Snapshot(n Need) (Snapshot, error) {
 	var s Snapshot
 	if !m.Bus.Has() {
 		return s, fail(exitConfig, "no module bus: run through kombinat with the grants (config/core.toml: modules.grants = [\"dispatcher:*\"])")
@@ -84,7 +89,54 @@ func (m *Module) Snapshot() (Snapshot, error) {
 		}
 		s.Quality = q
 	}
+	if len(n.Can) > 0 {
+		if m.able == nil {
+			m.able = sync.OnceValues(m.capabilities)
+		}
+		s.Can, s.CanErr = m.able()
+	}
 	return s, nil
+}
+
+// capabilityWait bounds the question to modules.capabilities, which asks the
+// fleet and the worker itself; the run has 30 s in all.
+const capabilityWait = 10 * time.Second
+
+// capabilities asks an optional module what each agent can do. An answer of
+// another shape is an error: work that names a capability then goes to nobody.
+func (m *Module) capabilities() (map[string]map[string]Able, error) {
+	name := m.Cfg.Modules.Capabilities
+	if name == "" {
+		return nil, errors.New("modules.capabilities is not set")
+	}
+	var doc struct {
+		Agents []struct {
+			Agent        string `json:"agent"`
+			Capabilities []struct {
+				Capability string `json:"capability"`
+				May        bool   `json:"may"`
+				Why        string `json:"why"`
+			} `json:"capabilities"`
+		} `json:"agents"`
+	}
+	if err := m.Bus.within(capabilityWait).CallJSON(name, &doc, "table"); err != nil {
+		return nil, err
+	}
+	if doc.Agents == nil {
+		return nil, fmt.Errorf("%s: its answer holds no agents", name)
+	}
+	out := map[string]map[string]Able{}
+	for _, a := range doc.Agents {
+		if out[a.Agent] == nil {
+			out[a.Agent] = map[string]Able{}
+		}
+		for _, v := range a.Capabilities {
+			if old, seen := out[a.Agent][v.Capability]; !seen || old.May { // said twice, a no stands
+				out[a.Agent][v.Capability] = Able{v.May, v.Why}
+			}
+		}
+	}
+	return out, nil
 }
 
 // qualityWait bounds the question to the optional module: one that hangs must
@@ -261,6 +313,9 @@ func (m *Module) Enqueue(r Request, now time.Time) (View, error) {
 		if d.Keep && d.Continues == 0 {
 			note += ", keeps its conversation"
 		}
+		if len(d.Need.Can) > 0 {
+			note += ", can " + strings.Join(d.Need.Can, ", ")
+		}
 		d.step(now, m.Actor, "queue", note)
 		doc.Dispatches = append(doc.Dispatches, d)
 		evs = append(evs, dispEvent("dispatcher.queued", d, fmt.Sprintf("Queued dispatch %d %q (%s)", d.ID, short(d.Title, 80), note), nil))
@@ -414,7 +469,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	if d.From != nil {
 		o.Entry = d.From.Entry
 	}
-	snap, err := m.Snapshot()
+	snap, err := m.Snapshot(d.Need)
 	var p Pick
 	if err == nil {
 		p, err = m.Cfg.Choose(snap, d.Need, o)

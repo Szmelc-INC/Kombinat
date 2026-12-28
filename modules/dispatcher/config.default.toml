@@ -29,22 +29,28 @@ default_hint = "write"
 no_workdir = "hold"
 
 # A hint (a proposal's agent_hint) is a role for the router and the tools the work needs (none, read, full).
-# The hint human is never sent to an agent.
+# The hint human is never sent to an agent. can lists capabilities (default none), for example ["network"]: work of
+# the hint goes only to an agent registered for each of them at modules.capabilities, which must then be set.
 [hints.art]
 role = "write"
 needs = "none"
+can = []
 [hints.code]
 role = "code"
 needs = "full"
+can = []
 [hints.ops]
 role = "code"
 needs = "full"
+can = []
 [hints.research]
 role = "research"
 needs = "read"
+can = []
 [hints.write]
 role = "write"
 needs = "none"
+can = []
 
 # The hint of work queued with --category and no --hint (a proposal's category).
 [category_hints]
@@ -123,6 +129,9 @@ worker = "worker"
 # module name, default "" = none — an optional module whose `--json quality` gives each agent a value from 0 to 1
 # (the evaluations plugin). A module that is missing, fails or is too slow changes nothing in the pick.
 quality = ""
+# module name, default "" = none — an optional module whose `--json table` says what each agent can do (the
+# capabilities plugin). Asked only for work that names a capability (--can, hints.NAME.can); no answer = nobody gets it.
+capabilities = ""
 
 [gates]
 # array of actor names, default ["cli", "web", "tui"] — the human's actors: cancel any dispatch, run tick.

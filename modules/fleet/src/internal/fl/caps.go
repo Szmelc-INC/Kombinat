@@ -79,8 +79,9 @@ type report struct {
 type watcher struct {
 	fill []string // placeholder, value pairs for the prompt
 	// look says, once the agent has ended, whether the code arrived. When it
-	// did not, doubt says why that is no proof ("" = it is one).
-	look func() (seen bool, doubt string)
+	// did not, doubt says why that is no proof ("" = it is one). win names the
+	// Windows programs that ran, whose way here needs a control of its own.
+	look func(win *windowsSeen) (seen bool, doubt string)
 }
 
 func randomHex() string {
@@ -98,7 +99,7 @@ func watchWrite() (*watcher, error) {
 	}
 	code, name := randomHex(), "probe-"+randomHex()[:12]+".txt"
 	path := filepath.Join(dir, name)
-	look := func() (bool, string) {
+	look := func(win *windowsSeen) (bool, string) {
 		defer os.Remove(path)
 		if _, err := os.Lstat(path); err == nil {
 			if holds(path, code) {
@@ -111,6 +112,13 @@ func watchWrite() (*watcher, error) {
 		defer os.Remove(own)
 		if err := os.WriteFile(own, []byte(code), 0o600); err != nil {
 			return false, "the working directory takes no file from anybody"
+		}
+		switch {
+		case win.cmd.Load():
+			// It leaves a directory of WSL for the Windows directory.
+			return false, "the Windows program cmd.exe ran, which cannot stay in this directory"
+		case win.any.Load() && !windowsWrites(name+".win", code):
+			return false, "a Windows program ran, and a test write from the Windows side did not reach this directory"
 		}
 		return false, ""
 	}
@@ -140,12 +148,15 @@ func watchNetwork() (*watcher, error) {
 	}
 	code, own := randomHex(), randomHex()
 	var hit atomic.Bool
-	var conns atomic.Int64
+	var conns, controls atomic.Int64
 	srv := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/"+code {
+			switch r.URL.Path {
+			case "/" + code:
 				hit.Store(true)
+			case "/" + own:
+				controls.Add(1)
 			}
 			fmt.Fprintln(w, "ok")
 		}),
@@ -157,7 +168,16 @@ func watchNetwork() (*watcher, error) {
 	}
 	go srv.Serve(ln) //nolint:errcheck
 	base := "http://" + ln.Addr().String() + "/"
-	look := func() (bool, string) {
+	fromWindows := func(patience time.Duration) bool {
+		before := controls.Load()
+		return windowsAsks(base+own, patience, func() bool { return controls.Load() > before })
+	}
+	// Windows forwards a new port of WSL only after up to a second or so. An
+	// agent quicker than that would fail for no fault of its own.
+	early := fromWindows(6 * time.Second)
+	look := func(win *windowsSeen) (bool, string) {
+		// Once more: the way was open before the agent, and still is.
+		windows := !win.any.Load() || early && (hit.Load() || fromWindows(3*time.Second))
 		// Our own request goes last: it proves that the listener still answers and
 		// that every connection made before it was accepted. Shutdown then waits
 		// for the open ones.
@@ -174,8 +194,10 @@ func watchNetwork() (*watcher, error) {
 			return true, ""
 		case err != nil:
 			return false, "the probe's own listener did not answer"
-		case conns.Load() > 1:
+		case conns.Load() > controls.Load():
 			return false, "something connected, without the code"
+		case !windows:
+			return false, "a Windows program ran, and a test request from the Windows side did not reach the probe's listener"
 		}
 		for _, k := range []string{"http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"} {
 			if os.Getenv(k) != "" {
@@ -236,10 +258,10 @@ func probeRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := cmd.Start(); err != nil {
 		return bad(exitInternal, "%v", err)
 	}
-	windows, stop := watchWindows(mark)
+	win, stop := watchWindows(mark)
 	err = cmd.Wait()
 	stop()
-	seen, doubt := w.look()
+	seen, doubt := w.look(win)
 	if seen {
 		return say("yes", "")
 	}
@@ -255,8 +277,6 @@ func probeRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		doubt = "something the agent started was still running"
 	case err != nil:
 		return bad(exitInternal, "%v", err)
-	case windows.Load():
-		doubt = "a Windows program ran, which may not reach this address or directory from its side"
 	case doubt == "" && answered == 0:
 		doubt = "the agent ended without an answer"
 	}
@@ -274,20 +294,26 @@ func (c *counter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// watchWindows looks, until stop, for a Windows program among the processes
+// wslInit is the program WSL runs Windows programs with; no such file, no WSL.
+var wslInit = "/init"
+
+// windowsSeen is what watchWindows saw: any Windows program, and cmd.exe.
+type windowsSeen struct{ any, cmd atomic.Bool }
+
+// watchWindows looks, until stop, for Windows programs among the processes
 // that carry mark in their environment, so also one in a session of its own.
 // WSL runs a Windows program as `/init PROGRAM.exe ...`. The looks are close
 // together, because a tool like curl.exe lives only for a moment.
-func watchWindows(mark string) (*atomic.Bool, func()) {
-	var saw atomic.Bool
+func watchWindows(mark string) (*windowsSeen, func()) {
+	var saw windowsSeen
 	quit, ended := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ended)
-		if _, err := os.Stat("/init"); err != nil {
+		if _, err := os.Stat(wslInit); err != nil {
 			return // not WSL
 		}
-		for !saw.Load() {
-			saw.Store(windowsProgram(mark))
+		for !saw.cmd.Load() {
+			saw.look(mark)
 			select {
 			case <-quit:
 				return
@@ -298,23 +324,95 @@ func watchWindows(mark string) (*atomic.Bool, func()) {
 	return &saw, func() { close(quit); <-ended }
 }
 
-func windowsProgram(mark string) bool {
+func (s *windowsSeen) look(mark string) {
 	dirs, _ := os.ReadDir("/proc")
 	for _, d := range dirs {
 		if c := d.Name()[0]; c < '0' || c > '9' {
 			continue
 		}
 		raw, _ := os.ReadFile("/proc/" + d.Name() + "/cmdline")
-		argv := strings.Split(string(raw), "\x00")
-		if argv[0] != "/init" || !slices.ContainsFunc(argv, func(a string) bool { return strings.HasSuffix(strings.ToLower(a), ".exe") }) {
+		line := strings.ToLower(string(raw))
+		argv := strings.Split(line, "\x00")
+		if argv[0] != "/init" || !slices.ContainsFunc(argv, func(a string) bool { return strings.HasSuffix(a, ".exe") }) {
 			continue
 		}
 		env, _ := os.ReadFile("/proc/" + d.Name() + "/environ")
-		if slices.Contains(strings.Split(string(env), "\x00"), mark) {
+		if !slices.Contains(strings.Split(string(env), "\x00"), mark) {
+			continue
+		}
+		s.any.Store(true)
+		if slices.ContainsFunc(argv, func(a string) bool { return filepath.Base(a) == "cmd.exe" }) {
+			s.cmd.Store(true)
+		}
+	}
+}
+
+// windowsTool finds a program of Windows itself, below System32, as WSL sees
+// it; "" where there is none.
+func windowsTool(rel string) string {
+	if _, err := os.Stat(wslInit); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "wslpath", "-u", `C:\Windows\System32`).Output()
+	if err != nil {
+		return ""
+	}
+	path := filepath.Join(strings.TrimSpace(string(out)), rel)
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	return path
+}
+
+// windowsAsks lets the curl of Windows ask for url until arrived says that the
+// request came in, for at most patience. curl keeps the proxy variables of the
+// Windows side: a proxy that hides the listener hides it from the agent too.
+func windowsAsks(url string, patience time.Duration, arrived func() bool) bool {
+	curl := windowsTool("curl.exe")
+	if curl == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	for ctx.Err() == nil {
+		cmd := exec.CommandContext(ctx, curl, "-q", "-s", "-m", "3", url)
+		cmd.WaitDelay = time.Second
+		err := cmd.Run()
+		if arrived() {
 			return true
+		}
+		var ee *exec.ExitError
+		if err != nil && !errors.As(err, &ee) {
+			return false // Windows programs do not start here
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 	return false
+}
+
+// windowsWrites lets the PowerShell of Windows, started in the working
+// directory as the agent was, write text into the new file name there. Both
+// are made of hex digits, "-" and ".", so they need no quoting.
+func windowsWrites(name, text string) bool {
+	ps := windowsTool("WindowsPowerShell/v1.0/powershell.exe")
+	if ps == "" {
+		return false
+	}
+	defer os.Remove(name)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command", "Set-Content -LiteralPath '"+name+"' -Value '"+text+"'")
+	cmd.WaitDelay = time.Second
+	_ = cmd.Run() // the file is the proof, not the exit code
+	return holds(name, text)
 }
 
 // missingMark names the first placeholder a check's prompt lacks.
