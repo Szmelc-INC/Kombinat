@@ -78,6 +78,8 @@ scan_actors = ["cli", "web", "tui"]
 #   pool            what shares one limit (a subscription, a key, a GPU); "" = the driver or the program's name
 #   models, efforts the values a job may pick instead of model and effort (worker enqueue --model/--effort);
 #                   driver agents only, at most 32 each, same characters as model; [] = none
+#   api             boolean, default false; true = while a job of it runs, the agent holds a short-lived token of the core's
+#                   API as the actor agent-NAME, to hand work on (needs agents.max_depth and agents.calls in config/core.toml)
 #   shares_prompts  boolean, default false; true = its prompts go to a third party that may keep them or train on them
 # Default: one harmless agent that answers with its prompt.
 [[agents]]
@@ -95,4 +97,5 @@ pass_env = []
 pool = "echo"
 models = []
 efforts = []
+api = false
 shares_prompts = false

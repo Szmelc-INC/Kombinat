@@ -58,6 +58,7 @@ type fleetAgent struct {
 	PassEnv        []string `json:"pass_env"`
 	Models         []string `json:"models"`
 	Efforts        []string `json:"efforts"`
+	API            bool     `json:"api"`
 	Found          bool     `json:"found"`
 	Missing        string   `json:"missing"`
 }
@@ -76,7 +77,7 @@ func (w *Worker) fromFleet(name, raw string) (Agent, error) {
 		return Agent{}, fail(exitConfig, "agent %s cannot run here: %s", name, cleanLine(fa.Missing, 300))
 	}
 	a := Agent{Name: fa.Name, Command: fa.Command, Adapter: fa.Adapter, Tier: fa.Tier, TimeoutSeconds: fa.TimeoutSeconds,
-		PassEnv: fa.PassEnv, Source: "fleet", Driver: fa.Driver, Access: fa.Access, Models: fa.Models, Efforts: fa.Efforts}
+		PassEnv: fa.PassEnv, Source: "fleet", Driver: fa.Driver, Access: fa.Access, Models: fa.Models, Efforts: fa.Efforts, API: fa.API}
 	if fa.Source != "" {
 		a.Source = "fleet:" + cleanLine(fa.Source, 80)
 	}
@@ -84,6 +85,8 @@ func (w *Worker) fromFleet(name, raw string) (Agent, error) {
 		return Agent{}, fail(exitConfig, "the fleet's agent is refused: %v", err)
 	}
 	switch {
+	case a.API && fa.Source != "config":
+		return Agent{}, fail(exitConfig, "the fleet's agent %s has api from %s; only the human's config may give it", name, a.Source)
 	case a.Access != "read" && a.Access != "full":
 		return Agent{}, fail(exitConfig, "the fleet's agent %s has access %q, not read or full", name, a.Access)
 	case a.Access == "full" && a.Tier != "exec":
@@ -178,9 +181,10 @@ func checkParams(a Agent, model, effort string) error {
 // or an actor of workdir.actors.
 func (w *Worker) Human() bool { return w.listed(w.Cfg.Workdir.Actors) }
 
-// listed reports whether the caller is one of actors, or a run by hand.
+// listed reports whether the caller is one of actors, or a run by hand. A
+// run an agent asked for never is, whatever module passed it on.
 func (w *Worker) listed(actors []string) bool {
-	return w.RawActor == "" || slices.Contains(actors, w.RawActor)
+	return w.Caller.Origin == "" && (w.RawActor == "" || slices.Contains(actors, w.RawActor))
 }
 
 // within reports whether p is root or lies under it (both clean, absolute).

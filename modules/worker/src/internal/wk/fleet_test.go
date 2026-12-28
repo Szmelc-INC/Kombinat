@@ -160,7 +160,7 @@ func TestStartKeepsTheChosenDirectory(t *testing.T) {
 		agent:  Agent{Name: "t", Command: []string{"sh", "-c", `echo made > made.txt; echo "$TMPDIR" > tmp.txt; pwd`}, TimeoutSeconds: 30},
 		prompt: "x"}
 	done := make(chan finished, 1)
-	if _, err := w.start(c, done); err != nil {
+	if _, err := w.start(c, nil, done); err != nil {
 		t.Fatal(err)
 	}
 	f := <-done

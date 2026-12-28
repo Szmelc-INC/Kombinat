@@ -64,6 +64,8 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
                                                (humans only, always approved first); --keep-session saves
                                                the conversation so that --continue JOB can go on with it
                                                (same agent, directory and requester)
+                                               an agent with an API token may use enqueue, list, show,
+                                               output and cancel, for the jobs it asked for
   list [--state STATE] [--limit N]             jobs, newest first
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
@@ -94,7 +96,11 @@ func setup(stderr io.Writer) (*Worker, error) {
 	if actor == "" {
 		actor = "local"
 	}
-	return &Worker{Cfg: cfg, Store: Store{Dir: os.Getenv("KOMBINAT_DATA")}, Bus: NewBus(), Actor: actor, RawActor: raw,
+	caller, err := callerFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	return &Worker{Cfg: cfg, Caller: caller, Store: Store{Dir: os.Getenv("KOMBINAT_DATA")}, Bus: NewBus(), Actor: actor, RawActor: raw,
 		Name: fmt.Sprintf("w%d", os.Getpid()),
 		Logf: func(f string, a ...any) { fmt.Fprintf(stderr, "worker: "+f+"\n", a...) }}, nil
 }
@@ -156,6 +162,9 @@ func (c *cli) needData() error {
 }
 
 func (c *cli) dispatch(cmd string, args []string) error {
+	if o := c.w.Caller.Origin; o != "" && !slices.Contains(agentCommands, cmd) {
+		return fail(exitConfig, "an agent (%s) may only use %s", o, strings.Join(agentCommands, ", "))
+	}
 	if cmd == "config" {
 		return c.print(c.w.Cfg, func() {
 			b, _ := json.Marshal(c.w.Cfg)
@@ -356,7 +365,7 @@ func (c *cli) list(args []string) error {
 	}
 	jobs := []*Job{}
 	for i := len(d.Jobs) - 1; i >= 0 && len(jobs) < limit; i-- {
-		if state == "" || d.Jobs[i].State == state {
+		if c.w.mine(d.Jobs[i]) && (state == "" || d.Jobs[i].State == state) {
 			jobs = append(jobs, d.Jobs[i])
 		}
 	}
@@ -384,7 +393,7 @@ func (c *cli) job(id int64) (*Job, error) {
 		return nil, err
 	}
 	j := d.find(id)
-	if j == nil {
+	if j == nil || !c.w.mine(j) {
 		return nil, fail(exitNotFound, "no job %d", id)
 	}
 	return j, nil
@@ -433,6 +442,12 @@ func (c *cli) show(args []string) error {
 			line("approval", strconv.FormatInt(j.Approval, 10))
 		}
 		line("requested by", j.RequestedBy)
+		if j.Origin != "" {
+			line("asked for by", fmt.Sprintf("%s, %d deep", j.Origin, j.Depth))
+		}
+		if j.API {
+			line("api", "a token while it runs")
+		}
 		line("priority", strconv.Itoa(j.Priority))
 		line("worker", j.Worker)
 		line("created", j.Created)

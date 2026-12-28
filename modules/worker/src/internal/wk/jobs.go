@@ -20,6 +20,7 @@ type Worker struct {
 	Actor string
 	// RawActor is KOMBINAT_ACTOR as given; "" is a run by hand (the human).
 	RawActor string
+	Caller   Caller
 	Name     string
 	Logf     func(format string, a ...any)
 }
@@ -33,6 +34,9 @@ func (w *Worker) emit(action string, j *Job, summary string, extra map[string]an
 	}
 	if j.Approval != 0 {
 		p["approval"] = j.Approval
+	}
+	if j.Origin != "" {
+		p["origin"], p["depth"] = j.Origin, j.Depth
 	}
 	for k, v := range extra {
 		p[k] = v
@@ -87,8 +91,11 @@ type EnqueueRequest struct {
 }
 
 // gated reports whether a job waits for an approval: its tier is gated, it
-// runs in a directory of its own, or it gets MCP servers.
-func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" || j.Tools != "" }
+// runs in a directory of its own, it gets MCP servers, or an agent asked for
+// one that does more than read.
+func (w *Worker) gated(j *Job) bool {
+	return w.Cfg.Gated(j.Tier) || j.Dir != "" || j.Tools != "" || (j.Origin != "" && j.Tier != "read")
+}
 
 func cleanPrompt(p string, max int) (string, error) {
 	p = strings.TrimSpace(p)
@@ -99,6 +106,8 @@ func cleanPrompt(p string, max int) (string, error) {
 		return "", fail(exitUsage, "the prompt must be UTF-8 text without NUL bytes")
 	case len(p) > max:
 		return "", fail(exitUsage, "the prompt is %d bytes; queue.prompt_max_bytes is %d", len(p), max)
+	case agentTokenRe.MatchString(p):
+		return "", fail(exitUsage, "the prompt holds an agent token; leave it out")
 	}
 	return p, nil
 }
@@ -137,6 +146,9 @@ func TaskPrompt(t task) string {
 }
 
 func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
+	if err := w.checkCaller(r); err != nil {
+		return nil, err
+	}
 	a, note, err := w.LookupAgent(r.Agent)
 	if err != nil {
 		return nil, err
@@ -210,10 +222,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if title == "" {
 		title = cleanLine(w.Cfg.Scrub(strings.SplitN(prompt, "\n", 2)[0]), 80)
 	}
+	title = agentTokenRe.ReplaceAllString(title, redacted)
 	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, Title: title, Priority: r.Priority,
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
-		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue}
+		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue,
+		API: a.API, Origin: w.Caller.Origin, Depth: w.Caller.Depth}
 	if len(servers) > 0 {
 		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
 	}
@@ -231,10 +245,13 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		j.State = StatePending
 	}
 	err = w.Store.Update(func(d *storeDoc) (bool, error) {
-		active := 0
+		active, own := 0, 0
 		for _, x := range d.Jobs {
 			if x.Active() {
 				active++
+				if j.Origin != "" && x.Origin == j.Origin {
+					own++
+				}
 				if r.Task != 0 && x.Task == r.Task {
 					return false, fail(exitConflict, "task %d already has active job %d", r.Task, x.ID)
 				}
@@ -242,6 +259,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		if active >= w.Cfg.Queue.MaxActive {
 			return false, fail(exitConflict, "%d jobs are active; queue.max_active is %d", active, w.Cfg.Queue.MaxActive)
+		}
+		if own >= w.Cfg.Queue.MaxActivePerAgent {
+			return false, fail(exitConflict, "%s has %d active jobs; queue.max_active_per_agent is %d", j.Origin, own, w.Cfg.Queue.MaxActivePerAgent)
 		}
 		if r.Continue != 0 { // again under the lock: two callers may continue one job at once
 			if _, err := d.continuable(r.Continue); err != nil {
@@ -275,6 +295,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		if j.Continues != 0 {
 			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)\n", j.Continues, j.Session)
+		}
+		if j.Origin != "" {
+			detail += fmt.Sprintf("asked for by: %s, an agent, %d deep\n", j.Origin, j.Depth)
+		}
+		if j.API {
+			detail += fmt.Sprintf("api: while it runs, the agent may call Kombinat as agent-%s with a token of its own\n", j.Agent)
 		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)
@@ -334,7 +360,7 @@ func (w *Worker) Cancel(id int64, reason string) (*Job, bool, error) {
 	immediate := false
 	err := w.Store.Update(func(d *storeDoc) (bool, error) {
 		x := d.find(id)
-		if x == nil {
+		if x == nil || !w.mine(x) {
 			return false, fail(exitNotFound, "no job %d", id)
 		}
 		switch x.State {

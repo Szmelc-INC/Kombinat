@@ -231,6 +231,9 @@ expect 0 run --json agents
 [[ $(jq -c '[.agents[] | select(.source == "module:kit") | [.name, .shares_prompts, has("shares_prompts")]]' <<<"$out") == '[["kit-open",true,true],["kit-own",false,true],["kit-null",null,false]]' ]] || fail "a module's statement: $out"
 expect 0 run show kit-open
 grep -q '^shares_prompts: *yes$' <<<"$out" || fail "show says yes: $out"
+printf '[{"name": "kit-api", "command": ["cat"], "tier": "read", "api": true}]\n' >"$kit/shares"
+expect 0 run --json agents
+[[ $(jq -c '[.agents[] | select(.source == "module:kit")] | length' <<<"$out") == 0 && $out == *"api = true"* ]] || fail "a module may not give api: $out"
 printf '[{"name": "kit-odd", "command": ["cat"], "tier": "read", "shares_prompts": "no"}]\n' >"$kit/shares"
 expect 0 run --json agents
 [[ $(jq -r '[.agents[].name] | join(",")' <<<"$out") == echo && $(jq -r '.warnings[0]' <<<"$out") == "module kit:"* ]] || fail "a value that is no boolean skips the list: $out"
@@ -378,5 +381,16 @@ expect 7 run probe-run write -- touch "$root/ran"
 # an agent of that name is never mistaken for the probe
 printf '[[agents]]\nname = "probe-write-echo"\ncommand = ["cat"]\ntier = "read"\n[[agents]]\nname = "echo"\ndriver = "echo"\ntier = "read"\n' >"$root/config/fleet.toml"
 expect 4 run probe echo --write
+# the probe of an agent that may call the API gets no token, and the worker takes its job
+printf '[[agents]]\nname = "echo"\ndriver = "echo"\ntier = "read"\napi = true\n' >"$root/config/fleet.toml"
+expect 0 run --json show echo
+[[ $(jq .api <<<"$out") == true ]] || fail "api of an agent: $out"
+expect 0 run --json show probe-write-echo
+[[ $(jq .api <<<"$out") == false ]] || fail "api of a probe: $out"
+expect 0 run --json probe echo --write
+id=$(jq -r .job <<<"$out")
+expect 0 wk --json show "$id"
+[[ $(jq -r '"\(.agent) \(.api)"' <<<"$out") == "probe-write-echo null" ]] || fail "the probe's job: $out"
+expect 0 wk cancel "$id"
 export PATH=$old_path
 printf 'Fleet tests passed.\n'

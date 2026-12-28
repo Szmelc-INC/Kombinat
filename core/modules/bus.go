@@ -27,6 +27,7 @@ import (
 //	GET  /modules                modules.call or modules.lifecycle   every module with its status
 //	POST /modules/{name}/run     modules.call       run another module as module:NAME
 //	POST /modules/{name}/{verb}  modules.lifecycle  enable, disable, start or stop, as module:NAME
+//	POST /actors/{actor}/tokens  actors.issue       a token for an agent (agents.go); DELETE .../tokens/{id} ends it
 const (
 	// MaxCallDepth caps module→module calls in one chain (A→B→C).
 	MaxCallDepth = 3
@@ -34,7 +35,7 @@ const (
 )
 
 // BusGrants are the grants that give a run a bus.
-var BusGrants = []string{"events.read", "modules.call", "modules.lifecycle"}
+var BusGrants = []string{"actors.issue", "events.read", "modules.call", "modules.lifecycle"}
 
 type callKey struct{}
 
@@ -42,6 +43,18 @@ type callKey struct{}
 type call struct {
 	depth  int
 	origin string // the actor that started the chain
+	// agent and delegation are set when an agent token started it (agents.go).
+	agent      string
+	delegation int
+}
+
+// nested is the call one module further, asked for by actor.
+func (c call) nested(actor string) call {
+	c.depth++
+	if c.origin == "" {
+		c.origin = actor
+	}
+	return c
 }
 
 func callOf(ctx context.Context) call {
@@ -55,6 +68,7 @@ type Bus struct {
 	Path string
 	dir  string
 	srv  *http.Server
+	h    *busHandler
 	done chan struct{}
 }
 
@@ -63,6 +77,7 @@ func (b *Bus) Close() {
 	if b == nil {
 		return
 	}
+	b.h.r.Agents.closeBus(b.h)
 	_ = b.srv.Close()
 	<-b.done
 	_ = os.RemoveAll(b.dir)
@@ -96,7 +111,7 @@ func (r *Runner) OpenBus(ctx context.Context, m *Module, actor string, max int, 
 		max = MaxModuleEvents
 	}
 	h := &busHandler{r: r, m: m, actor: actor, call: callOf(ctx), max: max, window: window, since: time.Now()}
-	b := &Bus{Path: path, dir: dir, done: make(chan struct{}),
+	b := &Bus{Path: path, dir: dir, h: h, done: make(chan struct{}),
 		srv: &http.Server{Handler: h.routes(), ReadHeaderTimeout: 10 * time.Second}}
 	go func() {
 		defer close(b.done)
@@ -116,6 +131,8 @@ type busHandler struct {
 	max    int
 	window time.Duration
 	since  time.Time
+
+	closed bool // guarded by AgentTokens.mu
 }
 
 func (h *busHandler) routes() http.Handler {
@@ -125,6 +142,8 @@ func (h *busHandler) routes() http.Handler {
 	mux.HandleFunc("GET /modules", h.grantAny([]string{"modules.call", "modules.lifecycle"}, h.listModules))
 	mux.HandleFunc("POST /modules/{name}/run", h.grant("modules.call", h.runModule))
 	mux.HandleFunc("POST /modules/{name}/{verb}", h.grant("modules.lifecycle", h.lifecycle))
+	mux.HandleFunc("POST /actors/{actor}/tokens", h.grant("actors.issue", h.issueToken))
+	mux.HandleFunc("DELETE /actors/{actor}/tokens/{id}", h.grant("actors.issue", h.revokeToken))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusNotFound, "no such bus route: "+r.Method+" "+r.URL.Path)
 	})
@@ -168,11 +187,11 @@ func (h *busHandler) lifecycle(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusForbidden, "a module cannot change its own lifecycle through the bus")
 		return
 	}
-	origin := h.call.origin
-	if origin == "" {
-		origin = h.actor
+	if h.call.agent != "" {
+		busError(w, http.StatusForbidden, "a run that an agent asked for changes no module's lifecycle")
+		return
 	}
-	ctx := context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin})
+	ctx := context.WithValue(r.Context(), callKey{}, h.call.nested(h.actor))
 	res, err := do(h.r.Manager, ctx, r.PathValue("name"), "module:"+h.m.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -277,11 +296,7 @@ func (h *busHandler) runModule(w http.ResponseWriter, r *http.Request) {
 		busError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	origin := h.call.origin
-	if origin == "" {
-		origin = h.actor
-	}
-	ctx := context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin})
+	ctx := context.WithValue(r.Context(), callKey{}, h.call.nested(h.actor))
 	res, err := h.r.Run(ctx, r.PathValue("name"), req, "module:"+h.m.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):

@@ -139,6 +139,9 @@ func (f *Fleet) moduleAgents(m string) ([]Spec, error) {
 		if specs[i].Access == "full" {
 			return nil, fmt.Errorf("%s: a module may not ship a full-access agent", specs[i].Name)
 		}
+		if specs[i].API {
+			return nil, fmt.Errorf("%s: a module may not ship an agent with api = true", specs[i].Name)
+		}
 		if err := specs[i].normalize(); err != nil {
 			return nil, err
 		}
@@ -244,6 +247,7 @@ func (f *Fleet) readDiscovered() ([]Spec, error) {
 	for _, s := range specs {
 		if s.normalize() == nil {
 			s.defaultSharing()
+			s.API = false
 			kept = append(kept, s)
 		}
 	}

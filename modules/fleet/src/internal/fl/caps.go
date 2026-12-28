@@ -60,6 +60,7 @@ func probeAgent(check string, a Agent) (Agent, error) {
 	p.Name, p.Source = probeName(check, a.Name), "probe:"+a.Source
 	p.Description = "The " + check + " probe of " + a.Name + "."
 	p.Driver, p.Model, p.Effort, p.Models, p.Efforts = "", "", "", []string{}, []string{}
+	p.API = false // a probe hands on no work, and the worker takes the flag only from the config
 	p.Command = append([]string{self, probeRunCmd, check, "--"}, a.Command...)
 	return p, nil
 }
