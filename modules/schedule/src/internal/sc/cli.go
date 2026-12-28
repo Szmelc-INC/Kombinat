@@ -450,6 +450,9 @@ func (c *cli) show(args []string) error {
 		if s.Dir != "" {
 			fmt.Fprintln(c.out, "directory:", s.Dir)
 		}
+		if s.Waits != "" {
+			fmt.Fprintln(c.out, "the job ended; the proposal stays taken until modules.evaluations settles job", s.WorkJob)
+		}
 		if s.Note != "" {
 			fmt.Fprintln(c.out, "note:", s.Note)
 		}

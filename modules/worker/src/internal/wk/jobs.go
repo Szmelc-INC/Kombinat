@@ -391,22 +391,23 @@ func countRunning(d *storeDoc) counts {
 	return c
 }
 
-// waitReason says why a queued job cannot start now; "" means it can.
-func (w *Worker) waitReason(j *Job, c counts) string {
+// waitReason says why a queued job cannot start now, as a code and a
+// sentence; an empty code means it can.
+func (w *Worker) waitReason(j *Job, c counts) (code, reason string) {
 	l := w.Cfg.Limits
 	if c.total >= l.MaxParallel {
-		return fmt.Sprintf("all %d slots are busy (limits.max_parallel)", l.MaxParallel)
+		return "slots", fmt.Sprintf("all %d slots are busy (limits.max_parallel)", l.MaxParallel)
 	}
 	if c.agent[j.Agent] >= l.PerAgent {
-		return fmt.Sprintf("agent %s runs %d job(s) (limits.per_agent)", j.Agent, c.agent[j.Agent])
+		return "agent", fmt.Sprintf("agent %s runs %d job(s) (limits.per_agent)", j.Agent, c.agent[j.Agent])
 	}
 	if n, ok := w.Cfg.AdapterLimit(j.Adapter); ok && c.adapter[j.Adapter] >= n {
-		return fmt.Sprintf("adapter %s runs %d job(s) (limits.per_adapter)", j.Adapter, c.adapter[j.Adapter])
+		return "adapter", fmt.Sprintf("adapter %s runs %d job(s) (limits.per_adapter)", j.Adapter, c.adapter[j.Adapter])
 	}
 	if j.Dir != "" && c.dir[j.Dir] > 0 {
-		return fmt.Sprintf("another job runs in %s", j.Dir)
+		return "dir", fmt.Sprintf("another job runs in %s", j.Dir)
 	}
-	return ""
+	return "", ""
 }
 
 func queuedOrder(d *storeDoc) []*Job {
@@ -441,7 +442,7 @@ func (w *Worker) claim() (*claimed, error) {
 	err := w.Store.Update(func(d *storeDoc) (bool, error) {
 		cnt := countRunning(d)
 		for _, j := range queuedOrder(d) {
-			if w.waitReason(j, cnt) != "" {
+			if code, _ := w.waitReason(j, cnt); code != "" {
 				continue
 			}
 			j.State, j.Worker, j.Started = StateRunning, w.Name, now()

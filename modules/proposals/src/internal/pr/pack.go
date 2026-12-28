@@ -147,6 +147,9 @@ func frame(name, body string) string {
 
 // ---- feedback ---------------------------------------------------------------------------
 
+// maxOutcomes bounds the outcomes in a pack, below pack.feedback.
+const maxOutcomes = 10
+
 // feedback is what the proposer learns from: the human's verdicts, reasons,
 // edits and comments, acceptance per category, and every title already used.
 func (m *Module) feedback(d *storeDoc) section {
@@ -219,6 +222,17 @@ func (m *Module) feedback(d *storeDoc) section {
 			return ""
 		}
 		return fmt.Sprintf("[%s] %q", str(e.Data["category"]), str(e.Data["title"]))
+	})
+	told := 0
+	list("How approved work turned out (newest first; what the job and its checks say):", func(e *Entry) string {
+		if told == maxOutcomes {
+			return ""
+		}
+		l := outcome(e)
+		if l != "" {
+			told++
+		}
+		return l
 	})
 	list("Edited by the human (before → after; the human's wording wins):", func(e *Entry) string {
 		if e.Action != "edit" || !m.isHuman(e.Actor) {

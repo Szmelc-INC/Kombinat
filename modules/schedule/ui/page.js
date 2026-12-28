@@ -347,7 +347,7 @@ export default async function mount(root, ctx) {
       panel(`#${s.id}`, h('div.body', {}, h('h2.sc-title', {}, s.title), movable && controls(s),
         facts(
           s.scheduled_at && row(t('ui.at'), short(s.scheduled_at) + (s.pinned ? ` (${t('ui.pinned')})` : '')),
-          s.reason && row(t('ui.reason'), s.reason),
+          s.reason && row(t('ui.reason'), s.reason), s.waits && row(t('ui.waits'), t('ui.waits.verdict', { job: s.work_job })),
           row(t('ui.proposal'), '#' + s.proposal), row(t('ui.category'), s.category), s.effort && row(t('ui.effort'), s.effort), s.impact > 0 && row(t('ui.impact'), `${s.impact}/5`),
           s.agent_hint && row(t('ui.hint'), s.agent_hint), s.dir && row(t('ui.dir'), s.dir),
           s.job > 0 && row(t('ui.job'), `${s.job}, ${s.sent_agent ?? ''} (${s.job_state ?? '–'})`),

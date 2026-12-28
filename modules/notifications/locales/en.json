@@ -11,5 +11,11 @@
   "module.notifications.muted": "Sounds and speech are muted",
   "module.notifications.unmuted": "Sounds and speech are on",
   "module.notifications.rate_limited": "Sound skipped: at most one per interval",
-  "module.notifications.fetch_sounds": "Fetch the sound pack"
+  "module.notifications.fetch_sounds": "Fetch the sound pack",
+  "module.notifications.follow.waiting.one": "Waiting for your stamp: request {id} ({tier})",
+  "module.notifications.follow.waiting.many": "{count} requests wait for your stamp",
+  "module.notifications.follow.waiting.where": "Open Approvals in Kombinat.",
+  "module.notifications.follow.failed.one": "Work failed",
+  "module.notifications.follow.failed.many": "Failed work: {count}",
+  "module.notifications.follow.more": " and {count} more"
 }

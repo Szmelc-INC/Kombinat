@@ -8,5 +8,9 @@
 - Invariant: while `KOMBINAT_DATA/muted` exists, no sound or speech starts; check: after `mute`, `send error x` says `sound: skipped (muted)`.
 - Invariant: message text never reaches a shell and never ends its JSON string; check: a title holding `"`, `\`, `$(...)` and a newline lands in the log as the same text (the newline as a space) with no rejected events and no command run (`tests/notifications.sh`).
 - Invariant: `mute` and `unmute` write an event only when the switch changes; a repeated call prints `changed: no (already so)` and logs nothing of its own.
-- Invariant: all state stays under `KOMBINAT_DATA` (`muted`, `last-sound`, `sounds/`); the module directory is never written.
+- Invariant: all state stays under `KOMBINAT_DATA` (`muted`, `last-sound`, `sounds/`, `follow-cursor`); the module directory is never written.
+- Invariant: the follower tells only events of its closed list that `module.follow.events` names, a request only while its event says `pending` and no later event decided it, and failed work only when no module asked for it; check: `tests/follow.sh`.
+- Invariant: the position in the log is stored before a message is sent, so no event is told twice, and a first start tells nothing older than itself; check: restart the server, no message repeats (`tests/follow.sh`).
+- Invariant: a followed event's title, detail, summary and error never enter a message; names and references enter only when they match a strict pattern; check: a request titled `SECRET` leaves no `SECRET` in `notifications.sent` (`tests/follow.sh`).
+- Invariant: the PowerShell program of `src/toast-wsl.sh` is the same bytes for every message; the texts travel on stdin as base64.
 - Fallback: on assertion failure — the command exits non-zero with the reason on stderr (or `failed (REASON)` per level for `fetch-sounds`), no partial file stays behind (downloads land in a `.part` file that is moved or removed), and the core logs the run as `core.module.run` with its status.

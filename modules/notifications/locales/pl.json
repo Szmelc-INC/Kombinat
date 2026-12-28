@@ -11,5 +11,11 @@
   "module.notifications.muted": "Dźwięki i mowa są wyciszone",
   "module.notifications.unmuted": "Dźwięki i mowa są włączone",
   "module.notifications.rate_limited": "Dźwięk pominięty: najwyżej jeden na odstęp czasu",
-  "module.notifications.fetch_sounds": "Pobierz paczkę dźwięków"
+  "module.notifications.fetch_sounds": "Pobierz paczkę dźwięków",
+  "module.notifications.follow.waiting.one": "Czeka na twój stempel: prośba {id} ({tier})",
+  "module.notifications.follow.waiting.many": "Prośby czekające na twój stempel: {count}",
+  "module.notifications.follow.waiting.where": "Otwórz Akceptacje w Kombinacie.",
+  "module.notifications.follow.failed.one": "Praca się nie powiodła",
+  "module.notifications.follow.failed.many": "Nieudane prace: {count}",
+  "module.notifications.follow.more": " i jeszcze {count}"
 }

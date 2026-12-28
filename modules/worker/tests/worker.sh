@@ -49,6 +49,19 @@ expect 0 sa enqueue echo --prompt 'hello api_key=SECRETVALUE'
 expect 0 sa run --once
 expect 0 sa output 1
 [[ $out == "hello api_key=[redacted]" ]] || fail "standalone answer: $out"
+# a finished job once more is a new job with the same request; one that is not finished is not
+expect 0 sa --json retry 1
+[[ $(jq -r '"\(.id):\(.agent):\(.state):\(.title)"' <<<"$out") == "2:echo:queued:hello api_key=[redacted]" ]] || fail "retry: $out"
+expect 4 sa retry 2
+expect 3 sa retry 9
+expect 0 sa --json status
+[[ $(jq -c '[.waiting[] | [.id, .code]]' <<<"$out") == '[[2,"nobody"]]' ]] || fail "why a job waits: $out"
+expect 0 sa run --once
+expect 0 sa output 2
+[[ $out == "hello api_key=[redacted]" ]] || fail "retried answer: $out"
+# what a job may name: here the worker's own list, and no directory
+expect 0 sa --json registry
+[[ $(jq -c '[.source, [.agents[] | [.name, .tier, .gated, .found]], .workdir.roots, .workdir.dirs]' <<<"$out") == '["worker",[["echo","read",false,true],["gated","exec",true,true]],[],[]]' ]] || fail "registry: $out"
 expect 5 env KOMBINAT_CONFIG='{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "pass_env": ["GITHUB_TOKEN"]}]}' KOMBINAT_DATA="$root/sa" "$root/wk" list
 expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$root/sa" "$root/wk" list
 
@@ -310,6 +323,14 @@ expect 0 run run --once
 [[ $(job "$cid" state) == "done" ]] || fail "dir job: $(run --json show "$cid")"
 [[ $(run output "$cid") == "$proj/app|-p|--strict-mcp-config|--no-session-persistence|--dangerously-skip-permissions|--model|opus|--effort|high|" ]] || fail "dir job ran as: $(run output "$cid")"
 [[ $(cat "$proj/app/keep.txt") == mine && -f $proj/app/made.txt ]] || fail "the chosen directory must stay as the agent left it"
+# the registry offers the fleet's agents and only directories --dir would take
+expect 0 run --json registry
+[[ $(jq -c '[.source, [.agents[] | [.name, .access, .found]], .workdir.allowed, .workdir.dirs]' <<<"$out") == "[\"fleet\",[[\"coder\",\"full\",true],[\"plain\",\"read\",true]],true,[\"$proj\",\"$proj/app\"]]" ]] || fail "registry: $out"
+# a retry in a directory waits for a stamp of its own
+sed -i 's/models = \["haiku"\]/models = ["opus"]/' "$root/config/fleet.toml"
+expect 0 run --json retry "$cid"
+[[ $(jq -r '"\(.state):\(.dir):\(.model):\(.effort)"' <<<"$out") == "pending_approval:$proj/app:opus:high" && $(jq -r .approval <<<"$out") != "$ap" ]] || fail "retry in a directory: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
 pl=$("$bin" --json log --action worker.enqueued | jq -c --argjson id "$cid" 'map(select(.payload.job == $id))[0].payload')
 [[ $(jq -r '"\(.dir):\(.model):\(.source)"' <<<"$pl") == "$proj/app:opus:fleet:config" ]] || fail "enqueued payload: $pl"
 # a directory swapped after the stamp is refused at claim
@@ -415,6 +436,10 @@ two=$(jq -r .id <<<"$out")
 [[ $(jq -r '"\(.session):\(.continues)"' <<<"$out") == "$sess:$one" ]] || fail "continuing job: $out"
 ran "$two"
 [[ $out == "$where|"*"|--resume|$sess|"*"heard: first second" ]] || fail "continuing job ran as: $out"
+# a retry of a turn that ran goes on from it, never from the older one
+expect 0 run --json retry "$two"
+[[ $(jq -r '"\(.session):\(.continues)"' <<<"$out") == "$sess:$two" ]] || fail "retry of a continuing job: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
 expect 4 run enqueue reader --prompt x --continue "$one"
 [[ $err == *"continue job $two"* ]] || fail "continue of an older turn: $err"
 # a stamped one says that its directory is not empty
