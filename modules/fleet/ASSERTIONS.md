@@ -3,6 +3,7 @@
 
 - Precondition: an agent with `access = "full"` has tier `exec` and the driver `claude`, `codex` or `gemini`; any other combination stops every command with exit 5 naming the agent. A module-shipped full-access agent is refused whole; a module-shipped agent keeps the tier its module declares, so `sources.modules` lists trusted modules only.
 - Precondition: an agent has exactly one of `driver` and `command`; `model` and `effort` match `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$` and need a driver; `pass_env` holds no `PATH`, `KOMBINAT_*` or secret-shaped name. Each adapter checks its flag values again and exits 2 on one it refuses.
+- Invariant: the claude adapter always passes `--strict-mcp-config`, so an agent has only the MCP servers of `--mcp-config`, and saves a conversation only with `--session-id` or `--resume`; `--resume` of one that is gone exits 4 and starts nothing; check: `tests/fleet.sh`.
 - Invariant: the fleet runs no agent. `probe` queues through the worker over the module bus, so the worker's gate, limits and redaction apply; check: every probe has a `worker.enqueued` event with `requested_by` `module:fleet`.
 - Invariant: a probe's answer is only compared with `probe.expect`; no fleet output, file or event carries it.
 - Invariant: the registry merges config, then `sources.modules`, then `discovered.json`; the first source wins a name and a shadowed entry is a warning, never a replacement.

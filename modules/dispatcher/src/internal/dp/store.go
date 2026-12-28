@@ -50,27 +50,42 @@ type Attempt struct {
 	At       string             `json:"at"`
 }
 
+// Turn is the attempt a continuing dispatch goes on from: the worker's job
+// that holds the conversation, and how its agent ran.
+type Turn struct {
+	Job    int64             `json:"job"`
+	Agent  string            `json:"agent"`
+	Entry  string            `json:"entry"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
 // Dispatch is one piece of work handed to the dispatcher.
 type Dispatch struct {
-	ID          int64             `json:"id"`
-	Title       string            `json:"title"`
-	Status      string            `json:"status"`
-	Need        Need              `json:"need"`
-	Forced      string            `json:"forced,omitempty"`
-	Params      map[string]string `json:"params,omitempty"`
-	Priority    string            `json:"priority,omitempty"`
-	Task        string            `json:"task,omitempty"`
-	Dir         string            `json:"dir,omitempty"`
-	PromptBytes int               `json:"prompt_bytes"`
-	Attempts    []Attempt         `json:"attempts"`
-	Postpones   int               `json:"postpones"`
-	NextTry     string            `json:"next_try,omitempty"`
-	Reason      string            `json:"reason,omitempty"`
-	RequestedBy string            `json:"requested_by"`
-	Created     string            `json:"created_at"`
-	Updated     string            `json:"updated_at"`
-	Finished    string            `json:"finished_at,omitempty"`
-	History     []Step            `json:"history"`
+	ID       int64             `json:"id"`
+	Title    string            `json:"title"`
+	Status   string            `json:"status"`
+	Need     Need              `json:"need"`
+	Forced   string            `json:"forced,omitempty"`
+	Params   map[string]string `json:"params,omitempty"`
+	Priority string            `json:"priority,omitempty"`
+	Task     string            `json:"task,omitempty"`
+	Dir      string            `json:"dir,omitempty"`
+	// Tools is a set of the worker's tools.servers; Keep saves the conversation;
+	// Continues is the dispatch whose conversation this one goes on with.
+	Tools       string    `json:"tools,omitempty"`
+	Keep        bool      `json:"keep_session,omitempty"`
+	Continues   int64     `json:"continues,omitempty"`
+	From        *Turn     `json:"continues_from,omitempty"`
+	PromptBytes int       `json:"prompt_bytes"`
+	Attempts    []Attempt `json:"attempts"`
+	Postpones   int       `json:"postpones"`
+	NextTry     string    `json:"next_try,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	RequestedBy string    `json:"requested_by"`
+	Created     string    `json:"created_at"`
+	Updated     string    `json:"updated_at"`
+	Finished    string    `json:"finished_at,omitempty"`
+	History     []Step    `json:"history"`
 }
 
 func (d *Dispatch) step(now time.Time, actor, action, note string) {

@@ -56,7 +56,7 @@ expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$r
 mkdir -p "$root/modules" "$root/config"
 for m in worker tasks approvals; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show worker)
-for k in limits run queue gate tasks redact fleet workdir agents; do
+for k in limits run queue gate tasks redact fleet workdir tools agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/wk" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 cat >"$root/config/worker.toml" <<'EOF'
@@ -303,7 +303,7 @@ sed -i 's/models = \["opus"\]/models = ["haiku"]/; s/model = "sonnet"/model = "h
 expect 0 "$bin" module run approvals -- approve "$ap"
 expect 0 run run --once
 [[ $(job "$cid" state) == "done" ]] || fail "dir job: $(run --json show "$cid")"
-[[ $(run output "$cid") == "$proj/app|-p|--no-session-persistence|--dangerously-skip-permissions|--model|opus|--effort|high|" ]] || fail "dir job ran as: $(run output "$cid")"
+[[ $(run output "$cid") == "$proj/app|-p|--strict-mcp-config|--no-session-persistence|--dangerously-skip-permissions|--model|opus|--effort|high|" ]] || fail "dir job ran as: $(run output "$cid")"
 [[ $(cat "$proj/app/keep.txt") == mine && -f $proj/app/made.txt ]] || fail "the chosen directory must stay as the agent left it"
 pl=$("$bin" --json log --action worker.enqueued | jq -c --argjson id "$cid" 'map(select(.payload.job == $id))[0].payload')
 [[ $(jq -r '"\(.dir):\(.model):\(.source)"' <<<"$pl") == "$proj/app:opus:fleet:config" ]] || fail "enqueued payload: $pl"
@@ -317,4 +317,131 @@ ln -s "$proj/other" "$proj/app"
 expect 0 run run --once
 [[ $(job "$sid" state) == failed && $(job "$sid" error) == *"changed since the job was queued"* ]] || fail "swapped dir: $(run --json show "$sid")"
 [[ ! -e $proj/other/made.txt ]] || fail "the swapped directory was used"
-printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop and fleet tests passed\n'
+
+# ---- sets of MCP servers ---------------------------------------------------------------
+# A home of its own: the fake claude below saves conversations there, like the real one.
+GOCACHE=$(go env GOCACHE)
+export GOCACHE HOME=$root/home
+mkdir -p "$HOME"
+cat >"$root/fakebin/claude" <<'EOF'
+#!/bin/sh
+said=$(cat)
+for a in "$@"; do
+  case $prev in
+    --session-id) saved=$HOME/.claude/projects/here/$a.jsonl; mkdir -p "${saved%/*}"; [ ! -e "$saved" ] || exit 8; : >"$saved" ;;
+    --resume) saved=$HOME/.claude/projects/here/$a.jsonl; [ -s "$saved" ] || exit 9 ;;
+  esac
+  prev=$a
+done
+[ -z "$saved" ] || printf '%s\n' "$said" >>"$saved"
+printf '%s|' "$(pwd)" "$@"
+[ -z "$saved" ] || printf 'heard: %s' "$(tr '\n' ' ' <"$saved")"
+
+EOF
+cat >>"$root/config/fleet.toml" <<'EOF'
+[[agents]]
+name = "reader"
+driver = "claude"
+tier = "read"
+EOF
+cat >>"$root/config/worker.local.toml" <<'EOF'
+[[tools.servers]]
+set = "cad"
+name = "modeller"
+command = ["cat", "--stdio"]
+env = ["MODELLER_HOST=localhost"]
+[[tools.servers]]
+set = "cad"
+name = "viewer"
+url = "http://127.0.0.1:9/mcp"
+EOF
+approve() { expect 0 "$bin" module run approvals -- approve "$1"; }
+ran() { # ran ID: one turn, after which the job must be done; out is its answer
+  expect 0 run run --once
+  [[ $(job "$1" state) == "done" ]] || fail "job $1: $(run --json show "$1")"
+  expect 0 run output "$1"
+}
+
+# a job that names no set gets no servers and saves nothing, as before
+expect 0 run --json enqueue reader --prompt hi
+rid=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.state):\(.tier):\(.tools):\(.session)"' <<<"$out") == queued:read:null:null ]] || fail "plain job: $out"
+ran "$rid"
+[[ $out == *'|-p|--strict-mcp-config|--no-session-persistence|--tools||' ]] || fail "plain job ran as: $out"
+expect 2 run enqueue reader --prompt x --tools nope
+[[ $err == *"configured: cad"* ]] || fail "unknown set: $err"
+expect 2 run enqueue plain --prompt x --tools cad
+[[ $err == *"cannot take MCP servers"* ]] || fail "driver without tools: $err"
+
+# with a set the job is exec and waits for a stamp, though gate.tiers is empty
+expect 0 run --json enqueue reader --prompt 'draw it' --tools cad
+rid=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+[[ $(jq -r '"\(.state):\(.tier):\(.tools)"' <<<"$out") == pending_approval:exec:cad ]] || fail "tools job: $out"
+req=$("$bin" module run approvals -- --json show "$ap" | jq -c .data.request)
+[[ $req == *"with tools cad"* ]] || fail "the stamp's title must name the set: $req"
+detail=$(jq -r .detail <<<"$req")
+[[ $detail == *"tools: set cad"*'modeller: runs ["cat","--stdio"] with ["MODELLER_HOST=localhost"]'*"viewer: http://127.0.0.1:9/mcp"* ]] || fail "the stamp must show the servers: $detail"
+# a later change of the set changes nothing that was stamped
+sed -i 's/--stdio/--changed/' "$root/config/worker.local.toml"
+approve "$ap"
+ran "$rid"
+[[ $out == *'|--mcp-config|{"mcpServers":{"modeller":{"type":"stdio","command":"cat","args":["--stdio"]'*'|--tools||--allowedTools|mcp__modeller,mcp__viewer|' ]] || fail "tools job ran as: $out"
+
+# ---- continuing a conversation ---------------------------------------------------------
+expect 2 run enqueue plain --prompt x --keep-session
+expect 0 run --json enqueue reader --prompt first --keep-session
+one=$(jq -r .id <<<"$out")
+sess=$(jq -r .session <<<"$out")
+expect 4 run enqueue reader --prompt x --continue "$one"
+[[ $err == *"not finished"* ]] || fail "continue of a queued job: $err"
+ran "$one"
+[[ $out == *"/sessions/$sess|"*"|--session-id|$sess|"*"heard: first" ]] || fail "kept job ran as: $out"
+where=${out%%|*}
+expect 4 run enqueue coder --prompt x --continue "$one"
+[[ $err == *"ran agent reader"* ]] || fail "continue with another agent: $err"
+expect 4 run enqueue reader --prompt x --continue "$rid"
+[[ $err == *"kept no conversation"* ]] || fail "continue of a job that kept nothing: $err"
+expect 3 run enqueue reader --prompt x --continue 999
+expect 4 env KOMBINAT_ACTOR=module:x KOMBINAT_DATA="$data" KOMBINAT_CONFIG="$(jq -nc '{fleet: {module: ""}, agents: [{name: "reader", command: ["cat"], tier: "read"}]}')" "$root/wk" enqueue reader --prompt x --continue "$one"
+[[ $err == *"only its requester"* ]] || fail "continue by another requester: $err"
+expect 0 run --json enqueue reader --prompt second --continue "$one"
+two=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.session):\(.continues)"' <<<"$out") == "$sess:$one" ]] || fail "continuing job: $out"
+ran "$two"
+[[ $out == "$where|"*"|--resume|$sess|"*"heard: first second" ]] || fail "continuing job ran as: $out"
+expect 4 run enqueue reader --prompt x --continue "$one"
+[[ $err == *"continue job $two"* ]] || fail "continue of an older turn: $err"
+# a stamped one says that its directory is not empty
+expect 0 run --json enqueue reader --prompt x --continue "$two" --tools cad
+detail=$("$bin" module run approvals -- --json show "$(jq -r .approval <<<"$out")" | jq -r .data.request.detail)
+[[ $detail == *"directory: the one job $two ran in"* ]] || fail "the stamp must show the shared directory: $detail"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+# the conversation goes away: before the start the job fails, later enqueue refuses
+expect 0 run --json enqueue reader --prompt third --continue "$two"
+three=$(jq -r .id <<<"$out")
+rm "$HOME/.claude/projects/here/$sess.jsonl"
+expect 0 run run --once
+[[ $(job "$three" state) == failed && $(job "$three" error) == *"is gone"* ]] || fail "a conversation gone before the start: $(run --json show "$three")"
+expect 4 run enqueue reader --prompt x --continue "$three"
+[[ $err == *"is gone"* ]] || fail "a conversation that is gone: $err"
+
+# in a chosen directory: taken over from the job, stamped again, refused once it changed
+expect 0 run --json enqueue coder --prompt build --dir "$proj/other" --keep-session
+one=$(jq -r .id <<<"$out")
+approve "$(jq -r .approval <<<"$out")"
+ran "$one"
+expect 0 run --json enqueue coder --prompt 'once more' --continue "$one"
+two=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+[[ $(jq -r '"\(.state):\(.dir)"' <<<"$out") == "pending_approval:$proj/other" ]] || fail "continuing in a directory: $out"
+detail=$("$bin" module run approvals -- --json show "$ap" | jq -r .data.request.detail)
+[[ $detail == *"continues: the conversation of job $one"* ]] || fail "the stamp must show what is continued: $detail"
+approve "$ap"
+ran "$two"
+[[ $out == "$proj/other|"*"heard: build once more" ]] || fail "continuing in a directory ran as: $out"
+expect 4 run enqueue coder --prompt x --continue "$two" --dir "$proj/app.old"
+mv "$proj/other" "$proj/moved"
+expect 4 run enqueue coder --prompt x --continue "$two"
+[[ $err == *"changed"* ]] || fail "a directory that changed: $err"
+printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools and continue tests passed\n'

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -156,6 +157,61 @@ type Request struct {
 	Priority string
 	Task     string
 	Dir      string // a working directory the caller gave; the worker checks it and stamps every job
+	Tools    string // a set of the worker's tools.servers; the worker stamps every such job
+	Keep     bool   // save the conversation, so a later dispatch can go on with it
+	Continue int64  // the dispatch whose conversation goes on
+}
+
+// continuable returns the dispatch whose conversation the caller may go on
+// with. The worker sees one requester, module:dispatcher, for every caller, so
+// whose conversation it is can only be checked here; what the worker checks
+// itself (the job ran, the conversation and its directory are there) is left
+// to it.
+func (m *Module) continuable(doc *storeDoc, id int64, agent string) (*Dispatch, error) {
+	d := doc.find(id)
+	switch {
+	case d == nil:
+		return nil, fail(exitNotFound, "--continue: no dispatch %d", id)
+	case d.RequestedBy != m.Actor:
+		return nil, fail(exitDenied, "--continue: dispatch %d was queued by %s, and only its requester may continue it (you are %s)", id, d.RequestedBy, m.Actor)
+	case !d.Keep:
+		return nil, fail(exitConflict, "--continue: dispatch %d kept no conversation (it was queued without --keep-session)", id)
+	case Open(d.Status):
+		return nil, fail(exitConflict, "--continue: dispatch %d is not finished (%s)", id, d.Status)
+	}
+	a := d.last()
+	if a == nil || a.Job == 0 {
+		return nil, fail(exitConflict, "--continue: dispatch %d never ran, so there is nothing to continue", id)
+	}
+	if agent != m.Cfg.Auto && agent != a.Agent {
+		return nil, fail(exitConflict, "--continue: dispatch %d ran agent %s, not %s", id, a.Agent, agent)
+	}
+	for _, x := range doc.Dispatches {
+		if x.Continues != id {
+			continue
+		}
+		if Open(x.Status) {
+			return nil, fail(exitConflict, "--continue: dispatch %d continues dispatch %d already (%s)", x.ID, id, x.Status)
+		}
+		if x.Status == StDone {
+			return nil, fail(exitConflict, "--continue: dispatch %d went on with this conversation after dispatch %d: continue dispatch %d", x.ID, id, x.ID)
+		}
+	}
+	return d, nil
+}
+
+// Earlier is continuable for a caller that has not queued yet and wants to
+// take over what the earlier dispatch had.
+func (m *Module) Earlier(id int64, agent string) (Dispatch, error) {
+	var out Dispatch
+	err := m.Store.View(func(doc *storeDoc) error {
+		d, err := m.continuable(doc, id, agent)
+		if err == nil {
+			out = *d
+		}
+		return err
+	})
+	return out, err
 }
 
 // Enqueue records the work and hands it to an agent at once when one can
@@ -175,21 +231,45 @@ func (m *Module) Enqueue(r Request, now time.Time) (View, error) {
 		if r.Agent != m.Cfg.Auto {
 			d.Forced = r.Agent
 		}
+		d.Tools, d.Keep = r.Tools, r.Keep || r.Continue != 0
+		if r.Continue != 0 { // again under the lock: two callers may continue one dispatch at once
+			prev, err := m.continuable(doc, r.Continue, r.Agent)
+			if err != nil {
+				return false, err
+			}
+			a := prev.last()
+			d.Continues, d.Forced = prev.ID, a.Agent
+			d.From = &Turn{Job: a.Job, Agent: a.Agent, Entry: a.Entry, Params: a.Params}
+		}
 		if err := m.Store.SaveOrder(d.ID, r.Prompt); err != nil {
 			return false, err
 		}
 		doc.NextID++
 		note := fmt.Sprintf("role %s, complexity %d, needs %s", d.Need.Role, d.Need.Complexity, d.Need.Needs)
-		if d.Forced != "" {
+		switch {
+		case d.Continues != 0:
+			note += fmt.Sprintf(", agent %s goes on with the conversation of dispatch %d (job %d)", d.Forced, d.Continues, d.From.Job)
+		case d.Forced != "":
 			note += ", agent " + d.Forced + " chosen by the caller"
 		}
 		if d.Dir != "" {
 			note += ", in " + d.Dir
 		}
+		if d.Tools != "" {
+			note += ", with tools " + d.Tools
+		}
+		if d.Keep && d.Continues == 0 {
+			note += ", keeps its conversation"
+		}
 		d.step(now, m.Actor, "queue", note)
 		doc.Dispatches = append(doc.Dispatches, d)
 		evs = append(evs, dispEvent("dispatcher.queued", d, fmt.Sprintf("Queued dispatch %d %q (%s)", d.ID, short(d.Title, 80), note), nil))
 		evs = append(evs, m.advance(d, now)...)
+		if a := d.last(); d.Continues != 0 && d.Status == StFailed && a != nil && a.JobState == "refused" {
+			// There is no other agent to try, so this is the caller's answer and nothing is kept.
+			evs = nil
+			return false, fail(exitConflict, "not queued: %s", d.Reason)
+		}
 		doc.trim(m.Cfg.Keep.Dispatches)
 		out = ViewOf(d)
 		return true, nil
@@ -205,6 +285,15 @@ func dispEvent(action string, d *Dispatch, summary string, extra map[string]any)
 	}
 	if d.Dir != "" {
 		p["dir"] = d.Dir
+	}
+	if d.Tools != "" {
+		p["tools"] = d.Tools
+	}
+	if d.Keep {
+		p["keep_session"] = true
+	}
+	if d.Continues != 0 {
+		p["continues"] = d.Continues
 	}
 	for k, v := range extra {
 		p[k] = v
@@ -273,7 +362,9 @@ func (m *Module) advance(d *Dispatch, now time.Time) []event {
 					if a.Error != "" {
 						why += ": " + a.Error
 					}
-					if d.Forced != "" {
+					if d.Continues != 0 {
+						why += " (the conversation belongs to this agent: no retry elsewhere)"
+					} else if d.Forced != "" {
 						why += " (the caller chose the agent: no retry elsewhere)"
 					}
 					m.finish(d, now, StFailed, why)
@@ -319,27 +410,45 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		exclude = append(exclude, a.Agent)
 		failed++
 	}
+	o := PickOpts{Forced: d.Forced, Exclude: exclude, Attempt: failed, Params: d.Params, Tools: d.Tools != "", Keep: d.Keep}
+	if d.From != nil {
+		o.Entry = d.From.Entry
+	}
 	snap, err := m.Snapshot()
 	var p Pick
 	if err == nil {
-		p, err = m.Cfg.Choose(snap, d.Need, PickOpts{Forced: d.Forced, Exclude: exclude, Attempt: failed, Params: d.Params})
+		p, err = m.Cfg.Choose(snap, d.Need, o)
 	}
 	if err != nil {
 		return m.postpone(d, now, err.Error()), false
 	}
-	params := map[string]string{}
+	// params are what differs from the agent's own; give is what the worker is
+	// told. A continued job takes over the earlier job's values by itself, so
+	// there only a change is given.
+	params, give := map[string]string{}, map[string]string{}
 	for _, a := range snap.Agents {
-		if a.Name == p.Agent {
-			for k, v := range p.Params {
-				if (k == "model" && v != a.Model) || (k == "effort" && v != a.Effort) {
-					params[k] = v
-				}
+		if a.Name != p.Agent {
+			continue
+		}
+		for k, own := range map[string]string{"model": a.Model, "effort": a.Effort} {
+			v, was := p.Params[k], own
+			if d.From != nil && d.From.Params[k] != "" {
+				was = d.From.Params[k]
+			}
+			if v == "" {
+				v = was
+			}
+			if v != own {
+				params[k] = v
+			}
+			if v != was {
+				give[k] = v
 			}
 		}
 	}
 	args := []string{"--json", "enqueue", p.Agent, "--stdin", "--title", d.Title}
 	for _, k := range []string{"model", "effort"} {
-		if v := params[k]; v != "" {
+		if v := give[k]; v != "" {
 			args = append(args, "--"+k, v)
 		}
 	}
@@ -351,6 +460,15 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	}
 	if d.Dir != "" {
 		args = append(args, "--dir", d.Dir)
+	}
+	if d.Tools != "" {
+		args = append(args, "--tools", d.Tools)
+	}
+	switch {
+	case d.From != nil:
+		args = append(args, "--continue", strconv.FormatInt(d.From.Job, 10))
+	case d.Keep:
+		args = append(args, "--keep-session")
 	}
 	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now)}
 	out, err := m.Bus.RunCLI(m.Cfg.Modules.Worker, args, prompt)
@@ -373,7 +491,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		at.JobState, at.Error = "refused", short(re.Msg, 300)
 		d.Attempts = append(d.Attempts, at)
 		d.step(now, m.Actor, "refused", fmt.Sprintf("the worker refused %s: %s", p.Agent, at.Error))
-		if !dirRefusal(d, re) && m.canRetry(d) {
+		if !askRefusal(d, re) && m.canRetry(d) {
 			return nil, true
 		}
 		why := fmt.Sprintf("the worker refused %s: %s", p.Agent, at.Error)
@@ -510,17 +628,22 @@ func (m *Module) Cancel(id int64, reason string, now time.Time) (View, error) {
 	return out, err
 }
 
-// dirRefusal reports whether the worker refused the dispatch's directory, not
-// the agent: the worker's config (workdir.actors, workdir.roots, the guarded
-// Kombinat root) or the path itself, which another agent would meet the same
-// way. Such a refusal ends the dispatch instead of trying every full agent.
-func dirRefusal(d *Dispatch, re *RunError) bool {
-	if d.Dir == "" || (re.Code != exitUsage && re.Code != exitConfig) {
+// askRefusal reports whether the worker refused what the dispatch asks for, not
+// the agent: its directory (workdir.actors, workdir.roots, the guarded Kombinat
+// root, the path itself), its tools (tools.actors, no such set, a server whose
+// program is missing) or a flag that an older worker does not know. Another
+// agent would meet it the same way, so it ends the dispatch instead of trying
+// every agent.
+func askRefusal(d *Dispatch, re *RunError) bool {
+	if re.Code != exitUsage && re.Code != exitConfig {
 		return false
 	}
 	_, msg, ok := strings.Cut(re.Msg, ": ") // the worker prints "worker: ERROR"
 	if !ok {
 		msg = re.Msg
 	}
-	return strings.HasPrefix(msg, "--dir") || strings.HasPrefix(msg, "workdir.")
+	starts := func(asked bool, prefixes ...string) bool {
+		return asked && slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(msg, p) })
+	}
+	return starts(d.Dir != "", "--dir", "workdir.") || starts(d.Tools != "", "--tools", "tools.") || starts(true, "unknown flag --")
 }

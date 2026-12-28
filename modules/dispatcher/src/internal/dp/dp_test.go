@@ -1,9 +1,11 @@
 package dp
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func harness(name, access string) FleetAgent {
@@ -72,8 +74,8 @@ func TestNeedFor(t *testing.T) {
 	}
 }
 
-func TestDirRefusal(t *testing.T) {
-	d := &Dispatch{Dir: "/home/me/app"}
+func TestAskRefusal(t *testing.T) {
+	d := &Dispatch{Dir: "/home/me/app", Tools: "cad"}
 	for _, tc := range []struct {
 		code int
 		msg  string
@@ -84,13 +86,20 @@ func TestDirRefusal(t *testing.T) {
 		{exitUsage, "worker: --dir /x is not a directory", true},
 		{exitConfig, "worker: agent coder cannot run here: claude not on PATH", false},
 		{exitInternal, "worker: --dir oddly", false},
+		{exitConfig, "worker: --tools: actor module:dispatcher may not choose tools (tools.actors)", true},
+		{exitUsage, "worker: --tools: no set \"cad\" in tools.servers (configured: none)", true},
+		{exitUsage, "worker: agent coder cannot take MCP servers (drivers that can: claude)", false},
+		{exitUsage, "worker: --keep-session: agent coder cannot continue a conversation (drivers that can: claude)", false},
+		{exitUsage, "worker: unknown flag --tools", true},
 	} {
-		if got := dirRefusal(d, &RunError{Module: "worker", Code: tc.code, Msg: tc.msg}); got != tc.want {
+		if got := askRefusal(d, &RunError{Module: "worker", Code: tc.code, Msg: tc.msg}); got != tc.want {
 			t.Errorf("%d %q: got %v", tc.code, tc.msg, got)
 		}
 	}
-	if dirRefusal(&Dispatch{}, &RunError{Code: exitConfig, Msg: "worker: --dir: x"}) {
-		t.Error("a dispatch without a dir never has a dir refusal")
+	for _, msg := range []string{"worker: --dir: x", "worker: --tools: x"} {
+		if askRefusal(&Dispatch{}, &RunError{Code: exitConfig, Msg: msg}) {
+			t.Errorf("%q for a dispatch that asked for neither", msg)
+		}
 	}
 	for _, p := range []string{"", "app", "/a/../b", "/a/", "/a\nb"} {
 		if checkDir(p) == nil {
@@ -291,5 +300,116 @@ func TestConfigChecks(t *testing.T) {
 	}
 	if _, err := LoadConfig(`{"tiers": {"qwen": 3}, "weights": {"cost": 0}}`); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestChooseAsksTheDriver(t *testing.T) {
+	c := Defaults()
+	able := harness("able", "read")
+	able.Driver = "claude"
+	other := harness("other", "read")
+	other.Driver = "codex"
+	n := Need{Role: "write", Complexity: 3, Needs: "none"}
+	for _, o := range []PickOpts{{Tools: true}, {Keep: true}} {
+		p, err := c.Choose(snap(harness("alone", "read"), able, other), n, o)
+		if err != nil || p.Agent != "able" || !p.Keeps {
+			t.Fatalf("%+v: %s, %v", o, p.Agent, err)
+		}
+		for _, e := range []string{"auto-alone", "auto-other"} {
+			if w := why(p, e); !strings.Contains(w, "drivers that can: claude") {
+				t.Errorf("%+v, %s: %s", o, e, w)
+			}
+		}
+	}
+	if p, err := c.Choose(snap(other), n, PickOpts{}); err != nil || p.Keeps {
+		t.Errorf("without either every driver may work: %+v, %v", p.Keeps, err)
+	}
+	// A conversation stays with the entry it began with, though another scores higher.
+	c.Catalog = []Entry{entry("best", "able", "", "", 3, 1, 3, "read", []string{"write"}, ""), entry("began", "able", "", "", 3, 9, 1, "read", nil, "")}
+	if p, _ := c.Choose(snap(able), n, PickOpts{}); p.Entry != "best" {
+		t.Errorf("the better entry wins: %s", p.Entry)
+	}
+	p, err := c.Choose(snap(able), n, PickOpts{Forced: "able", Entry: "began"})
+	if err != nil || p.Entry != "began" || p.Candidates[1].Entry != "best" {
+		t.Errorf("entry of a conversation: %s, %v", p.Entry, err)
+	}
+}
+
+func TestContinueIsTheRequestersOwn(t *testing.T) {
+	m := &Module{Cfg: Defaults(), Actor: "module:stages"}
+	ran := []Attempt{{Agent: "first", Job: 4}, {Agent: "able", Job: 5}}
+	doc := &storeDoc{Dispatches: []*Dispatch{
+		{ID: 1, Status: StDone, Keep: true, RequestedBy: "module:stages", Attempts: ran},
+		{ID: 2, Status: StDone, Keep: true, RequestedBy: "cli", Attempts: ran},
+		{ID: 3, Status: StDone, RequestedBy: "module:stages", Attempts: ran},
+		{ID: 4, Status: StSent, Keep: true, RequestedBy: "module:stages", Attempts: ran},
+		{ID: 5, Status: StFailed, Keep: true, RequestedBy: "module:stages", Attempts: []Attempt{{Agent: "able", JobState: "refused"}}},
+		{ID: 6, Status: StDone, Keep: true, RequestedBy: "module:stages", Attempts: ran},
+		{ID: 7, Status: StDone, Keep: true, Continues: 6, RequestedBy: "module:stages", Attempts: ran},
+		{ID: 8, Status: StWaiting, Keep: true, Continues: 7, RequestedBy: "module:stages"},
+		{ID: 9, Status: StFailed, Keep: true, RequestedBy: "module:stages", Attempts: ran},
+	}}
+	for _, tc := range []struct {
+		id    int64
+		agent string
+		code  int
+		say   string
+	}{
+		{1, "auto", 0, ""}, {1, "able", 0, ""}, {9, "auto", 0, ""},
+		{1, "first", exitConflict, "ran agent able"},
+		{2, "auto", exitDenied, "only its requester"},
+		{3, "auto", exitConflict, "kept no conversation"},
+		{4, "auto", exitConflict, "not finished"},
+		{5, "auto", exitConflict, "never ran"},
+		{6, "auto", exitConflict, "continue dispatch 7"},
+		{7, "auto", exitConflict, "dispatch 8 continues dispatch 7 already"},
+		{10, "auto", exitNotFound, "no dispatch 10"},
+	} {
+		_, err := m.continuable(doc, tc.id, tc.agent)
+		if tc.code == 0 {
+			if err != nil {
+				t.Errorf("%d at %s: %v", tc.id, tc.agent, err)
+			}
+			continue
+		}
+		if err == nil || exitCode(err) != tc.code || !strings.HasPrefix(err.Error(), "--continue: ") || !strings.Contains(err.Error(), tc.say) {
+			t.Errorf("%d at %s: %v, want %d %q", tc.id, tc.agent, err, tc.code, tc.say)
+		}
+	}
+	// The human is no exception: the conversation is its requester's.
+	m.Actor, m.Human = "web", true
+	if _, err := m.continuable(doc, 2, "auto"); exitCode(err) != exitDenied {
+		t.Errorf("another interface of the human: %v", err)
+	}
+}
+
+// What a continuing dispatch takes over passes the same gates as a value given now.
+func TestContinueTakesOverBehindTheGates(t *testing.T) {
+	dir := t.TempDir()
+	st := Store{Dir: dir}
+	if err := st.Update(func(d *storeDoc) (bool, error) {
+		d.NextID = 2
+		d.Dispatches = []*Dispatch{{ID: 1, Status: StDone, Keep: true, Tools: "cad", Dir: "/home/me/app", RequestedBy: "module:stages", Created: stamp(time.Now()),
+			Need: Need{Role: "code", Complexity: 3, Needs: "full"}, Attempts: []Attempt{{Agent: "able", Job: 5}}}}
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KOMBINAT_DATA", dir)
+	t.Setenv("KOMBINAT_ACTOR", "module:stages")
+	t.Setenv("KOMBINAT_BUS", "")
+	for _, tc := range []struct {
+		cfg, say string
+		code     int
+	}{
+		{`{}`, "gates.tools_actors", exitDenied},
+		{`{"gates": {"tools_actors": ["module:stages"]}}`, "gates.dir_actors", exitDenied},
+		{`{"gates": {"tools_actors": ["module:stages"], "dir_actors": ["module:stages"]}}`, "module bus", exitConfig},
+	} {
+		t.Setenv("KOMBINAT_CONFIG", tc.cfg)
+		var out, errOut bytes.Buffer
+		if code := Main([]string{"enqueue", "auto", "--prompt", "again", "--continue", "1"}, strings.NewReader(""), &out, &errOut); code != tc.code || !strings.Contains(errOut.String(), tc.say) {
+			t.Errorf("%s: %d %s", tc.cfg, code, errOut.String())
+		}
 	}
 }

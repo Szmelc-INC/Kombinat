@@ -1,7 +1,7 @@
 {
   "name": "approvals",
   "display_name": "Approvals",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The approval queue: work asks for a read, write or exec permission, the human approves or rejects it with a reason, and one approval is good for one piece of work.",
   "depends": [],
   "provides": {
@@ -25,6 +25,7 @@
     "config": [
       "enabled",
       "gate.tiers",
+      "gates.human_actors",
       "request.default_requester",
       "request.title_max_bytes",
       "request.detail_max_bytes",
