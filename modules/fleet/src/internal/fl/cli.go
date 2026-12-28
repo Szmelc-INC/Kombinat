@@ -46,8 +46,11 @@ const help = `fleet — the agent registry: configured, discovered and module ag
   agents [--all]                 the registry: source, driver, tier, access, pool, whether it can run
   show NAME                      one agent with the exact command the worker runs
   scan [--write | --clear]       look for harnesses on PATH and local Ollama models; --write keeps them
-  probe NAME                     queue the probe prompt for an agent through the worker
-  probes [--limit N]             probe verdicts (pending, ready, answered, failed, cancelled)
+  probe NAME [--write | --network]
+                                 queue a probe of an agent through the worker: does it answer,
+                                 can it write a file, can it make a request to this machine
+  probes [--limit N]             probe verdicts (pending, ready, answered, failed, cancelled;
+                                 yes, no, unknown for --write and --network)
   stats [--days N]               jobs, success rate and time per agent, from the worker's events
   meter                          jobs per pool in the last hour and day against meter.caps, cooldowns,
                                  the usage windows of the pools in meter.usage
@@ -90,6 +93,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	c := &cli{out: stdout}
 	if len(args) > 0 && args[0] == "--json" {
 		c.json, args = true, args[1:]
+	}
+	if len(args) > 0 && args[0] == probeRunCmd {
+		return probeRun(args[1:], os.Stdin, stdout, stderr)
 	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprint(stdout, help)
@@ -350,15 +356,26 @@ func (c *cli) scan(args []string) error {
 }
 
 func (c *cli) probe(args []string) error {
-	if len(args) != 1 {
-		return fail(exitUsage, "probe takes one agent name")
+	f, pos, err := flags(args, nil, []string{"--write", "--network"})
+	if err != nil {
+		return err
 	}
-	p, err := c.f.StartProbe(args[0])
+	if len(pos) != 1 || len(f) > 1 {
+		return fail(exitUsage, "probe takes one agent name and --write or --network")
+	}
+	check := checkAnswer
+	switch {
+	case f["--write"] != "":
+		check = checkWrite
+	case f["--network"] != "":
+		check = checkNetwork
+	}
+	p, err := c.f.StartProbe(pos[0], check)
 	if err != nil {
 		return err
 	}
 	return c.print(p, func() {
-		fmt.Fprintf(c.out, "probe %d of %s: worker job %d; probes shows the verdict\n", p.ID, p.Agent, p.Job)
+		fmt.Fprintf(c.out, "%s probe %d of %s: worker job %d; probes shows the verdict\n", p.Check, p.ID, p.Agent, p.Job)
 	})
 }
 
@@ -385,10 +402,10 @@ func (c *cli) probes(args []string) error {
 		}
 		rows := [][]string{}
 		for _, p := range ps {
-			rows = append(rows, []string{strconv.FormatInt(p.ID, 10), p.Agent, strconv.FormatInt(p.Job, 10), p.Verdict,
+			rows = append(rows, []string{strconv.FormatInt(p.ID, 10), p.Agent, p.Check, strconv.FormatInt(p.Job, 10), p.Verdict,
 				p.At.Local().Format("2006-01-02 15:04"), dash(p.Error)})
 		}
-		c.table("ID\tAGENT\tJOB\tVERDICT\tAT\tNOTE", rows)
+		c.table("ID\tAGENT\tCHECK\tJOB\tVERDICT\tAT\tNOTE", rows)
 	})
 }
 
@@ -419,8 +436,14 @@ func (c *cli) stats(args []string) error {
 			if !s.LastAt.IsZero() {
 				last = s.LastState + " " + s.LastAt.Local().Format("01-02 15:04")
 			}
+			probes := []string{}
+			for _, p := range [][2]string{{"", s.LastProbe}, {"write ", s.CanWrite}, {"network ", s.CanNetwork}} {
+				if p[1] != "" {
+					probes = append(probes, p[0]+p[1])
+				}
+			}
 			rows = append(rows, []string{s.Agent, strconv.Itoa(s.Enqueued), strconv.Itoa(s.Done), strconv.Itoa(s.Failed),
-				succ, fmt.Sprintf("%.1f s", float64(s.AvgWallMS)/1000), last, dash(s.LastProbe)})
+				succ, fmt.Sprintf("%.1f s", float64(s.AvgWallMS)/1000), last, dash(strings.Join(probes, ", "))})
 		}
 		c.table("AGENT\tQUEUED\tDONE\tFAILED\tSUCCESS\tAVG\tLAST\tPROBE", rows)
 		note := ""
