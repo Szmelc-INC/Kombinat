@@ -298,6 +298,9 @@ func (w *Worker) savedSession(a Agent, id string) error {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		if l := lastLine(termText(string(errTail.buf))); l != "" {
+			if gone := envMissing(a); gone != "" {
+				l += " (" + gone + ")"
+			}
 			return errors.New(l)
 		}
 	}

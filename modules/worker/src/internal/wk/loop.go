@@ -109,6 +109,22 @@ func adapterEnv(a Agent, workdir, scratch string, id int64) []string {
 	return env
 }
 
+// envMissing names the variables of the agent's pass_env that this process does
+// not have. The core hands a module only the names of its runtime.pass_env, so
+// from here a name left out there and a variable nobody set look the same.
+func envMissing(a Agent) string {
+	var gone []string
+	for _, k := range a.PassEnv {
+		if _, ok := os.LookupEnv(k); !ok {
+			gone = append(gone, k)
+		}
+	}
+	if len(gone) == 0 {
+		return ""
+	}
+	return "pass_env: the agent runs without " + strings.Join(gone, ", ") + ": not in runtime.pass_env of the core, not set where the core runs, or the worker has no env grant"
+}
+
 // start runs one adapter in its own process group, in an empty work
 // directory, the directory of its saved conversation or the job's chosen
 // one; done receives its result. A chosen directory is the human's: it is
@@ -329,6 +345,9 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 			}
 			live[c.job.ID] = r
 			j := c.job
+			if gone := envMissing(c.agent); gone != "" {
+				w.note(j.ID, gone)
+			}
 			w.emit("started", &j, fmt.Sprintf("job %d: agent %s started", j.ID, j.Agent), map[string]any{"worker": w.Name, "timeout_seconds": c.agent.TimeoutSeconds})
 			w.syncTask(&j, StateRunning)
 			fmt.Fprintf(logOut, "job %d: agent %s started\n", j.ID, j.Agent)
