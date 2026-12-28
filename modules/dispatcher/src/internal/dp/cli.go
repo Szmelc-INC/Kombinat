@@ -52,7 +52,7 @@ const maxPrompt = 1 << 20
 const help = `dispatcher — who does the work: picks the agent for each job, part by part, and retries elsewhere
 
   enqueue AGENT (--stdin | --prompt TEXT) [--title T] [--model M] [--effort E] [--priority N]
-          [--task ID] [--dir PATH] [--tools SET] [--keep-session] [--continue ID] [NEED]
+          [--task ID] [--dir PATH] [--tools SET] [--keep-session] [--continue ID] [NEED] [--can A,B]
                                 queue work like the worker's enqueue; AGENT auto (config
                                 auto) = the dispatcher picks, any other name = that agent, never
                                 another; --dir PATH (the human's, or gates.dir_actors) = work that
@@ -62,7 +62,7 @@ const help = `dispatcher — who does the work: picks the agent for each job, pa
                                 --keep-session = save the conversation; --continue ID = go on with
                                 the conversation of your own dispatch ID, at the same agent, with
                                 its directory, tools and need unless given
-  pick [NEED] [--dir PATH] [--tools SET] [--keep-session] [--agent NAME] [--exclude A,B] [--attempt N]
+  pick [NEED] [--can A,B] [--dir PATH] [--tools SET] [--keep-session] [--agent NAME] [--exclude A,B] [--attempt N]
                                 who would get the work now, every candidate's score or reason
   show ID                       one dispatch: reads its job, retries a failed one elsewhere, sends a
                                 waiting one when an agent can take it
@@ -74,6 +74,8 @@ const help = `dispatcher — who does the work: picks the agent for each job, pa
 
   NEED: --hint H (code, research, write, ...), --category C, --size S|M|L|XL, or --role R
   [--needs none|read|full], and --complexity 1-5; without them config need.default_hint.
+  --can A,B adds capabilities (network, commands, mail.send, ...): only an agent registered for
+  each of them at config modules.capabilities gets the work.
   States: waiting (no agent can take it now; shown to callers as queued), sent (its job's state),
   done, failed, cancelled. --json before the command prints JSON. enqueue, pick, tick and a
   following show need the module bus (grant modules.call).
@@ -198,6 +200,23 @@ func (c *cli) need(f map[string]string, dir bool) (Need, error) {
 	return c.m.Cfg.NeedFor(NeedIn{Hint: f["--hint"], Category: f["--category"], Size: f["--size"], Role: f["--role"], Complexity: cx, Needs: f["--needs"], Dir: dir})
 }
 
+// can adds the capabilities of --can to a need. Without a module to ask they
+// could never be checked, so they are refused at once.
+func (c *cli) can(n Need, f map[string]string) (Need, error) {
+	v, ok := f["--can"]
+	if !ok {
+		return n, nil
+	}
+	n.Can = joinCan(n.Can, strings.Split(v, ","))
+	if err := checkCan(n.Can); err != nil {
+		return n, fail(exitUsage, "--can: %v", err)
+	}
+	if c.m.Cfg.Modules.Capabilities == "" {
+		return n, fail(exitConfig, "--can: only modules.capabilities can check it, and none is set")
+	}
+	return n, nil
+}
+
 // checkDir takes a working directory only in a plain shape: an absolute, clean
 // path of printable UTF-8. Where it may be (workdir.roots, never the Kombinat
 // root) is the worker's to say, at enqueue and again at claim.
@@ -223,7 +242,7 @@ func checkTools(set string) error {
 }
 
 func (c *cli) enqueue(args []string) error {
-	f, pos, err := flags(args, append([]string{"--prompt", "--title", "--model", "--effort", "--priority", "--task", "--dir", "--tools", "--continue"}, needFlags...), []string{"--stdin", "--keep-session"})
+	f, pos, err := flags(args, append([]string{"--prompt", "--title", "--model", "--effort", "--priority", "--task", "--dir", "--tools", "--continue", "--can"}, needFlags...), []string{"--stdin", "--keep-session"})
 	if err != nil {
 		return err
 	}
@@ -321,6 +340,9 @@ func (c *cli) enqueue(args []string) error {
 	} else if n, err = c.need(f, hasDir); err != nil {
 		return err
 	}
+	if n, err = c.can(n, f); err != nil {
+		return err
+	}
 	_, keep := f["--keep-session"]
 	v, err := c.m.Enqueue(Request{Agent: pos[0], Title: title, Prompt: prompt, Need: n, Params: params, Priority: f["--priority"], Task: f["--task"], Dir: dir,
 		Tools: tools, Keep: keep, Continue: from}, c.now)
@@ -338,7 +360,7 @@ func (c *cli) enqueue(args []string) error {
 }
 
 func (c *cli) pick(args []string) error {
-	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort", "--dir", "--tools"}, needFlags...), []string{"--keep-session"})
+	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort", "--dir", "--tools", "--can"}, needFlags...), []string{"--keep-session"})
 	if err != nil {
 		return err
 	}
@@ -359,6 +381,9 @@ func (c *cli) pick(args []string) error {
 	}
 	_, keep := f["--keep-session"]
 	n, err := c.need(f, hasDir)
+	if err == nil {
+		n, err = c.can(n, f)
+	}
 	if err != nil {
 		return err
 	}
@@ -373,7 +398,7 @@ func (c *cli) pick(args []string) error {
 	if n.Hold != "" {
 		return fail(exitConflict, "%s", n.Hold)
 	}
-	snap, err := c.m.Snapshot()
+	snap, err := c.m.Snapshot(n)
 	if err != nil {
 		return err
 	}
@@ -471,6 +496,9 @@ func (c *cli) list(args []string) error {
 func (c *cli) showText(v View) {
 	fmt.Fprintf(c.out, "dispatch %d — %s (%s)\n", v.ID, v.Title, v.Status)
 	fmt.Fprintf(c.out, "need: role %s, complexity %d, needs %s", v.Need.Role, v.Need.Complexity, v.Need.Needs)
+	if len(v.Need.Can) > 0 {
+		fmt.Fprint(c.out, ", can ", strings.Join(v.Need.Can, ", "))
+	}
 	if v.Forced != "" && v.Continues == 0 {
 		fmt.Fprintf(c.out, ", agent %s chosen by the caller", v.Forced)
 	}

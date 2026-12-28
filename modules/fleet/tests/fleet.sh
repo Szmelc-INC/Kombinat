@@ -132,9 +132,12 @@ expect 3 fl show nobody
 # probe-run, what a write or network probe's job runs: only what it saw counts
 WP='name {{FILE}} text {{CODE}}'
 NP='get {{URL}}'
-mkdir -p "$root/pr"
+mkdir -p "$root/pr" "$root/nowin"
+# no Windows for the controls, also where these tests run under WSL; caps_test.go has fake ones
+printf '#!/bin/sh\nexit 1\n' >"$root/nowin/wslpath"
+chmod 755 "$root/nowin/wslpath"
 pr() { # CHECK PROMPT SHELL-SCRIPT-OF-THE-AGENT
-  (cd "$root/pr" && env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY KOMBINAT_JOB=1 "$root/fl" probe-run "$1" -- bash -c "$3" <<<"$2")
+  (cd "$root/pr" && env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY PATH="$root/nowin:$PATH" KOMBINAT_JOB=1 "$root/fl" probe-run "$1" -- bash -c "$3" <<<"$2")
 }
 saw() { # SEEN WHY-PART CHECK SCRIPT
   local prompt=$WP
@@ -152,7 +155,7 @@ rm -f "$root/pr"/*
 saw unknown "without an answer" write 'cat >/dev/null'
 saw unknown "still running" write 'cat; sleep 4 & exit 0'
 # WSL starts a Windows program as /init PROGRAM.exe; elsewhere probe-run does not look for one
-winp=unknown winw="Windows program"
+winp=unknown winw="from the Windows side"
 [[ -e /init ]] || winp=no winw=""
 saw "$winp" "$winw" write 'cat; (exec -a /init bash -c "sleep 0.5; :" "C:/agent.EXE")'
 saw yes "" network 'read -r _ u; curl -s --noproxy "*" "$u"'
