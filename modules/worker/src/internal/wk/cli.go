@@ -55,11 +55,15 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
 
   agents                                       the worker's own agents (used when the fleet cannot answer)
   enqueue AGENT (--prompt TEXT | --stdin | --task ID) [--title TEXT] [--priority N]
-          [--model M] [--effort E] [--dir PATH]
+          [--model M] [--effort E] [--dir PATH] [--tools SET] [--keep-session] [--continue JOB]
                                                queue a job for an agent of the fleet registry; a gated
                                                tier asks approvals first; --model/--effort pick from the
                                                agent's allow-lists; --dir runs a full-access agent there
-                                               (humans only, inside workdir.roots, always approved first)
+                                               (humans only, inside workdir.roots, always approved first);
+                                               --tools gives the agent a configured set of MCP servers
+                                               (humans only, always approved first); --keep-session saves
+                                               the conversation so that --continue JOB can go on with it
+                                               (same agent, directory and requester)
   list [--state STATE] [--limit N]             jobs, newest first
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
@@ -273,15 +277,15 @@ func (c *cli) agents(args []string) error {
 }
 
 func (c *cli) enqueue(args []string) error {
-	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority", "--model", "--effort", "--dir"}, []string{"--stdin"})
+	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority", "--model", "--effort", "--dir", "--tools", "--continue"}, []string{"--stdin", "--keep-session"})
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
 		return fail(exitUsage, "enqueue needs one agent name")
 	}
-	r := EnqueueRequest{Agent: pos[0], Prompt: f["--prompt"], Title: f["--title"], Model: f["--model"], Effort: f["--effort"], Dir: f["--dir"]}
-	for _, k := range []string{"--model", "--effort", "--dir"} {
+	r := EnqueueRequest{Agent: pos[0], Prompt: f["--prompt"], Title: f["--title"], Model: f["--model"], Effort: f["--effort"], Dir: f["--dir"], Tools: f["--tools"], KeepSession: f["--keep-session"] != ""}
+	for _, k := range []string{"--model", "--effort", "--dir", "--tools"} {
 		if v, ok := f[k]; ok && v == "" {
 			return fail(exitUsage, "%s needs a value", k)
 		}
@@ -304,6 +308,11 @@ func (c *cli) enqueue(args []string) error {
 	}
 	if s, ok := f["--task"]; ok {
 		if r.Task, err = parseID(s); err != nil {
+			return err
+		}
+	}
+	if s, ok := f["--continue"]; ok {
+		if r.Continue, err = parseID(s); err != nil {
 			return err
 		}
 	}
@@ -412,6 +421,11 @@ func (c *cli) show(args []string) error {
 		if j.Dir != "" {
 			line("directory", j.Dir)
 		}
+		line("tools", j.Tools)
+		if j.Continues != 0 {
+			line("continues", fmt.Sprintf("job %d", j.Continues))
+		}
+		line("session", j.Session)
 		if j.Task != 0 {
 			line("task", strconv.FormatInt(j.Task, 10))
 		}

@@ -52,11 +52,17 @@ const maxPrompt = 1 << 20
 const help = `dispatcher — who does the work: picks the agent for each job, part by part, and retries elsewhere
 
   enqueue AGENT (--stdin | --prompt TEXT) [--title T] [--model M] [--effort E] [--priority N]
-          [--task ID] [--dir PATH] [NEED]   queue work like the worker's enqueue; AGENT auto (config
+          [--task ID] [--dir PATH] [--tools SET] [--keep-session] [--continue ID] [NEED]
+                                queue work like the worker's enqueue; AGENT auto (config
                                 auto) = the dispatcher picks, any other name = that agent, never
                                 another; --dir PATH (the human's, or gates.dir_actors) = work that
-                                changes files runs there, at a full-access agent, after a stamp
-  pick [NEED] [--dir PATH] [--agent NAME] [--exclude A,B] [--attempt N]
+                                changes files runs there, at a full-access agent, after a stamp;
+                                --tools SET (the human's, or gates.tools_actors) = with the MCP
+                                servers of a set in the worker's config, after a stamp;
+                                --keep-session = save the conversation; --continue ID = go on with
+                                the conversation of your own dispatch ID, at the same agent, with
+                                its directory, tools and need unless given
+  pick [NEED] [--dir PATH] [--tools SET] [--keep-session] [--agent NAME] [--exclude A,B] [--attempt N]
                                 who would get the work now, every candidate's score or reason
   show ID                       one dispatch: reads its job, retries a failed one elsewhere, sends a
                                 waiting one when an agent can take it
@@ -207,8 +213,17 @@ func checkDir(p string) error {
 	return nil
 }
 
+// checkTools takes a set's name only in the shape the worker's config allows;
+// whether there is such a set is the worker's to say.
+func checkTools(set string) error {
+	if !nameRe.MatchString(set) || len(set) > 64 {
+		return fail(exitUsage, "--tools %q is not the name of a set", set)
+	}
+	return nil
+}
+
 func (c *cli) enqueue(args []string) error {
-	f, pos, err := flags(args, append([]string{"--prompt", "--title", "--model", "--effort", "--priority", "--task", "--dir"}, needFlags...), []string{"--stdin"})
+	f, pos, err := flags(args, append([]string{"--prompt", "--title", "--model", "--effort", "--priority", "--task", "--dir", "--tools", "--continue"}, needFlags...), []string{"--stdin", "--keep-session"})
 	if err != nil {
 		return err
 	}
@@ -219,6 +234,32 @@ func (c *cli) enqueue(args []string) error {
 		return fail(exitUsage, "%q is not an agent name", pos[0])
 	}
 	dir, hasDir := f["--dir"]
+	tools, hasTools := f["--tools"]
+	var from int64
+	var prev Dispatch
+	if v, ok := f["--continue"]; ok {
+		if from, err = strconv.ParseInt(v, 10, 64); err != nil || from < 1 {
+			return fail(exitUsage, "--continue %q is not a dispatch id", v)
+		}
+		if prev, err = c.m.Earlier(from, pos[0]); err != nil {
+			return err
+		}
+		// What the caller leaves out is taken over, and passes the same gates below.
+		if !hasDir {
+			dir, hasDir = prev.Dir, prev.Dir != ""
+		}
+		if !hasTools {
+			tools, hasTools = prev.Tools, prev.Tools != ""
+		}
+	}
+	if hasTools {
+		if !c.m.Human && !slices.Contains(c.m.Cfg.Gates.ToolsActors, c.m.Actor) {
+			return fail(exitDenied, "--tools is the human's or an actor's of gates.tools_actors: %s may not", c.m.Actor)
+		}
+		if err := checkTools(tools); err != nil {
+			return err
+		}
+	}
 	if hasDir {
 		if !c.m.Human && !slices.Contains(c.m.Cfg.Gates.DirActors, c.m.Actor) {
 			return fail(exitDenied, "--dir is the human's or an actor's of gates.dir_actors: %s may not", c.m.Actor)
@@ -272,11 +313,17 @@ func (c *cli) enqueue(args []string) error {
 			}
 		}
 	}
-	n, err := c.need(f, hasDir)
-	if err != nil {
+	var n Need
+	if from != 0 && !slices.ContainsFunc(needFlags, func(k string) bool { _, ok := f[k]; return ok }) {
+		if n = prev.Need; hasDir && n.Needs != "full" {
+			return fail(exitUsage, "--dir goes with work that changes files (needs full); dispatch %d needs %s", from, n.Needs)
+		}
+	} else if n, err = c.need(f, hasDir); err != nil {
 		return err
 	}
-	v, err := c.m.Enqueue(Request{Agent: pos[0], Title: title, Prompt: prompt, Need: n, Params: params, Priority: f["--priority"], Task: f["--task"], Dir: dir}, c.now)
+	_, keep := f["--keep-session"]
+	v, err := c.m.Enqueue(Request{Agent: pos[0], Title: title, Prompt: prompt, Need: n, Params: params, Priority: f["--priority"], Task: f["--task"], Dir: dir,
+		Tools: tools, Keep: keep, Continue: from}, c.now)
 	if err != nil {
 		return err
 	}
@@ -291,7 +338,7 @@ func (c *cli) enqueue(args []string) error {
 }
 
 func (c *cli) pick(args []string) error {
-	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort", "--dir"}, needFlags...), nil)
+	f, pos, err := flags(args, append([]string{"--agent", "--exclude", "--attempt", "--model", "--effort", "--dir", "--tools"}, needFlags...), []string{"--keep-session"})
 	if err != nil {
 		return err
 	}
@@ -304,6 +351,13 @@ func (c *cli) pick(args []string) error {
 			return err
 		}
 	}
+	_, hasTools := f["--tools"]
+	if hasTools {
+		if err := checkTools(f["--tools"]); err != nil {
+			return err
+		}
+	}
+	_, keep := f["--keep-session"]
 	n, err := c.need(f, hasDir)
 	if err != nil {
 		return err
@@ -312,7 +366,7 @@ func (c *cli) pick(args []string) error {
 	if err != nil {
 		return err
 	}
-	o := PickOpts{Forced: f["--agent"], Attempt: attempt, Params: map[string]string{"model": f["--model"], "effort": f["--effort"]}}
+	o := PickOpts{Tools: hasTools, Keep: keep, Forced: f["--agent"], Attempt: attempt, Params: map[string]string{"model": f["--model"], "effort": f["--effort"]}}
 	if f["--exclude"] != "" {
 		o.Exclude = strings.Split(f["--exclude"], ",")
 	}
@@ -342,6 +396,9 @@ func (c *cli) pick(args []string) error {
 					parts[i] = fmt.Sprintf("%s %+g", k, cd.Parts[k])
 				}
 				what = fmt.Sprintf("%g = %s", cd.Score, strings.Join(parts, ", "))
+			}
+			if cd.Quality != nil {
+				what += fmt.Sprintf("; quality %g", round2(*cd.Quality))
 			}
 			rows = append(rows, []string{cd.Entry, cd.Agent, cd.Pool, strconv.Itoa(cd.Tier), what})
 		}
@@ -414,12 +471,21 @@ func (c *cli) list(args []string) error {
 func (c *cli) showText(v View) {
 	fmt.Fprintf(c.out, "dispatch %d — %s (%s)\n", v.ID, v.Title, v.Status)
 	fmt.Fprintf(c.out, "need: role %s, complexity %d, needs %s", v.Need.Role, v.Need.Complexity, v.Need.Needs)
-	if v.Forced != "" {
+	if v.Forced != "" && v.Continues == 0 {
 		fmt.Fprintf(c.out, ", agent %s chosen by the caller", v.Forced)
 	}
 	fmt.Fprintln(c.out)
 	if v.Dir != "" {
 		fmt.Fprintln(c.out, "directory:", v.Dir)
+	}
+	if v.Tools != "" {
+		fmt.Fprintln(c.out, "tools:", v.Tools)
+	}
+	switch {
+	case v.Continues != 0:
+		fmt.Fprintf(c.out, "goes on with the conversation of dispatch %d (job %d)\n", v.Continues, v.From.Job)
+	case v.Keep:
+		fmt.Fprintln(c.out, "keeps its conversation")
 	}
 	if v.Reason != "" {
 		fmt.Fprintln(c.out, "reason:", v.Reason)

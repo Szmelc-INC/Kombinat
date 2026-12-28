@@ -41,9 +41,30 @@ for p in claude codex gemini; do
   chmod 755 "$root/fakebin/$p"
 done
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access read --model sonnet --effort high
-[[ $out == '-p|--no-session-persistence|--tools||--strict-mcp-config|--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
+[[ $out == '-p|--strict-mcp-config|--no-session-persistence|--tools||--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access full
 [[ $out == *--dangerously-skip-permissions* && $out != *--tools* ]] || fail "claude full flags: $out"
+[[ $out == *'|--strict-mcp-config|'* ]] || fail "claude full must ignore the user's MCP servers: $out"
+# what the worker may add for one job; the other adapters refuse it
+cl() { env PATH="$root/fakebin:$PATH" CLAUDE_CONFIG_DIR="$root/cc" "$ad/claude.sh" "$@"; }
+id=01234567-89ab-4cde-8f01-23456789abcd
+expect 0 cl --mcp-config '{"mcpServers":{"b":{},"a":{}}}' --session-id "$id"
+[[ $out == *"|--session-id|$id|--mcp-config|{"*"|--tools||--allowedTools|mcp__a,mcp__b|" && $out != *no-session* ]] || fail "claude tools and session: $out"
+expect 2 cl --mcp-config '{}'
+expect 2 cl --mcp-config /etc/passwd
+expect 2 cl --session-id ../x
+expect 2 cl --session-id "$id" --resume "$id"
+expect 2 cl --check
+expect 4 cl --resume "$id"
+[[ -z $out && $err == *"is gone"* ]] || fail "a conversation that is gone: $out; $err"
+mkdir -p "$root/cc/projects/x"
+echo '{}' >"$root/cc/projects/x/$id.jsonl"
+expect 0 cl --resume "$id" --check
+[[ -z $out ]] || fail "--check must start nothing: $out"
+expect 0 cl --resume "$id"
+[[ $out == *"|--resume|$id|"* && $out != *no-session* ]] || fail "claude resume: $out"
+expect 2 "$ad/echo.sh" --resume "$id"
+expect 2 "$ad/codex.sh" --mcp-config '{"mcpServers":{"a":{}}}'
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/ollama.sh" --access full --model m
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/gemini.sh" --effort high
 
@@ -55,6 +76,7 @@ expect 0 fl --json agents
 [[ $(jq -r '.agents[0].name' <<<"$out") == echo ]] || fail "default agent: $out"
 [[ $(jq -r '.agents[0].command | join(" ")' <<<"$out") == "$here/adapters/echo.sh --access read" ]] || fail "composed command: $out"
 [[ $(jq -r '.agents[0].adapter' <<<"$out") == echo ]] || fail "worker label: $out"
+[[ $(jq -c '.agents[0].shares_prompts' <<<"$out") == false ]] || fail "a config agent shares nothing by default: $out"
 cfl() {
   local cfg=$1
   shift
@@ -67,6 +89,7 @@ expect 5 bad '{"agents": [{"name": "x", "driver": "ollama", "model": "m", "acces
 expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "command": ["cat"], "tier": "read"}]}'
 expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "model": "--evil", "tier": "read"}]}'
 expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "pass_env": ["OPENAI_API_KEY"]}]}'
+expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "shares_prompts": "true"}]}'
 expect 5 bad '{"discover": {"ollama_url": "http://127.0.0.1:1@evil.example/"}}'
 expect 5 bad '{"meter": {"caps": ["claude=5"]}}'
 expect 0 cfl '{"agents": [{"name": "gone", "command": ["no-such-program-x"], "tier": "read"}]}' --json agents --all
@@ -76,6 +99,7 @@ expect 0 cfl '{"agents": [{"name": "gone", "command": ["no-such-program-x"], "ti
 scan() { (cd "$here" && PATH="$root/fakebin:$PATH" KOMBINAT_DATA="$root/sa" KOMBINAT_CONFIG='{"discover": {"ollama_url": ""}}' "$root/fl" "$@"); }
 expect 0 scan --json scan
 [[ $(jq -r '[.found[].name] | join(",")' <<<"$out") == "claude,claude-full,codex,codex-full,gemini,gemini-full" ]] || fail "scan: $out"
+[[ $(jq -c '[.found[].shares_prompts] | unique' <<<"$out") == '[false]' ]] || fail "scan states shares_prompts: $out"
 [[ $(jq -r '.written' <<<"$out") == false && ! -e $root/sa/discovered.json ]] || fail "scan without --write kept something"
 KOMBINAT_ACTOR=agent-x expect 7 scan scan --write
 [[ ! -e $root/sa/discovered.json ]] || fail "a refused scan --write wrote"
@@ -83,6 +107,11 @@ expect 0 scan scan --write
 [[ $(stat -c %a "$root/sa/discovered.json") == 600 ]] || fail "discovered.json mode"
 expect 0 scan --json agents
 [[ $(jq -r '[.agents[] | "\(.name):\(.source):\(.tier)"] | join(",")' <<<"$out") == "echo:config:read,claude:discovered:read,claude-full:discovered:exec,codex:discovered:read,codex-full:discovered:exec,gemini:discovered:read,gemini-full:discovered:exec" ]] || fail "merged registry: $out"
+[[ $(jq -c '[.agents[].shares_prompts] | unique' <<<"$out") == '[false]' ]] || fail "discovered agents state shares_prompts: $out"
+# a scan kept by an older version has no such field
+jq 'map(del(.shares_prompts))' "$root/sa/discovered.json" >"$root/old.json" && cat "$root/old.json" >"$root/sa/discovered.json"
+expect 0 scan --json show claude
+[[ $(jq -c .shares_prompts <<<"$out") == false ]] || fail "an older scan: $out"
 # config wins a name; disabled hides one
 PATH="$root/fakebin:$PATH" expect 0 cfl '{"registry": {"disabled": ["codex-full"]}, "agents": [{"name": "claude", "command": ["cat"], "tier": "write"}]}' --json agents
 [[ $(jq -r '[.agents[] | select(.name == "claude") | "\(.source):\(.tier)"] | join(",")' <<<"$out") == "config:write" ]] || fail "config must win: $out"
@@ -101,7 +130,7 @@ core_cfg=$("$bin" --json config show fleet)
 for k in registry sources discover probe stats meter gates agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/fl" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
-# kit: a module that ships one agent and one it may not
+# kit: a module that ships agents; what it says about sharing prompts comes from a file
 kit=$root/modules/kit
 mkdir -p "$kit/src" "$kit/locales"
 cat >"$kit/module.json" <<'EOF'
@@ -117,7 +146,11 @@ cat >"$kit/src/cli.sh" <<'EOF'
 #!/bin/sh
 # The core runs a shell entrypoint with POSIX sh: no bashisms here.
 [ "$*" = "--json fleet-agents" ] || exit 2
-printf '[{"name": "kit-cat", "command": ["cat"], "tier": "read", "pool": "kit"}]\n'
+if [ -f shares ]; then
+  cat shares
+else
+  printf '[{"name": "kit-cat", "command": ["cat"], "tier": "read", "pool": "kit"}]\n'
+fi
 EOF
 chmod 755 "$kit/src/cli.sh"
 "$bin" module check >/dev/null 2>&1 || fail "module check: $("$bin" module check 2>&1)"
@@ -134,6 +167,19 @@ caps = ["echo=2/10"]
 EOF
 expect 0 run --json agents
 [[ $(jq -r '[.agents[] | "\(.name):\(.source)"] | join(",")' <<<"$out") == "echo:config,kit-cat:module:kit" ]] || fail "module agent: $out"
+# A module that does not say whether its agent shares prompts: no key, never false.
+[[ $(jq -c '.agents[] | select(.name == "kit-cat") | has("shares_prompts")' <<<"$out") == false ]] || fail "a module's silence is not a statement: $out"
+expect 0 run show kit-cat
+[[ $out == *"shares_prompts:"*"unknown"* ]] || fail "show says unknown: $out"
+printf '[{"name": "kit-open", "command": ["cat"], "tier": "read", "shares_prompts": true}, {"name": "kit-own", "command": ["cat"], "tier": "read", "shares_prompts": false}, {"name": "kit-null", "command": ["cat"], "tier": "read", "shares_prompts": null}]\n' >"$kit/shares"
+expect 0 run --json agents
+[[ $(jq -c '[.agents[] | select(.source == "module:kit") | [.name, .shares_prompts, has("shares_prompts")]]' <<<"$out") == '[["kit-open",true,true],["kit-own",false,true],["kit-null",null,false]]' ]] || fail "a module's statement: $out"
+expect 0 run show kit-open
+grep -q '^shares_prompts: *yes$' <<<"$out" || fail "show says yes: $out"
+printf '[{"name": "kit-odd", "command": ["cat"], "tier": "read", "shares_prompts": "no"}]\n' >"$kit/shares"
+expect 0 run --json agents
+[[ $(jq -r '[.agents[].name] | join(",")' <<<"$out") == echo && $(jq -r '.warnings[0]' <<<"$out") == "module kit:"* ]] || fail "a value that is no boolean skips the list: $out"
+rm "$kit/shares"
 # the worker's own list has only its cat echo: what runs comes from the registry
 printf '[[agents]]\nname = "echo"\ncommand = ["false"]\ntier = "read"\n' >"$root/config/worker.toml"
 
