@@ -27,7 +27,7 @@ const DEFAULTS = [
 
 // The operations with the fields each one takes; provides.api names them as control.<op>.
 const OPS = [
-    'overview' => [],
+    'overview' => ['partial'],
     'unit' => ['action', 'unit'],
     'processes' => [],
     'kill' => ['pid', 'start', 'signal'],
@@ -324,9 +324,23 @@ function units(): array
     return $rows;
 }
 
+// op_overview fails when systemd cannot be asked; with partial it answers the rest and says why in units_error.
 function op_overview(array $req): array
 {
-    return ['root' => root_dir(), 'units' => units(), 'allow' => config()['allow'], 'log_lines' => config()['limits']['log_lines']];
+    $partial = $req['partial'] ?? false;
+    if (!is_bool($partial)) {
+        fail('invalid', 'partial must be true or false');
+    }
+    $out = ['root' => root_dir(), 'units' => [], 'allow' => config()['allow'], 'log_lines' => config()['limits']['log_lines'], 'unit_names' => config()['units']['names']];
+    try {
+        $out['units'] = units();
+    } catch (Failure $e) {
+        if (!$partial) {
+            throw $e;
+        }
+        $out['units_error'] = $e->getMessage();
+    }
+    return $out;
 }
 
 function need_unit(mixed $v): string

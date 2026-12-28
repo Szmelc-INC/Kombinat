@@ -7,7 +7,7 @@ export default async function mount(root, ctx) {
   let gone = false;
   let timer = 0;
   let allow = {};
-  let units = [];
+  let units = []; // names, known without systemd too
   const boxes = { units: h('div'), update: h('div'), debug: h('div'), procs: h('div') };
   root.replaceChildren(h('div.control', {}, boxes.units, h('div.grid2', {}, boxes.update, boxes.debug), boxes.procs));
 
@@ -47,10 +47,10 @@ export default async function mount(root, ctx) {
   // --- services
 
   async function services() {
-    const got = await patient(() => api({ op: 'overview' }));
+    const got = await patient(() => api({ op: 'overview', partial: true }));
     if (gone) return;
     allow = got.allow;
-    units = got.units;
+    units = got.unit_names;
     const act = (action, unit) => async () => {
       await api({ op: 'unit', action, ...(unit ? { unit } : {}) });
       toast(t('sent', { action: t(action), unit: unit ?? t('all') }));
@@ -58,6 +58,11 @@ export default async function mount(root, ctx) {
       await services();
       await processes();
     };
+    const again = button('refresh', async () => { await services(); await processes(); });
+    if (got.units_error) {
+      boxes.units.replaceChildren(panel(t('services'), h('div.body', {}, h('p', {}, status('failed', t('unknown', { units: units.join(', ') }))), h('p.small.mute', {}, got.units_error), h('div.inline', {}, again))));
+      return;
+    }
     boxes.units.replaceChildren(panel(t('services'), table(['unit', 'state', 'pid', 'memory', 'since', 'restarts', ''], got.units.map((u) => h('tr', {},
       h('td', {}, h('b', {}, u.name), h('div.small.mute', {}, u.description)),
       h('td', {}, status(!u.found || u.active === 'failed' ? 'failed' : u.active === 'active' ? 'working' : 'idle', u.found ? `${u.active} (${u.sub})` : t('missing'))),
@@ -65,7 +70,7 @@ export default async function mount(root, ctx) {
       h('td', {}, allow.units && u.found && h('div.inline', {}, u.active === 'active'
         ? [twice('restart', act('restart', u.name), ''), twice('stop', act('stop', u.name))]
         : button('start', act('start', u.name))))))),
-    h('div.inline', {}, allow.units && twice('restart_all', act('restart'), ''), button('refresh', async () => { await services(); await processes(); }))));
+    h('div.inline', {}, allow.units && twice('restart_all', act('restart'), ''), again)));
   }
 
   // --- update from git
@@ -114,7 +119,7 @@ export default async function mount(root, ctx) {
     const out = h('div');
     let report = '';
     const show = (text) => { report = text; out.replaceChildren(h('pre.out', {}, text || t('nothing'))); };
-    const unit = h('select', { 'aria-label': t('unit') }, [...units.map((u) => u.name), 'kombinat-update.service'].map((u) => h('option', { value: u }, u)));
+    const unit = h('select', { 'aria-label': t('unit') }, [...units, 'kombinat-update.service'].map((u) => h('option', { value: u }, u)));
     boxes.debug.replaceChildren(panel(t('debug'), h('div.body', {}, h('div.inline', {},
       button('doctor', async () => {
         const d = await api({ op: 'doctor' });

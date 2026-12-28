@@ -1,7 +1,7 @@
 {
   "name": "control",
   "display_name": "Control panel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The machine room: Kombinat's services, processes, journals, health checks, and updates from git that are built and checked before they replace anything.",
   "depends": [],
   "provides": {

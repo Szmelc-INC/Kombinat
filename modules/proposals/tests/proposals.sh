@@ -148,7 +148,7 @@ prompt=$(wk --json show 1 | jq -r .prompt)
 [[ $prompt == *"<<<DATA feedback"*"Glitch gallery made of the log"* ]] || fail "feedback block"
 [[ $prompt == *"The plain line stays."* && $prompt != *SHOULDNOTLEAK123* ]] || fail "redaction of NOTES.md"
 [[ $prompt != *TOPSECRETVALUE* ]] || fail "a denied file reached the pack"
-[[ $prompt == *"proposals 0.5.0"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
+[[ $prompt == *"proposals 0.5.1"* ]] || fail "module list: $(grep -c . <<<"$prompt") lines"
 if command -v git >/dev/null; then
   [[ $prompt == *"## app ("*"first commit of app"*"A tiny app for the test."* ]] || fail "git repository digest"
   [[ $prompt == *"and project ("* ]] || fail "the prompt asks for no project"

@@ -6,6 +6,8 @@ const RUN_MARKS = { collecting: 'working', thinking: 'working', done: 'done', fa
 const HORIZONS = ['continue', 'new'];
 const EFFORTS = ['S', 'M', 'L', 'XL'];
 const HINTS = ['code', 'research', 'write', 'ops', 'art', 'human'];
+// The categories of config.default.toml; the human may list others, which are shown by name.
+const CATEGORIES = ['upkeep', 'improve', 'build', 'automate', 'research', 'learn', 'security', 'art', 'concept', 'wild'];
 const CHIPS = ['later', 'big', 'exists', 'useless', 'vague', 'risky'];
 const FIELDS = ['title', 'summary', 'why', 'first_step', 'category', 'horizon', 'effort', 'impact', 'agent_hint', 'tags', 'sources', 'project'];
 const PAGE = 100;
@@ -34,10 +36,11 @@ export default async function mount(root, ctx) {
   const cfg = await cli(['config']);
   const isHuman = (actor) => actor === 'local' || cfg.gates.human_actors.includes(actor);
 
+  const categoryName = (c) => (CATEGORIES.includes(c) ? t('category.' + c) : c);
   const option = (value, text, selected) => h('option', { value, selected: value === selected }, text);
   const tabs = h('div.inline', { role: 'group', 'aria-label': t('ui.filter') });
   const category = h('select', { 'aria-label': t('ui.field.category'), onchange: guarded(() => refilter()) },
-    option('', t('ui.category.all'), ''), cfg.categories.map((c) => h('option', { value: c.name, title: c.description }, c.name)));
+    option('', t('ui.category.all'), ''), cfg.categories.map((c) => h('option', { value: c.name, title: c.description }, categoryName(c.name))));
   const grep = h('input.grow', { type: 'search', id: 'filter', maxLength: 200, placeholder: t('ui.search'), 'aria-label': t('ui.search') });
   const list = h('div');
   const runs = h('div');
@@ -132,7 +135,7 @@ export default async function mount(root, ctx) {
       ? h('p.empty', {}, t(filter === 'new' && !category.value && !grep.value.trim() ? 'ui.empty.new' : 'ui.empty'))
       : h('ul.rows', {}, items.map((p) => h('li', {},
         h('button.btn.ghost.pr-row', { type: 'button', 'aria-current': p.id === open ? 'true' : null, onclick: pick(p.id) }, p.title),
-        h('div.inline.pr-meta', {}, (filter === 'all' || unchecked(p)) && mark(p), p.status === 'new' && p.work?.state === 'back' && status('failed', t('ui.work.back')), h('span.badge', {}, p.category),
+        h('div.inline.pr-meta', {}, (filter === 'all' || unchecked(p)) && mark(p), p.status === 'new' && p.work?.state === 'back' && status('failed', t('ui.work.back')), h('span.badge', {}, categoryName(p.category)),
           p.effort && h('span.act', {}, p.effort), p.impact > 0 && h('span.act', {}, t('ui.impact', { n: p.impact })),
           h('span.act', {}, p.proposed_by), p.comments?.length > 0 && h('span.act', {}, t('ui.comments', { n: p.comments.length })), h('span.act', {}, '#' + p.id)))),
       more && h('li', {}, h('button.btn', { type: 'button', onclick: guarded(() => { limit += PAGE; return load(); }) }, t('ui.more'))))));
@@ -157,7 +160,8 @@ export default async function mount(root, ctx) {
   const row = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
   // facts builds a list of pairs; a missing one is left out.
   const facts = (...pairs) => h('dl.facts', {}, pairs.filter(Boolean).flat());
-  const changed = (k, before, after) => row(t('ui.field.' + k), [h('del', {}, value(before)), ' → ', value(after)]);
+  const plain = (k, v) => (k === 'category' ? value(categoryName(v)) : value(v));
+  const changed = (k, before, after) => row(t('ui.field.' + k), [h('del', {}, plain(k, before)), ' → ', plain(k, after)]);
 
   function drawDetails(p) {
     dirty = false;
@@ -195,7 +199,7 @@ export default async function mount(root, ctx) {
   function word(k, v) {
     if (k === 'horizon' || k === 'agent_hint') return t(`ui.${k}.${v}`);
     if (k === 'impact') return `${v}/5`;
-    return value(v);
+    return plain(k, v);
   }
 
   function original(p) {
@@ -271,7 +275,7 @@ export default async function mount(root, ctx) {
     if (p && !cats.includes(p.category)) cats.unshift(p.category);
     const f = {
       title: h('input', { type: 'text', required: true, minLength: 3, maxLength: 120, value: p?.title ?? '', autocomplete: 'off' }),
-      category: h('select', { required: true }, !p && option('', '–', ''), cats.map((c) => option(c, c, p?.category))),
+      category: h('select', { required: true }, !p && option('', '–', ''), cats.map((c) => option(c, categoryName(c), p?.category))),
       summary: area('summary', 2000), why: area('why', 1000), first_step: area('first_step', 500),
       horizon: select('horizon', HORIZONS, true), effort: select('effort', EFFORTS), impact: h('select', {}, option('', '–', ''), [1, 2, 3, 4, 5].map((n) => option(String(n), String(n), String(p?.impact || '')))),
       agent_hint: select('agent_hint', HINTS, true),

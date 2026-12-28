@@ -1,5 +1,5 @@
 # Live terminal
-> The event log grouped by day with filters, one event with its whole payload and the events around it, and a live verbose feed — in a terminal and as a page of the web interface. Version 0.1.0; entrypoints: cli.
+> The event log grouped by day with filters, one event with its whole payload and the events around it, and a live verbose feed — in a terminal and as a page of the web interface. Version 0.1.1; entrypoints: cli.
 
 ## How it works
 - Reads only: the module writes no events and keeps no data. It reads the core's event log through the module bus (`KOMBINAT_BUS`, `DECISIONS.md` 35), so it needs the `events.read` grant; without it every command exits 5 and says how to grant it. The core redacts secret-shaped payload keys before anything is stored; text in summaries and run output is shown as it was logged.

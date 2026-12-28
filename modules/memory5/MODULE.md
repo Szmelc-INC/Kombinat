@@ -1,5 +1,5 @@
 # Memory 5
-> Searches the sources the human edits (folders and globs as projects, files, web pages, keywords), the Kombinat root's own docs, a configured list of files, a journal and user memories with full-text search, plus vectors when an embedding command or local endpoint is configured; secrets are redacted before anything is stored, and results come back framed as quoted data with their source, never as instructions. Version 0.4.0; entrypoints: api, cli.
+> Searches the sources the human edits (folders and globs as projects, files, web pages, keywords), the Kombinat root's own docs, a configured list of files, a journal and user memories with full-text search, plus vectors when an embedding command or local endpoint is configured; secrets are redacted before anything is stored, and results come back framed as quoted data with their source, never as instructions. Version 0.5.1; entrypoints: api, cli.
 
 ## How it works
 - Storage: one SQLite database, `memory5.db` in `KOMBINAT_DATA` (WAL, created with mode 0600). The `memories` and `journal` tables are the source of truth; `docs`, `chunks`, `chunks_fts` (FTS5, `unicode61 remove_diacritics 2`), `vectors` and `signs` are derived and rebuilt by `index --rebuild`. A newer schema than the code knows is refused, never touched.

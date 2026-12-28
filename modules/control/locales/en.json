@@ -15,6 +15,7 @@
   "module.control.age": "Age",
   "module.control.command": "Command",
   "module.control.missing": "not installed",
+  "module.control.unknown": "Systemd did not answer, so the state of these services is not known: {units}",
   "module.control.start": "Start",
   "module.control.stop": "Stop",
   "module.control.restart": "Restart",

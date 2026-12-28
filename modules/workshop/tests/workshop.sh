@@ -111,6 +111,11 @@ has "$out" alpha
 [[ $(j list | jq -r '.data.plugins[] | select(.name == "linky") | .problem') == "src/link is not a plain file" ]] || fail "a link must be reported"
 expect 0 run show alpha
 has "$out" "Does alpha things."
+# what a plugin calls itself in each language, installed or not; the manifest's words stay
+want='["Plugin alpha",{"en":{"title":"Plugin alpha","description":"Does alpha things."},"pl":{"title":"Wtyczka","description":"Opis."}}]'
+[[ $(j list | jq -c '.data.plugins[] | select(.name == "alpha") | [.title, .names]') == "$want" ]] || fail "names in the catalog"
+[[ $(j show alpha | jq -c '.data.plugin | [.title, .names]') == "$want" ]] || fail "names in show"
+[[ $(j list | jq -r '.data.plugins[] | select(.name == "workshop") | .names.pl.title') == "$(jq -r '."module.workshop.title"' "$here/locales/pl.json")" ]] || fail "names of a local module"
 
 # install: dependencies first, off by default, no links, no twins
 expect 4 run install beta
@@ -159,6 +164,11 @@ logged workshop.remove
 # drafts: create, edit, check, apply
 expect 0 run create gadget "My gadget" "Does one thing." --title-pl "Gadżet" --description-pl "Robi jedno."
 logged workshop.create
+[[ $(j drafts | jq -r '.data.drafts[0].names.pl.title') == Gadżet ]] || fail "names of a draft"
+pack=$(j read gadget locales/pl.json | jq -r .data.content)
+expect 0 run write gadget locales/pl.json 'not json'
+[[ $(j drafts | jq -c '.data.drafts[0].names | keys') == '["en"]' ]] || fail "a damaged pack must add nothing"
+expect 0 run write gadget locales/pl.json "$pack"
 expect 4 run create alpha "x" "y"
 expect 4 run create gadget "x" "y"
 expect 2 run create gizmo "<b>" "y"

@@ -1,7 +1,7 @@
 {
   "name": "workshop",
   "display_name": "Workshop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "The plugin manager: install, update and remove plugins from the plugins repository, create and edit your own, export and import module archives, and contribute plugins as pull requests that a human reviews.",
   "depends": [],
   "provides": {

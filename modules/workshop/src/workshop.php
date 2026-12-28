@@ -38,6 +38,7 @@ const OPS = [
     'export' => ['name'],
     'import' => ['file'],
 ];
+const LOCALES = ['en', 'pl'];
 const REQUIRED = ['name', 'path', 'content', 'title', 'description', 'file'];
 // Fields of REQUIRED that one op may leave out.
 const MAY_OMIT = ['contribute' => ['title'], 'sync' => ['name']];
@@ -218,6 +219,34 @@ function row(string $name, array $man): array
     return ['name' => $name, 'title' => $s('display_name') ?: $name, 'version' => version($man), 'description' => $s('description'), 'depends' => $list($man['depends'] ?? []), 'entrypoints' => $ep];
 }
 
+// names reads what a plugin calls itself in each language: [locale => [title, description]], from
+// the text of its language packs. The interface shows these; title and description of a row stay
+// the manifest's. A damaged pack or a missing text adds nothing.
+function names(string $name, array $packs): array
+{
+    $out = [];
+    foreach ($packs as $locale => $raw) {
+        $doc = json_decode((string) $raw, true, 32);
+        foreach (['title', 'description'] as $k) {
+            $v = is_array($doc) ? $doc["module.$name.$k"] ?? null : null;
+            if (is_string($v) && $v !== '') {
+                $out[$locale][$k] = substr($v, 0, 1000);
+            }
+        }
+    }
+    return $out ? ['names' => $out] : [];
+}
+
+// packs picks the language packs out of a file set: [locale => text].
+function packs(array $files): array
+{
+    $out = [];
+    foreach (LOCALES as $l) {
+        $out[$l] = $files["locales/$l.json"]['data'] ?? '';
+    }
+    return $out;
+}
+
 // remote finds one plugin of the repository: [commit, tree or null].
 function remote(string $name): array
 {
@@ -243,23 +272,31 @@ function rows(string $commit): array
 {
     $cat = catalog($commit);
     $want = [];
+    $texts = [];
     foreach ($cat as $name => $tree) {
+        foreach (LOCALES as $l) {
+            $f = $tree["locales/$l.json"] ?? null;
+            if ($f !== null && $f[2] <= config()['limits']['file_max_bytes']) {
+                $texts[$name][$l] = $f[1];
+            }
+        }
         if (isset($tree['module.json']) && $tree['module.json'][2] <= 65536) {
             $want[$name] = $tree['module.json'][1];
         }
     }
-    $data = blobs($want);
+    $data = blobs(array_merge(array_values($want), ...array_values(array_map('array_values', $texts))));
     $all = installed();
     $rows = [];
     foreach ($cat as $name => $tree) {
         $man = isset($want[$name]) ? json_decode($data[$want[$name]], true, 32) : null;
-        $r = shipped(row($name, is_array($man) ? $man : []) + ['origin' => 'repository'] + state($name, digest($tree), $all), true);
+        $r = shipped(row($name, is_array($man) ? $man : []) + names($name, array_map(static fn (string $id): string => $data[$id], $texts[$name] ?? [])) + ['origin' => 'repository'] + state($name, digest($tree), $all), true);
         $why = is_array($man) ? tree_problem($tree) : 'module.json is missing or damaged';
         $rows[$name] = $why === '' ? $r : $r + ['problem' => $why];
     }
     foreach (scandir(modules_dir()) as $name) {
         if (!isset($rows[$name]) && preg_match(NAME_RE, $name) && is_dir(local_dir($name))) {
-            $rows[$name] = shipped(row($name, manifest(local($name) ?? [])) + ['origin' => 'local'] + state($name, null, $all), false);
+            $files = local($name) ?? [];
+            $rows[$name] = shipped(row($name, manifest($files)) + names($name, packs($files)) + ['origin' => 'local'] + state($name, null, $all), false);
         }
     }
     ksort($rows, SORT_STRING);
@@ -286,7 +323,7 @@ function op_show(array $req): array
     if ($files === null) {
         fail('not_found', "no plugin $name in the repository or the modules directory");
     }
-    return ['plugin' => shipped(row($name, manifest($files)) + ['origin' => $tree === null ? 'local' : 'repository'] + state($name, $tree === null ? null : digest($tree), installed()), $tree !== null) + [
+    return ['plugin' => shipped(row($name, manifest($files)) + names($name, packs($files)) + ['origin' => $tree === null ? 'local' : 'repository'] + state($name, $tree === null ? null : digest($tree), installed()), $tree !== null) + [
         'commit' => $tree === null ? '' : $commit,
         'record' => installed()[$name] ?? null,
         'draft' => is_dir(draft_dir($name)),
@@ -605,7 +642,11 @@ function op_drafts(array $req): array
     foreach (is_dir(data_dir() . '/drafts') ? scandir(data_dir() . '/drafts') : [] as $name) {
         if (preg_match(NAME_RE, $name) && is_dir(draft_dir($name) . '/files')) {
             $man = json_decode((string) @file_get_contents(draft_dir($name) . '/files/module.json'), true, 32);
-            $rows[] = row($name, is_array($man) ? $man : []) + meta($name);
+            $texts = [];
+            foreach (LOCALES as $l) {
+                $texts[$l] = (string) @file_get_contents(draft_dir($name) . "/files/locales/$l.json");
+            }
+            $rows[] = row($name, is_array($man) ? $man : []) + names($name, $texts) + meta($name);
         }
     }
     return ['drafts' => $rows];

@@ -120,6 +120,12 @@ export default async function mount(root, ctx) {
     return st.gate;
   }
 
+  // note says in the reader's language what status could not find out; the reason itself stays as it came.
+  function note(n) {
+    if (n === 'no module bus: approved proposals not counted') return t('ui.note.bus');
+    return n.startsWith('proposals: ') ? t('ui.note.proposals', { why: n.slice(11) }) : n;
+  }
+
   function drawTop() {
     const kpi = (n, label) => h('div.kpi', {}, h('b', {}, String(n)), h('span', {}, label));
     top.replaceChildren(
@@ -135,7 +141,7 @@ export default async function mount(root, ctx) {
           })),
         st.waiting > 0 && h('p.small', {}, t('ui.waiting', { n: st.waiting })),
         st.for_human?.length > 0 && h('p.small.mute', {}, t('ui.forhuman', { ids: st.for_human.map((n) => '#' + n).join(', ') })),
-        (st.notes ?? []).map((n) => h('p.small.sc-bad', {}, n)))),
+        (st.notes ?? []).map((n) => h('p.small.sc-bad', {}, note(n))))),
       h('div.kpis', {}, kpi(st.counts.planned, t('ui.state.planned')), kpi(st.counts.held, t('ui.state.held')),
         kpi(st.sends.in_flight + st.sends.waiting_stamp, t('ui.running')), kpi(`${st.sends.today}/${st.pace.per_day}`, t('ui.today')),
         kpi(st.next_due ? short(st.next_due).slice(5) : '–', t('ui.next'))));

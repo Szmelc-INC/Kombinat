@@ -27,6 +27,8 @@
   "module.schedule.ui.empty.open": "No open slots. Approve a proposal, then plan.",
   "module.schedule.ui.finished": "Finished",
   "module.schedule.ui.forhuman": "Left for you, never planned: proposals {ids}",
+  "module.schedule.ui.note.bus": "This module may not ask the others, so approved proposals are not counted.",
+  "module.schedule.ui.note.proposals": "Approved proposals are not counted: {why}",
   "module.schedule.ui.hint": "Kind of work",
   "module.schedule.ui.history": "History",
   "module.schedule.ui.hold": "Hold",
