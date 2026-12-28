@@ -15,6 +15,7 @@
   "module.control.age": "Wiek",
   "module.control.command": "Polecenie",
   "module.control.missing": "nie zainstalowana",
+  "module.control.unknown": "Systemd nie odpowiedział, więc stan tych usług nie jest znany: {units}",
   "module.control.start": "Uruchom",
   "module.control.stop": "Zatrzymaj",
   "module.control.restart": "Restartuj",

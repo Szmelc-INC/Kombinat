@@ -1,5 +1,5 @@
 # Workshop
-> The plugin manager: plugins from the plugins repository, your own plugins as drafts, and contributions as pull requests that a human reviews. Version 0.4.0; entrypoints: api, cli.
+> The plugin manager: plugins from the plugins repository, your own plugins as drafts, and contributions as pull requests that a human reviews. Version 0.4.1; entrypoints: api, cli.
 
 ## How it works
 - Repository: `repo.slug` holds one directory per plugin under `repo.dir`, in the Ultimate Module Format. The workshop keeps a bare clone in `KOMBINAT_DATA/repo.git` and reads plugins out of it as data; there is no index file, so adding a plugin only adds files. `list` works on the last fetch; `refresh` fetches.
@@ -12,7 +12,7 @@
 - Archives (`DECISIONS.md` 33): `export NAME` writes any module of the modules directory as `KOMBINAT_DATA/exports/NAME-VERSION-TIME.tar.gz` (mode 0600): one directory `NAME/` of plain files, fixed times and owners, its data in `KOMBINAT_DATA` left behind; credential-shaped text and home paths come back as warnings. `import FILE` (an absolute path) reads the archive without unpacking it on disk: only plain files and directories under one valid name, no links, devices or extended headers, decompression capped at `limits.*`; then the same checks as `install`, and the module lands off and recorded as the workshop's own (`own`), so `remove` takes it to the trash. Only the actors in `gates.import_actors` (the humans' interfaces) may import; anyone else gets `forbidden` before anything is read (R38). Archives from `export` or `tar --format=ustar` work; GNU long-name entries do not.
 - Input: the `api` entrypoint (`src/api.php`) reads one JSON request on stdin, `{"op": "OP", ...fields}`; the `cli` entrypoint (`src/cli.php`) turns `VERB ARGS` into the same request. Both run the one handler in `src/workshop.php`.
 - Operations (`provides.api` lists them as `workshop.OP`):
-  - `catalog` — optional `refresh`, `query`; answers `{repo, commit, refreshed_at, plugins}`.
+  - `catalog` — optional `refresh`, `query`; answers `{repo, commit, refreshed_at, plugins}`. A plugin's `title` and `description` are its manifest's; `names` (also in `show` and `drafts`) holds them by language, `{en: {title, description}, pl: {...}}`, from its own language packs as far as they have them. The page shows `names` in the reader's language.
   - `show` — `name`; answers `{plugin}` with its files and `MODULE.md`.
   - `install` — `name`. `update`, `remove`, `apply` — `name`, optional `overwrite` (a copy changed by hand goes to the trash).
   - `create` — `name`, `title`, `description`, optional `title_pl`, `description_pl`, `lang` (`shell` or `php`). `fork` — `name`, optional `from` (`repository` or `local`). Both answer like `files`.
@@ -25,7 +25,7 @@
 - Events: one per change, subject `plugin/NAME`: `workshop.install`, `workshop.update`, `workshop.remove`, `workshop.create`, `workshop.fork`, `workshop.write`, `workshop.unlink`, `workshop.rebase`, `workshop.apply`, `workshop.discard`, `workshop.export`, `workshop.import`, `workshop.contribute` (also for `sync`, with `via: sync`). Payloads carry names, versions, paths and commits, never file contents. Reads emit nothing of their own.
 - Mesh: `POST /api/modules/workshop/run` with `{"entrypoint": "api", "stdin": "REQUEST"}` or `kombinat module run workshop -- VERB ARGS`.
 - Page (`ui/page.js`, `ui/page.css`): a tab in the web interface with the plugins, the drafts with an editor, and the contributions.
-- Limits of 0.4.0: the core remembers enabled states by name, so disable a plugin before removing it. Every holder of an API token may still install and contribute; only import is gated. Enabling only a bare template is a core lifecycle gate and waits for policies (queue R25). The first 4 KiB of every answer land in the append-only log.
+- Limits of 0.4.1: the core remembers enabled states by name, so disable a plugin before removing it. Every holder of an API token may still install and contribute; only import is gated. Enabling only a bare template is a core lifecycle gate and waits for policies (queue R25). The first 4 KiB of every answer land in the append-only log.
 - Tests: `tests/workshop.sh` (run by `make modules-test`), against a local repository and a stand-in `gh`.
 
 ## Configuration

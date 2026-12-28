@@ -80,6 +80,7 @@ newer() { commit "$1" && git -C "$work" reset --quiet --hard "$one"; }
 cat >"$fake/systemctl" <<EOF
 #!/usr/bin/env bash
 printf 'systemctl %s\n' "\$*" >>"$root/calls"
+[[ ! -e "$root/no-bus" ]] || { echo 'Failed to connect to bus' >&2; exit 1; }
 case "\$2" in
   show)
     printf 'Id=kombinat.service\nDescription=The core\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nActiveEnterTimestamp=@1700000000\nMainPID=4242\nNRestarts=3\nMemoryCurrent=1048576\n\n'
@@ -151,6 +152,18 @@ has "$(tail -1 "$root/calls")" "restart kombinat.service kombinat-web.service"
 expect 3 run restart sshd.service
 expect 2 run stop --now
 expect 3 run logs sshd.service
+
+# without systemd the overview fails, and with partial it answers the rest
+touch "$root/no-bus"
+expect 6 run status
+has "$err" "Failed to connect to bus"
+expect 6 api '{"op":"overview"}'
+expect 0 api '{"op":"overview","partial":true}'
+[[ $(jq -c '[.data.units, .data.units_error, .data.unit_names, .data.allow.kill]' <<<"$out") == '[[],"systemctl show: Failed to connect to bus",["kombinat.service","kombinat-web.service"],true]' ]] || fail "partial overview: $out"
+expect 2 api '{"op":"overview","partial":1}'
+rm "$root/no-bus"
+expect 0 api '{"op":"overview","partial":true}'
+[[ $(jq -c '[(.data.units | length), .data.units_error]' <<<"$out") == '[2,null]' ]] || fail "overview: $out"
 
 # processes: only those of the units and of programs under the root
 mkdir -p "$root/sleeper"

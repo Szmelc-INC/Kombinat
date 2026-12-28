@@ -5,7 +5,7 @@ const MARKS = { update: 'needs', modified: 'risk', broken: 'failed', installed: 
 const PR_MARKS = { open: 'working', merged: 'done', closed: 'idle' };
 
 export default async function mount(root, ctx) {
-  const { h, t, api, status, panel, guarded, when, toast } = ctx;
+  const { h, t, api, status, panel, guarded, when, toast, lang } = ctx;
   let view = 'plugins';
   let seq = 0; // a newer load makes an older answer stale
   let dirty = false; // unsaved typing in the editor
@@ -13,6 +13,9 @@ export default async function mount(root, ctx) {
   const details = h('div.workshop-edit');
   const tabs = h('div.inline');
   root.replaceChildren(tabs, h('div.grid2', {}, list, details));
+
+  // own gives a plugin's title or description in the reader's language, from its own language pack.
+  const own = (p, key) => p.names?.[lang]?.[key] ?? p[key];
 
   // leave refuses to drop unsaved typing.
   function leave() {
@@ -61,11 +64,11 @@ export default async function mount(root, ctx) {
     const rows = h('div');
     const draw = () => {
       const q = query.trim().toLowerCase();
-      const found = got.plugins.filter((p) => !q || `${p.name} ${p.title} ${p.description}`.toLowerCase().includes(q));
+      const found = got.plugins.filter((p) => !q || `${p.name} ${p.title} ${p.description} ${own(p, 'title')} ${own(p, 'description')}`.toLowerCase().includes(q));
       rows.replaceChildren(found.length === 0 ? h('p.empty', {}, t('empty')) : h('ul.rows', {}, found.map((p) => {
         const s = p.problem ? 'broken' : p.state;
         return h('li', {}, status(MARKS[s] ?? 'idle', t('state.' + s)),
-          pick(p.title, p.name === open, async () => { open = p.name; draw(); await plugin(p.name); }),
+          pick(own(p, 'title'), p.name === open, async () => { open = p.name; draw(); await plugin(p.name); }),
           h('span.act', {}, p.copy && p.copy !== 'same' ? `${p.version} · ${t('copy.' + p.copy)}` : p.version));
       })));
     };
@@ -115,9 +118,9 @@ export default async function mount(root, ctx) {
       }));
     }
     details.replaceChildren(
-      panel(p.title, h('div.body', {},
+      panel(own(p, 'title'), h('div.body', {},
         h('div.inline', {}, status(MARKS[p.state] ?? 'idle', t('state.' + p.state)), h('b', {}, `${p.name} ${p.version}`)),
-        h('p', {}, p.description),
+        h('p', {}, own(p, 'description')),
         p.depends.length > 0 && h('p.small.mute', {}, t('depends', { names: p.depends.join(', ') })),
         p.copy && h('p.small.mute', {}, t('copy', { version: p.repo_version || '-', state: t('copy.' + p.copy) })),
         h('div.inline', {}, actions))),
@@ -137,7 +140,7 @@ export default async function mount(root, ctx) {
     const lang = h('select', { 'aria-label': t('field.lang') }, ['shell', 'php'].map((v) => h('option', { value: v }, v)));
     list.replaceChildren(
       panel(`${t('view.drafts')}: ${got.length}`, got.length === 0 ? h('p.empty', {}, t('empty')) : h('ul.rows', {}, got.map((d) =>
-        h('li', {}, pick(d.title, d.name === draftName, async () => { leave(); await draft(d.name); }), h('span.act', {}, d.name), h('span.act', {}, d.version))))),
+        h('li', {}, pick(own(d, 'title'), d.name === draftName, async () => { leave(); await draft(d.name); }), h('span.act', {}, d.name), h('span.act', {}, d.version))))),
       panel(t('create'), h('form.form.body', { onsubmit: guarded(async () => {
         leave();
         const ask = { op: 'create', lang: lang.value };

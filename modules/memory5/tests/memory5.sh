@@ -15,6 +15,7 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export KOMBINAT_ROOT=$root NO_COLOR=1
 unset KOMBINAT_EVENTS KOMBINAT_CONFIG KOMBINAT_DATA
+diff <(jq -r 'keys[]' "$here/locales/en.json") <(jq -r 'keys[]' "$here/locales/pl.json") >/dev/null || fail "language packs differ"
 cli() { php -f "$here/src/cli.php" -- "$@"; }
 api() { php -f "$here/src/api.php"; }
 

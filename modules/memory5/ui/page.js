@@ -15,6 +15,9 @@ export default async function mount(root, ctx) {
     }) }, q, source, h('button.btn.primary', { type: 'submit' }, t('ui.find'))),
     h('div.grid2', {}, results, side), sources);
 
+  // The outcome of an index run or of reading one source; a word this page does not know is shown as it is.
+  const outcome = (s) => (['complete', 'partial', 'busy'].includes(s) ? t('ui.run.' + s) : s ?? '');
+
   function draw(found) {
     results.replaceChildren(panel(`${t('ui.results')}: ${found.results.length}`, found.results.length === 0
       ? h('p.empty', {}, t('ui.nothing'))
@@ -41,10 +44,10 @@ export default async function mount(root, ctx) {
       panel(t('ui.index'), h('div.body', {}, h('dl.facts', {},
         row(t('ui.source.file'), st.docs.file), row(t('ui.chunks'), st.chunks),
         row(t('ui.vectors'), st.vectors.enabled ? `${st.vectors.stored} (${st.vectors.model})` : t('ui.off')),
-        row(t('ui.indexed'), st.last_index_at ? `${when(st.last_index_at)} ${st.last_index_status ?? ''}` : '–')),
+        row(t('ui.indexed'), st.last_index_at ? `${when(st.last_index_at)} ${outcome(st.last_index_status)}` : '–')),
       h('button.btn', { type: 'button', onclick: guarded(async () => {
         const done = await api({ action: 'index' });
-        toast(`${t('ui.index')}: ${done.status ?? 'ok'}`);
+        toast(`${t('ui.index')}: ${outcome(done.status ?? 'ok')}`);
         await load();
         await refresh();
       }) }, t('ui.reindex')))),
@@ -93,7 +96,7 @@ export default async function mount(root, ctx) {
       await loadSources();
     }, '.danger');
     return h('article', {},
-      h('div.inline', {}, h('b', {}, src.id), h('span.small.mute.mono', {}, `${src.origin} · ${src.kind} · ${src.every ?? '–'} · ${src.docs} ${t('ui.src.docs')} · ${src.status}${src.next_due_at ? ' · ' + when(src.next_due_at) : ''}`)),
+      h('div.inline', {}, h('b', {}, src.id), h('span.small.mute.mono', {}, `${src.origin} · ${src.kind} · ${src.every ?? '–'} · ${src.docs} ${t('ui.src.docs')} · ${outcome(src.status)}${src.next_due_at ? ' · ' + when(src.next_due_at) : ''}`)),
       h('div.mono.small', {}, src.target),
       src.about && h('p.small', {}, src.about),
       src.note && h('p.small.mute', {}, src.note),

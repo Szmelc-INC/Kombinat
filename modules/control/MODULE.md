@@ -1,5 +1,5 @@
 # Control panel
-> The machine room: Kombinat's systemd user services, its processes, journals, health checks, and updates from git. Version 0.1.0; entrypoints: api, cli.
+> The machine room: Kombinat's systemd user services, its processes, journals, health checks, and updates from git. Version 0.1.1; entrypoints: api, cli.
 
 ## How it works
 - Services: only the units in `units.names`. `overview` reads them; `unit` hands start, stop or restart to systemd as a transient unit one second later, so the answer gets out before the core itself goes down. A stopped core or web server comes back with `systemctl --user start UNIT`.
@@ -8,7 +8,7 @@
 - Update: `update_check` fetches and compares. `update` starts `src/update.sh` as the unit `kombinat-update.service`, which outlives the core: it exports the new commit beside the checkout, builds the core and every module program that is in `bin/` already, and validates all modules. Only then it fast-forwards the checkout, swaps the programs by rename and restarts the active units. A commit that does not build or validate changes nothing. On another branch, with changed files or with own commits it refuses. `rebuild` does the same for the current commit. `update_status` answers the state and the log.
 - Input: the `api` entrypoint (`src/api.php`) reads one JSON request on stdin, `{"op": "OP", ...fields}`; the `cli` entrypoint (`src/cli.php`) turns `VERB ARGS` into the same request. Both run the one handler in `src/control.php`. Programs run by argv, never through a shell.
 - Operations (`provides.api` lists them as `control.OP`):
-  - `overview`; answers `{root, units, allow, log_lines}`.
+  - `overview` — optional `partial`; answers `{root, units, allow, log_lines, unit_names}`. When systemd cannot be asked it fails with `system` or `config`; with `partial` true it answers with empty `units` and the reason in `units_error`, so the page still shows processes, updates and checks.
   - `unit` — `action` (`start`, `stop`, `restart`), optional `unit` (all units without it).
   - `processes`; `kill` — `pid`, optional `start`, `signal` (`TERM`, `INT`, `HUP`, `KILL`).
   - `logs` — `unit`, optional `lines`. `doctor`; answers `{ok, checks}`. `cache_clear`.
@@ -17,7 +17,7 @@
 - Events: `control.unit`, `control.kill`, `control.update`, `control.cache`, one per action. Reads emit nothing of their own.
 - Mesh: `POST /api/modules/control/run` with `{"entrypoint": "api", "stdin": "REQUEST"}` or `kombinat module run control -- VERB ARGS`.
 - Page (`ui/page.js`, `ui/page.css`): a tab in the web interface, which opens it with F9.
-- Limits of 0.1.0: Linux with a systemd user session. Every holder of an API token may use it until the core passes the actor to modules (issue 17); switch single powers off under `allow`. The first 4 KiB of every answer, journal text too, land in the append-only log (issue 22). Units are not installed here (queue row R33).
+- Limits of 0.1.1: Linux with a systemd user session. Every holder of an API token may use it until the core passes the actor to modules (issue 17); switch single powers off under `allow`. The first 4 KiB of every answer, journal text too, land in the append-only log (issue 22). Units are not installed here (queue row R33).
 - Tests: `tests/control.sh` (run by `make modules-test`), with stand-ins for systemd and a local repository.
 
 ## Configuration

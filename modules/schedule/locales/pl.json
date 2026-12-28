@@ -27,6 +27,8 @@
   "module.schedule.ui.empty.open": "Brak otwartych pozycji. Zatwierdź propozycję i zaplanuj.",
   "module.schedule.ui.finished": "Zakończono",
   "module.schedule.ui.forhuman": "Zostawione dla ciebie, bez planowania: propozycje {ids}",
+  "module.schedule.ui.note.bus": "Ten moduł nie może pytać innych, więc zatwierdzone propozycje nie są policzone.",
+  "module.schedule.ui.note.proposals": "Zatwierdzone propozycje nie są policzone: {why}",
   "module.schedule.ui.hint": "Rodzaj pracy",
   "module.schedule.ui.history": "Historia",
   "module.schedule.ui.hold": "Wstrzymaj",
