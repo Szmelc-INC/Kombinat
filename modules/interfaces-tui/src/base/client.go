@@ -213,12 +213,13 @@ type ApprovalDoc struct {
 
 // Run is the result of one module run.
 type Run struct {
-	Status   string `json:"status"`
-	ExitCode int    `json:"exit_code"`
-	Duration int64  `json:"duration_ms"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	Error    string `json:"error"`
+	Status    string `json:"status"`
+	ExitCode  int    `json:"exit_code"`
+	Duration  int64  `json:"duration_ms"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	Truncated bool   `json:"truncated"`
+	Error     string `json:"error"`
 }
 
 // Modules lists every module.

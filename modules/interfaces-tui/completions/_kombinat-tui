@@ -18,8 +18,8 @@ if (( CURRENT == 2 )) && [[ $words[2] != -* ]]; then
   return
 fi
 case $words[2] in
-  open) compadd -- home inbox work modules log config --lang --json --no-color --root --help ;;
-  snapshot) compadd -- home inbox work modules log config --lang --width --height --json --no-color --root --help ;;
+  open) compadd -- home inbox work modules log config proposals schedule --lang --json --no-color --root --help ;;
+  snapshot) compadd -- home inbox work modules log config proposals schedule --lang --width --height --json --no-color --root --help ;;
   greet) compadd -- --lang --json --no-color --root --help ;;
   status) compadd -- --json --no-color --root --help ;;
   keys) compadd -- --lang --json --no-color --root --help ;;

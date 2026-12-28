@@ -77,10 +77,14 @@ type tab struct {
 }
 
 func (m *Model) tabs() []tab {
+	// On a narrow screen the brand goes first, then the names get shorter, all to one length.
+	x, cut := m.brand(), 20
+	for cut > 1 && m.tabsWidth(cut) > m.w-x {
+		cut--
+	}
 	var out []tab
-	x := len("KOMBINAT") + 2
 	for i, p := range base.Places {
-		label := fmt.Sprintf(" %d %s ", i+1, m.t.T("place."+p))
+		label := fmt.Sprintf(" %d %s ", i+1, ansi.Truncate(m.t.T("place."+p), cut, ""))
 		w := ansi.StringWidth(label)
 		out = append(out, tab{p, label, x, x + w})
 		x += w
@@ -88,10 +92,27 @@ func (m *Model) tabs() []tab {
 	return out
 }
 
+func (m *Model) tabsWidth(cut int) (n int) {
+	for _, p := range base.Places {
+		n += 4 + min(cut, ansi.StringWidth(m.t.T("place."+p)))
+	}
+	return
+}
+
+// brand is the width of the name before the tabs; 0 where the tabs need the room.
+func (m *Model) brand() int {
+	if n := len("KOMBINAT") + 2; m.tabsWidth(20) <= m.w-n {
+		return n
+	}
+	return 0
+}
+
 // View draws one frame of exactly m.h lines, none wider than m.w.
 func (m *Model) View() string {
 	var head strings.Builder
-	head.WriteString(m.st.bold.Render("KOMBINAT") + "  ")
+	if m.brand() > 0 {
+		head.WriteString(m.st.bold.Render("KOMBINAT") + "  ")
+	}
 	for _, tb := range m.tabs() {
 		switch {
 		case tb.place == m.place:
@@ -139,10 +160,26 @@ func (m *Model) footer() string {
 		return m.st.accent.Render("■ " + m.toast)
 	}
 	hint := "hint." + m.place
-	if m.mode == modeDoc {
-		hint = [...]string{"hint.doc", "hint.doc.task", "hint.doc.approval"}[m.docKind]
+	switch m.mode {
+	case modeDoc:
+		hint = [...]string{"hint.doc", "hint.doc.task", "hint.doc.approval", "hint.doc", "hint.doc"}[m.docKind]
+	case modeForm:
+		if hint = "hint.form"; m.form.preview != nil {
+			hint = "hint.form.ideas"
+		}
+	case modeArea:
+		hint = "hint.area"
 	}
 	s := m.t.T(hint)
+	if m.mode == modeDoc {
+		var acts []string
+		for _, a := range m.acts() {
+			acts = append(acts, a.key+" "+m.t.T(a.text))
+		}
+		if len(acts) > 0 {
+			s = strings.Join(append(acts, m.t.T("hint.back")), "  ")
+		}
+	}
 	if m.filter != "" && m.mode == modeList {
 		s = m.t.T("filtered", "text", base.Line(m.filter)) + " · " + s
 	}
@@ -153,6 +190,12 @@ func (m *Model) body() []string {
 	mode := m.mode
 	if mode == modePalette || mode == modePrompt {
 		mode = m.back
+	}
+	switch {
+	case mode == modeForm && m.form != nil:
+		return m.drawForm()
+	case mode == modeArea:
+		return append([]string{m.st.bold.Render(base.Line(m.areaTitle)), ""}, strings.Split(m.area.View(), "\n")...)
 	}
 	if mode == modeDoc {
 		return append([]string{m.st.bold.Render(m.docTitle), ""}, strings.Split(m.doc.View(), "\n")...)
@@ -201,6 +244,26 @@ func (m *Model) body() []string {
 	case "log":
 		events := m.shownEvents()
 		return m.list(len(events), m.t.T("empty.log"), func(i int) (string, lipgloss.Style) { return m.eventRow(events[i]) })
+	case "proposals", "schedule":
+		if !base.Running(m.modules, m.place) {
+			return []string{m.st.mute.Render(m.t.T("needs", "name", m.place))}
+		}
+		if m.prop.status == nil && m.place == "proposals" || m.sched.status == nil && m.place == "schedule" {
+			if why := m.fault[m.place]; why != "" {
+				return m.wrap(strings.Fields(why), " ", m.st.bad.Render)
+			}
+			return []string{m.st.mute.Render(m.t.T("loading"))}
+		}
+		empty, row := "slot.empty", m.slotRow
+		if m.place == "proposals" {
+			empty, row = "prop.empty", m.proposalRow
+			if m.prop.filter == "new" && m.filter == "" {
+				empty = "prop.empty.new"
+			}
+		} else if m.sched.filter == "open" && m.filter == "" {
+			empty = "slot.empty.open"
+		}
+		return append(m.head(), m.list(m.rows(), m.t.T(empty), row)...)
 	case "config":
 		if m.config == "" {
 			return nil
@@ -245,15 +308,32 @@ func cells(pairs ...any) string {
 
 // top is the first row a list shows: the window follows the cursor.
 func (m *Model) top() int {
-	return max(0, min(m.at()-m.bodyHeight()/2, m.rows()-m.bodyHeight()))
+	return max(0, min(m.at()-m.listHeight()/2, m.rows()-m.listHeight()))
 }
+
+// head is what a place shows above its list; a very low screen has room for the list only.
+func (m *Model) head() []string {
+	var out []string
+	switch m.place {
+	case "proposals":
+		out = m.proposalsHead()
+	case "schedule":
+		out = m.scheduleHead()
+	}
+	if m.bodyHeight()-len(out) < 4 {
+		return nil
+	}
+	return out
+}
+
+func (m *Model) listHeight() int { return max(1, m.bodyHeight()-len(m.head())) }
 
 func (m *Model) list(n int, empty string, row func(int) (string, lipgloss.Style)) []string {
 	if n == 0 {
 		return []string{m.st.mute.Render(empty)}
 	}
 	var out []string
-	for i := m.top(); i < n && len(out) < m.bodyHeight(); i++ {
+	for i := m.top(); i < n && len(out) < m.listHeight(); i++ {
 		s, st := row(i)
 		s = ansi.Truncate(" "+s, max(1, m.w), "…")
 		if i == m.at() {

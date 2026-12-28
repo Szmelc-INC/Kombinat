@@ -8,7 +8,7 @@ enabled = false
 [ui]
 # string — language: "en" or "pl".
 locale = "en"
-# string — the first place shown: home, inbox, work, modules, log or config.
+# string — the first place shown: home, inbox, work, modules, log, config, proposals or schedule.
 start_place = "home"
 # integer, 1 to 3600 — seconds between two looks at the event log.
 pulse_seconds = 2

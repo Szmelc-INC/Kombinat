@@ -3,6 +3,7 @@ package term
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,9 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 		return m.keyInput(k, key)
 	}
 	m.toast = ""
+	if m.mode == modeArea {
+		return m.keyArea(k, key)
+	}
 	switch key {
 	case ":", "ctrl+k":
 		m.openPalette("")
@@ -29,7 +33,10 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 	case "?":
 		return m.manual()
 	case "ctrl+r":
-		return tea.Batch(m.loadEvents(false), m.load("modules", "tasks", "approvals", "config"))
+		return m.refresh()
+	}
+	if m.mode == modeForm {
+		return m.keyForm(key)
 	}
 	if m.mode == modeDoc {
 		return m.keyDoc(k, key)
@@ -38,15 +45,17 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case "tab", "right", "l":
-		m.step(1)
+		return m.step(1)
 	case "shift+tab", "left", "h":
-		m.step(-1)
-	case "1", "2", "3", "4", "5", "6":
-		m.goTo(base.Places[key[0]-'1'])
+		return m.step(-1)
+	case "1", "2", "3", "4", "5", "6", "7", "8":
+		return m.goTo(base.Places[key[0]-'1'])
 	case "esc":
-		m.filter = ""
+		if m.filter != "" {
+			return m.setFilter("")
+		}
 	case "/":
-		m.ask(m.t.T("prompt.filter"), m.filter, func(s string) tea.Cmd { m.filter = s; m.cursor[m.place] = 0; return nil })
+		m.ask(m.t.T("prompt.filter"), m.filter, m.setFilter)
 	default:
 		if m.place == "config" {
 			var cmd tea.Cmd
@@ -58,19 +67,49 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) step(by int) {
-	for i, p := range base.Places {
-		if p == m.place {
-			m.goTo(base.Places[(i+by+len(base.Places))%len(base.Places)])
-			return
-		}
+// setFilter narrows the list; the proposals module looks through its texts itself.
+func (m *Model) setFilter(s string) tea.Cmd {
+	m.filter, m.cursor[m.place] = s, 0
+	if m.place == "proposals" {
+		m.prop.limit = proposalPage
+		return m.load("proposals")
 	}
+	return nil
 }
 
-func (m *Model) goTo(place string) { m.place, m.mode, m.filter = place, modeList, "" }
+func (m *Model) refresh() tea.Cmd {
+	cmds := []tea.Cmd{m.loadEvents(false), m.load("modules", "tasks", "approvals", "config")}
+	if m.place == "proposals" || m.place == "schedule" {
+		cmds = append(cmds, m.load(m.place))
+	}
+	if m.docKind == docProposal || m.docKind == docSlot {
+		cmds = append(cmds, m.again(m.docKind, m.docID))
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *Model) step(by int) tea.Cmd {
+	for i, p := range base.Places {
+		if p == m.place {
+			return m.goTo(base.Places[(i+by+len(base.Places))%len(base.Places)])
+		}
+	}
+	return nil
+}
+
+func (m *Model) goTo(place string) tea.Cmd {
+	if m.unsaved() {
+		return nil
+	}
+	m.place, m.mode, m.filter, m.form = place, modeList, "", nil
+	if place == "proposals" || place == "schedule" {
+		return m.load(place)
+	}
+	return nil
+}
 
 func (m *Model) keyList(key string) tea.Cmd {
-	page := max(1, m.bodyHeight()-1)
+	page := max(1, m.listHeight()-1)
 	switch key {
 	case "j", "down":
 		m.move(1)
@@ -99,6 +138,12 @@ func (m *Model) keyList(key string) tea.Cmd {
 		m.failures = !m.failures
 		m.cursor["log"] = 0
 		return nil
+	}
+	if m.place == "proposals" && base.Running(m.modules, "proposals") {
+		return m.keyProposals(key)
+	}
+	if m.place == "schedule" && base.Running(m.modules, "schedule") {
+		return m.keySchedule(key)
 	}
 	if m.rows() == 0 {
 		return nil
@@ -148,8 +193,22 @@ func (m *Model) keyList(key string) tea.Cmd {
 func (m *Model) keyDoc(k tea.KeyMsg, key string) tea.Cmd {
 	switch key {
 	case "esc", "q", "backspace":
-		m.mode = modeList
+		if m.mode = modeList; m.form != nil {
+			m.mode = modeForm
+		}
 		return nil
+	}
+	if key == "g" || key == "home" {
+		m.doc.GotoTop()
+		return nil
+	} else if key == "G" || key == "end" {
+		m.doc.GotoBottom()
+		return nil
+	}
+	for _, a := range m.acts() {
+		if a.key == key {
+			return a.do()
+		}
 	}
 	if m.docKind == docTask {
 		switch key {
@@ -179,6 +238,17 @@ func (m *Model) keyDoc(k tea.KeyMsg, key string) tea.Cmd {
 	return cmd
 }
 
+// acts are the keys the open proposal or slot takes in its state.
+func (m *Model) acts() []act {
+	switch {
+	case m.docKind == docProposal && m.prop.open != nil:
+		return m.proposalActs()
+	case m.docKind == docSlot && m.sched.open != nil:
+		return m.slotActs()
+	}
+	return nil
+}
+
 // ---- the input line: palette and prompts
 
 func (m *Model) openPalette(text string) {
@@ -191,7 +261,7 @@ func (m *Model) ask(label, text string, submit func(string) tea.Cmd) {
 }
 
 func (m *Model) startInput(to mode, label, text string) {
-	m.back, m.mode, m.prompt, m.pick = m.mode, to, label, 0
+	m.back, m.mode, m.prompt, m.pick, m.ready = m.mode, to, label, 0, nil
 	m.input.Prompt = label + " "
 	m.input.Width = max(1, m.w-len([]rune(label))-4)
 	m.input.SetValue(text)
@@ -221,6 +291,11 @@ func (m *Model) keyInput(k tea.KeyMsg, key string) tea.Cmd {
 			text = pick
 		}
 		return m.exec(text)
+	}
+	if n := len(m.ready); key == "tab" && n > 0 {
+		m.input.SetValue(m.ready[(slices.Index(m.ready, m.input.Value())+1)%n])
+		m.input.CursorEnd()
+		return nil
 	}
 	if m.mode == modePalette {
 		switch key {
@@ -260,6 +335,18 @@ func (m *Model) commands() []string {
 	for _, a := range m.approvals {
 		if a.State == "pending" {
 			out = append(out, fmt.Sprintf("approval %d", a.ID))
+		}
+	}
+	if base.Running(m.modules, "proposals") {
+		out = append(out, "ideas", "ideas last", "proposal add")
+		for _, p := range m.prop.list {
+			out = append(out, fmt.Sprintf("proposal %d", p.ID))
+		}
+	}
+	if base.Running(m.modules, "schedule") {
+		out = append(out, "plan", "replan")
+		for _, s := range m.sched.list {
+			out = append(out, fmt.Sprintf("slot %d", s.ID))
 		}
 	}
 	for _, mod := range m.modules {
@@ -308,7 +395,7 @@ func fuzzy(s, typed string) bool {
 }
 
 var arity = map[string]int{"go": 2, "run": 2, "stop": 2, "start": 2, "enable": 2, "disable": 2, "docs": 2, "approval": 2, "task": 3, "filter": 1, "lang": 2,
-	"failures": 1, "refresh": 1, "manual": 1, "quit": 1}
+	"proposal": 2, "ideas": 1, "slot": 2, "plan": 1, "replan": 1, "failures": 1, "refresh": 1, "manual": 1, "quit": 1}
 
 // runnable reports whether the line is a full command already.
 func runnable(line string) bool {
@@ -327,6 +414,10 @@ func (m *Model) complete(line string, suggestions []string) bool {
 		}
 	}
 	w := base.Split(line)
+	if runnable(line) && len(w) == 2 && (w[0] == "proposal" || w[0] == "ideas" || w[0] == "slot") {
+		_, err := strconv.ParseInt(strings.TrimPrefix(w[1], "#"), 10, 64)
+		return err == nil
+	}
 	return runnable(line) && (w[0] == "run" || w[0] == "task" && w[1] != "open" || w[0] == "filter")
 }
 
@@ -353,7 +444,7 @@ func (m *Model) exec(line string) tea.Cmd {
 		if !base.IsPlace(w[1]) {
 			return bad()
 		}
-		m.goTo(w[1])
+		return m.goTo(w[1])
 	case "enable", "disable", "start", "stop":
 		return m.lifecycle(w[1], w[0])
 	case "run":
@@ -374,20 +465,43 @@ func (m *Model) exec(line string) tea.Cmd {
 			return m.comment(id(w[2]), strings.Join(w[3:], " "))
 		}
 		return bad()
+	case "proposal":
+		if w[1] == "add" {
+			return m.proposalForm(nil)
+		}
+		return m.openProposal(id(w[1]))
+	case "ideas":
+		switch {
+		case len(w) == 1:
+			return m.ideasForm()
+		case w[1] == "last":
+			return m.openIdeas(0)
+		case id(w[1]) > 0:
+			return m.openIdeas(id(w[1]))
+		}
+		return bad()
+	case "slot":
+		return m.openSlot(id(w[1]))
+	case "plan":
+		return m.planSlots()
+	case "replan":
+		m.replanSlots()
 	case "filter":
-		m.filter = strings.Join(w[1:], " ")
-		m.mode = modeList
-		m.cursor[m.place] = 0
+		if m.unsaved() {
+			return nil
+		}
+		m.mode, m.form = modeList, nil
+		return m.setFilter(strings.Join(w[1:], " "))
 	case "failures":
-		m.goTo("log")
 		m.failures = true
+		return m.goTo("log")
 	case "lang":
 		if w[1] != "en" && w[1] != "pl" {
 			return bad()
 		}
 		m.locale, m.t = w[1], base.LoadTexts(w[1])
 	case "refresh":
-		return tea.Batch(m.loadEvents(false), m.load("modules", "tasks", "approvals", "config"))
+		return m.refresh()
 	case "manual":
 		return m.manual()
 	case "quit":
@@ -435,6 +549,7 @@ func (m *Model) manual() tea.Cmd {
 	}
 	b.WriteString("\n" + m.t.T("manual.commands") + "\n\n```\n" +
 		"go PLACE\ntask add TITLE\ntask open ID\ntask status ID STATE\ntask comment ID TEXT\napproval ID\n" +
+		"proposal ID\nproposal add\nideas\nideas last|ID\nslot ID\nplan\nreplan\n" +
 		"enable|disable|start|stop NAME\nrun NAME ARGS...\ndocs NAME\nfilter TEXT\nfailures\nlang en|pl\nrefresh\nmanual\nquit\n```\n")
 	m.showDoc(docMsg{title: m.t.T("manual.title"), body: b.String(), markdown: true})
 	return nil
@@ -511,8 +626,13 @@ func (m *Model) again(kind docKind, id int64) tea.Cmd {
 	if m.mode != modeDoc || m.docKind != kind || m.docID != id {
 		return nil
 	}
-	if kind == docTask {
+	switch kind {
+	case docTask:
 		return m.openTask(id)
+	case docProposal:
+		return m.openProposal(id)
+	case docSlot:
+		return m.openSlot(id)
 	}
 	return m.openApproval(id)
 }
@@ -605,17 +725,17 @@ func (m *Model) mouse(e tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonWheelDown:
 		by = 3
 	case tea.MouseButtonLeft:
-		if e.Action != tea.MouseActionPress || m.mode == modePalette || m.mode == modePrompt {
+		if e.Action != tea.MouseActionPress || m.mode == modePalette || m.mode == modePrompt || m.mode == modeArea {
 			return nil
 		}
 		if e.Y == 0 {
 			for _, tab := range m.tabs() {
 				if e.X >= tab.from && e.X < tab.to {
-					m.goTo(tab.place)
+					return m.goTo(tab.place)
 				}
 			}
-		} else if m.mode == modeList && e.Y >= 2 && e.Y-2 < m.bodyHeight() && m.rows() > 0 {
-			if row := m.top() + e.Y - 2; row < m.rows() {
+		} else if from := 2 + len(m.head()); m.mode == modeList && e.Y >= from && e.Y-from < m.listHeight() && m.rows() > 0 {
+			if row := m.top() + e.Y - from; row < m.rows() {
 				if row == m.at() {
 					return m.keyList("enter")
 				}
