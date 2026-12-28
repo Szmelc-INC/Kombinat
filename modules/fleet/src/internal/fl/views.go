@@ -42,10 +42,11 @@ func (f *Fleet) worker(args ...string) (string, error) {
 
 // ---- probes -------------------------------------------------------------------------
 
-// Probe is one "does it answer" check, run as a worker job.
+// Probe is one check of an agent, run as a worker job.
 type Probe struct {
 	ID          int64     `json:"id"`
 	Agent       string    `json:"agent"`
+	Check       string    `json:"check"`
 	Job         int64     `json:"job"`
 	RequestedBy string    `json:"requested_by"`
 	At          time.Time `json:"at"`
@@ -55,22 +56,51 @@ type Probe struct {
 }
 
 // Verdicts of a probe: pending (the job has not finished), ready (the answer
-// holds probe.expect), answered (it answered something else), failed, cancelled.
-var Verdicts = []string{"pending", "ready", "answered", "failed", "cancelled"}
+// holds probe.expect), answered (it answered something else), failed, cancelled;
+// for a write or network check yes, no and unknown in place of ready, answered
+// and failed.
+var Verdicts = []string{"pending", "ready", "answered", "failed", "cancelled", "yes", "no", "unknown"}
 
 type probeFile struct {
 	Next   int64   `json:"next"`
 	Probes []Probe `json:"probes"`
 }
 
-// StartProbe queues the probe prompt for an agent of the registry through
+// readProbes reads the kept probes; one kept before 0.5.0 names no check.
+func (f *Fleet) readProbes(pf *probeFile) error {
+	err := f.readJSON("probes.json", pf)
+	for i := range pf.Probes {
+		if pf.Probes[i].Check == "" {
+			pf.Probes[i].Check = checkAnswer
+		}
+	}
+	return err
+}
+
+// StartProbe queues the prompt of a check for an agent of the registry through
 // the worker; a gated tier waits for a stamp there like any other job.
-func (f *Fleet) StartProbe(name string) (Probe, error) {
+func (f *Fleet) StartProbe(name, check string) (Probe, error) {
 	a, err := f.Find(name)
 	if err != nil {
 		return Probe{}, err
 	}
-	out, err := f.worker("enqueue", a.Name, "--prompt", f.Cfg.Probe.Prompt, "--title", "fleet probe: "+a.Name)
+	if a.isProbe() {
+		return Probe{}, fail(exitUsage, "%s is a probe itself", name)
+	}
+	runs, prompt, title := a.Name, f.Cfg.Probe.Prompt, "fleet probe: "+a.Name
+	if check != checkAnswer {
+		runs, title = probeName(check, a.Name), "fleet "+check+" probe: "+a.Name
+		prompt = f.Cfg.Probe.WritePrompt
+		if check == checkNetwork {
+			prompt = f.Cfg.Probe.NetworkPrompt
+		}
+		if p, err := f.Find(runs); err != nil {
+			return Probe{}, err
+		} else if !p.isProbe() {
+			return Probe{}, fail(exitConflict, "an agent named %s hides this probe of %s", runs, a.Name)
+		}
+	}
+	out, err := f.worker("enqueue", runs, "--prompt", prompt, "--title", title)
 	if err != nil {
 		return Probe{}, err
 	}
@@ -81,11 +111,11 @@ func (f *Fleet) StartProbe(name string) (Probe, error) {
 	var p Probe
 	err = f.locked(func() error {
 		var pf probeFile
-		if err := f.readJSON("probes.json", &pf); err != nil {
+		if err := f.readProbes(&pf); err != nil {
 			return err
 		}
 		pf.Next++
-		p = Probe{ID: pf.Next, Agent: a.Name, Job: j.ID, RequestedBy: f.Actor, At: time.Now().UTC(), Verdict: "pending"}
+		p = Probe{ID: pf.Next, Agent: a.Name, Check: check, Job: j.ID, RequestedBy: f.Actor, At: time.Now().UTC(), Verdict: "pending"}
 		pf.Probes = append(pf.Probes, p)
 		if over := len(pf.Probes) - f.Cfg.Probe.Keep; over > 0 {
 			pf.Probes = pf.Probes[over:]
@@ -95,8 +125,8 @@ func (f *Fleet) StartProbe(name string) (Probe, error) {
 	if err != nil {
 		return p, err
 	}
-	f.emit("probe.requested", p, fmt.Sprintf("probe %d of %s queued as job %d (%s)", p.ID, p.Agent, p.Job, j.State),
-		map[string]any{"probe": p.ID, "agent": p.Agent, "job": p.Job, "state": j.State, "requested_by": p.RequestedBy})
+	f.emit("probe.requested", p, fmt.Sprintf("%s probe %d of %s queued as job %d (%s)", p.Check, p.ID, p.Agent, p.Job, j.State),
+		map[string]any{"probe": p.ID, "agent": p.Agent, "check": p.Check, "job": p.Job, "state": j.State, "requested_by": p.RequestedBy})
 	return p, nil
 }
 
@@ -104,7 +134,7 @@ func (f *Fleet) StartProbe(name string) (Probe, error) {
 // the newest limit probes, newest first.
 func (f *Fleet) Probes(limit int) ([]Probe, error) {
 	var pf probeFile
-	if err := f.readJSON("probes.json", &pf); err != nil {
+	if err := f.readProbes(&pf); err != nil {
 		return nil, err
 	}
 	changed := map[int64]Probe{}
@@ -112,7 +142,11 @@ func (f *Fleet) Probes(limit int) ([]Probe, error) {
 		if p.Verdict != "pending" {
 			continue
 		}
-		v, msg, err := f.verdict(p.Job)
+		read := f.verdict
+		if p.Check != checkAnswer {
+			read = func(id int64) (string, string, error) { return f.seenVerdict(p.Check, id) }
+		}
+		v, msg, err := read(p.Job)
 		if err != nil {
 			return nil, err
 		}
@@ -124,7 +158,7 @@ func (f *Fleet) Probes(limit int) ([]Probe, error) {
 	if len(changed) > 0 {
 		err := f.locked(func() error {
 			var cur probeFile
-			if err := f.readJSON("probes.json", &cur); err != nil {
+			if err := f.readProbes(&cur); err != nil {
 				return err
 			}
 			for i, p := range cur.Probes {
@@ -147,8 +181,8 @@ func (f *Fleet) Probes(limit int) ([]Probe, error) {
 		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 		for _, id := range ids {
 			p := changed[id]
-			f.emit("probe.checked", p, fmt.Sprintf("probe %d of %s: %s", p.ID, p.Agent, p.Verdict),
-				map[string]any{"probe": p.ID, "agent": p.Agent, "job": p.Job, "verdict": p.Verdict, "error": p.Error})
+			f.emit("probe.checked", p, fmt.Sprintf("%s probe %d of %s: %s", p.Check, p.ID, p.Agent, p.Verdict),
+				map[string]any{"probe": p.ID, "agent": p.Agent, "check": p.Check, "job": p.Job, "verdict": p.Verdict, "error": p.Error})
 		}
 	}
 	out := []Probe{}
@@ -221,6 +255,8 @@ type Stat struct {
 	LastState  string    `json:"last_state,omitempty"`
 	LastError  string    `json:"last_error,omitempty"`
 	LastProbe  string    `json:"last_probe,omitempty"`
+	CanWrite   string    `json:"can_write,omitempty"`   // the latest write probe
+	CanNetwork string    `json:"can_network,omitempty"` // the latest network probe
 	InRegistry bool      `json:"in_registry"`
 	wallSum    int64
 }
@@ -270,6 +306,10 @@ func (f *Fleet) Stats(days int) (StatsDoc, error) {
 		if name == "" {
 			continue
 		}
+		// A capability probe's outcome says nothing about the agent's work.
+		if _, base, ok := probeBase(name); ok && by[name] == nil && by[base] != nil {
+			continue
+		}
 		s := get(name)
 		kind := strings.TrimPrefix(e.Action, "worker.")
 		switch kind {
@@ -298,12 +338,19 @@ func (f *Fleet) Stats(days int) (StatsDoc, error) {
 	}
 	var pf probeFile
 	if f.Data != "" {
-		if err := f.readJSON("probes.json", &pf); err != nil {
+		if err := f.readProbes(&pf); err != nil {
 			return StatsDoc{}, err
 		}
 	}
 	for _, p := range pf.Probes {
-		get(p.Agent).LastProbe = p.Verdict
+		switch s := get(p.Agent); p.Check {
+		case checkWrite:
+			s.CanWrite = p.Verdict
+		case checkNetwork:
+			s.CanNetwork = p.Verdict
+		default:
+			s.LastProbe = p.Verdict
+		}
 	}
 	doc := StatsDoc{Since: since.UTC(), Events: len(evs), Truncated: cut, Agents: []*Stat{}}
 	for _, s := range by {
