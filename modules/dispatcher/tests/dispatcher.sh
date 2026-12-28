@@ -3,7 +3,8 @@
 # worker, the proposals and the schedule: the pick and its parts, catalog
 # entries the fleet cannot take, a retry on another agent under the same id,
 # an agent the caller chose, waiting and blocking, cancel, the schedule
-# sending through the dispatcher, and the events.
+# sending through the dispatcher, the events, and what an optional module
+# says about the agents (quality, capabilities).
 # Run by `make modules-test` with KOMBINAT_BIN set to the built core.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -398,4 +399,105 @@ expect 0 run --json enqueue auto --prompt "once more" --continue "$one"
 [[ $(jq -r '"\(.state):\(.agent):\(.dir):\(.need.needs)"' <<<"$out") == "pending_approval:coder:$proj/app:full" ]] || fail "continuing in a directory: $out"
 stamp "$(jq -r .job <<<"$out")"
 heard "$(jq -r .id <<<"$out")" "build once more"
-echo "✓ dispatcher"
+
+# Capabilities: work that names one goes only to an agent registered for it at modules.capabilities. The real
+# plugin answers when a checkout of the plugins is at hand (KOMBINAT_PLUGINS, or Kombinat-Plugins beside the
+# core), a stand-in with the same answer otherwise.
+able=${KOMBINAT_PLUGINS:-$mods/../../Kombinat-Plugins}/modules/capabilities
+expect 5 run pick --can network
+[[ $err == *"modules.capabilities"* ]] || fail "a capability without a module to ask: $err"
+expect 5 run enqueue auto --prompt x --can network
+for bad in 'No Name' '' 'network,' 'tools:cad' 'model:opus' 'conversation'; do expect 2 run pick --can "$bad"; done
+[[ $err == *"--keep-session"* ]] || fail "a capability with a flag of its own: $err"
+expect 0 run --json pick
+plain=$(jq -S 'del(.notes)' <<<"$out")
+gift() { printf '#!/bin/sh\necho "$*" >>"%s/asked"\n[ "$*" = "--json table" ] || exit 2\n%s\n' "$root" "$1" >"$gifts/src/cli.sh"; }
+if [[ -f $able/module.json ]]; then
+  who=capabilities
+  cp -R "$able" "$root/modules/capabilities"
+  "$bin" module enable capabilities >/dev/null 2>&1 || fail "enable capabilities"
+  printf '[modules]\ngrants = ["worker:*", "fleet:*", "proposals:*", "schedule:*", "dispatcher:*", "capabilities:*"]\n' >"$root/config/core.toml"
+  printf '[register]\nallow = ["good=network", "able=commands"]\n' >"$root/config/capabilities.toml"
+  "$bin" module run capabilities -- table >/dev/null 2>&1 || fail "the real capabilities module does not answer"
+else
+  who=gifts
+  gift 'cat <<J
+{"agents": [{"agent": "good", "capabilities": [{"capability": "network", "may": true, "state": "declared", "why": "registered"}]},
+ {"agent": "able", "capabilities": [{"capability": "network", "may": false, "state": "unknown", "why": "nobody registered it"},
+  {"capability": "commands", "may": true, "state": "declared", "why": "registered"}]},
+ {"agent": "claude", "capabilities": [{"capability": "network", "may": false, "state": "unknown", "why": "nobody registered it"}]}], "problems": []}
+J'
+fi
+printf '[modules]\ncapabilities = "%s"\n' "$who" >"$root/config/dispatcher.toml"
+expect 0 run --json pick
+[[ $(jq -S 'del(.notes)' <<<"$out") == "$plain" ]] || fail "work that names no capability is picked as before: $out"
+[[ ! -e $root/asked ]] || fail "it asked although the work names nothing"
+expect 0 run --json pick --can network
+pick=$out
+[[ $(jq -r '"\(.pick.agent):\(.need.can | join(","))"' <<<"$pick") == good:network && $(jq -r .pick.reason <<<"$pick") == *", can network → "* ]] || fail "pick with a capability: $pick"
+[[ $(why auto-able) == "not cleared for network"* && $(why auto-claude) == "not cleared for network"* ]] || fail "why not: $pick"
+expect 4 run pick --can network --agent able
+[[ $err == *": able: not cleared for network"* ]] || fail "a named agent is refused too: $err"
+expect 4 run pick --can network,commands
+[[ $err == *"good: not cleared for commands"* && $err == *"able: not cleared for network"* ]] || fail "nobody, by agent: $err"
+expect 0 run --json enqueue auto --prompt "Look it up" --can network
+[[ $(jq -r '"\(.status):\(.agent):\(.need.can[0])"' <<<"$out") == sent:good:network ]] || fail "enqueue with a capability: $out"
+[[ $("$bin" --json log --action dispatcher.sent --tail 1 | jq -r '.[0].payload.need.can[0]') == network ]] || fail "the sent event names the capability"
+id=$(jq -r .id <<<"$out")
+expect 0 run show "$id"
+[[ $out == *"needs none, can network"* ]] || fail "show names the capability: $out"
+expect 0 run cancel "$id"
+# A hint's own capabilities reach work whose caller knows nothing of them, such as the schedule's.
+printf '[hints.write]\ncan = ["network"]\n' >>"$root/config/dispatcher.toml"
+expect 0 run --json pick --hint write --can network
+[[ $(jq -c '[.pick.agent, .need.role, .need.can]' <<<"$out") == '["good","write",["network"]]' ]] || fail "a hint's capability: $out"
+expect 0 run --json pick --role write
+[[ $(jq -r '.need | has("can")' <<<"$out") == false ]] || fail "a role has no hint: $out"
+printf '[hints.write]\ncan = ["network"]\n' >"$root/config/dispatcher.toml"
+expect 5 run list
+[[ $err == *"hints.write.can"* ]] || fail "a hint's capability that nobody can check: $err"
+
+# No answer is no yes: a missing, stopped, failing, senseless or slow module leaves the work with nobody.
+unchecked() { # WHAT WHY
+  expect 4 run --json pick --can network
+  # shellcheck disable=SC2053 # the reason is a pattern
+  [[ $err == *": network cannot be checked: "$2* ]] || fail "$1: $err"
+  expect 0 run --json pick
+  [[ $(jq -S 'del(.notes)' <<<"$out") == "$plain" ]] || fail "$1 changed work that names nothing: $out"
+}
+rm "$root/config/dispatcher.toml"
+expect 0 run --json pick
+plain=$(jq -S 'del(.notes)' <<<"$out")
+printf '[modules]\ncapabilities = "nobody"\n' >"$root/config/dispatcher.toml"
+unchecked "a missing module" "module bus: "
+printf '[modules]\ncapabilities = "gifts"\n' >"$root/config/dispatcher.toml"
+"$bin" module disable gifts >/dev/null 2>&1
+unchecked "a stopped module" "module bus: "
+"$bin" module enable gifts >/dev/null 2>&1
+gift 'echo broken >&2; exit 1'
+unchecked "a failing module" "gifts exited 1: broken"
+gift 'echo no json'
+unchecked "an answer that is no JSON" "gifts: bad JSON answer"
+gift 'echo "{}"'
+unchecked "an answer without agents" "gifts: its answer holds no agents"
+gift 'echo "{\"agents\": [{\"agent\": \"good\", \"capabilities\": [{\"capability\": \"network\", \"may\": \"yes\"}]}]}"'
+unchecked "a yes that is a word" "gifts: bad JSON answer"
+gift 'exec sleep 20'
+unchecked "a slow module" "module bus: "
+gift 'echo "{\"agents\": []}"'
+expect 4 run pick --can network
+[[ $err == *"good: "*"not cleared for network"* || $err == *", good"*"not cleared for network"* ]] || fail "an agent the answer leaves out: $err"
+gift 'echo broken >&2; exit 1'
+expect 0 run --json enqueue auto --prompt "Look it up later" --can network
+id=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.status):\(.attempts | length)"' <<<"$out") == waiting:0 && $(jq -r .reason <<<"$out") == *"network cannot be checked"* ]] || fail "work waits while nobody answers: $out"
+printf '[modules]\ncapabilities = "%s"\n' "$who" >"$root/config/dispatcher.toml"
+if [[ $who == gifts ]]; then
+  gift 'echo "{\"agents\": [{\"agent\": \"good\", \"capabilities\": [{\"capability\": \"network\", \"may\": true}]}]}"'
+fi
+jq --argjson id "$id" '(.dispatches[] | select(.id == $id)).next_try = "2020-01-01T00:00:00Z"' "$state/dispatcher.json" >"$root/due.json"
+cat "$root/due.json" >"$state/dispatcher.json"
+expect 0 run tick
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.agent)"' <<<"$out") == sent:good ]] || fail "and goes out once somebody does: $out"
+echo "✓ dispatcher (capabilities: $([[ $who == gifts ]] && echo "a stand-in" || echo "the real module"))"

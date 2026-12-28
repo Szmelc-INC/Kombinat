@@ -292,6 +292,9 @@ func TestConfigChecks(t *testing.T) {
 		`{"auto": "Auto"}`, `{"need": {"no_workdir": "skip"}}`, `{"complexity": [0, 0]}`,
 		`{"hints": {"x": {"role": "dance", "needs": "none"}}}`, `{"exclude": ["["]}`,
 		`{"rules": [{"id": "r", "when": {"role": ["nope"]}}]}`, `{"modules": {"worker": "dispatcher"}}`,
+		`{"hints": {"write": {"role": "write", "needs": "none", "can": ["network"]}}}`,
+		`{"modules": {"capabilities": "caps"}, "hints": {"write": {"role": "write", "needs": "none", "can": ["tools:cad"]}}}`,
+		`{"modules": {"capabilities": "dispatcher"}}`,
 		`{"score": {"quality": -1}}`, `{"modules": {"quality": "dispatcher"}}`,
 	} {
 		if _, err := LoadConfig(raw); err == nil {
@@ -411,5 +414,69 @@ func TestContinueTakesOverBehindTheGates(t *testing.T) {
 		if code := Main([]string{"enqueue", "auto", "--prompt", "again", "--continue", "1"}, strings.NewReader(""), &out, &errOut); code != tc.code || !strings.Contains(errOut.String(), tc.say) {
 			t.Errorf("%s: %d %s", tc.cfg, code, errOut.String())
 		}
+	}
+}
+
+// Work that names a capability goes only to an agent with a clear yes for it, also when it was named or
+// is the only one strong enough; whoever lacks only that comes first in the message, by name.
+func TestCapabilities(t *testing.T) {
+	c := Defaults()
+	c.Tiers = map[string]int{"strong": 4}
+	s := snap(harness("strong", "read"), harness("web", "read"), harness("mute", "read"), harness("full", "full"))
+	yes, no := Able{May: true}, Able{Why: "nobody\x1b[31m registered it"}
+	s.Can = map[string]map[string]Able{"strong": {"network": no, "commands": yes}, "web": {"network": yes}, "full": {"network": yes}}
+	n := Need{Role: "review", Complexity: 3, Needs: "none"}
+	if p, err := c.Choose(s, n, PickOpts{}); err != nil || p.Agent != "strong" || strings.Contains(p.Reason, "can ") {
+		t.Fatalf("work that names nothing: %v %s", err, p.Reason)
+	}
+	n.Can = []string{"network"}
+	p, err := c.Choose(s, n, PickOpts{})
+	if err != nil || p.Agent != "web" || !strings.Contains(p.Reason, "needs none, can network → tier 4") {
+		t.Fatalf("pick: %v %s", err, p.Reason)
+	}
+	for e, want := range map[string]string{"auto-strong": "not cleared for network: nobody [31m registered it", "auto-mute": "not cleared for network: the answer does not list it", "auto-full": "full access, the work does not need it"} {
+		if w := why(p, e); w != want {
+			t.Errorf("%s: %q", e, w)
+		}
+	}
+	if _, err := c.Choose(s, n, PickOpts{Forced: "strong"}); err == nil {
+		t.Error("a named agent got it unregistered")
+	}
+	n.Can = []string{"network", "commands"}
+	_, err = c.Choose(s, n, PickOpts{})
+	if err == nil {
+		t.Fatal("half of what the work names was enough")
+	}
+	msg := err.Error()
+	at := -1
+	for _, part := range []string{"web: not cleared for commands", "strong: not cleared for network", "full access"} {
+		i := strings.Index(msg, part)
+		if i <= -1 || (part == "full access" && i < at) {
+			t.Errorf("%q in %s", part, msg)
+		}
+		at = max(at, i)
+	}
+	s.CanErr = errors.New("caps exited 1: broken")
+	if _, err = c.Choose(s, n, PickOpts{}); err == nil || !strings.Contains(err.Error(), "network, commands cannot be checked: caps exited 1: broken") {
+		t.Errorf("no answer: %v", err)
+	}
+	n.Can = nil
+	if p, err := c.Choose(s, n, PickOpts{}); err != nil || p.Agent != "strong" {
+		t.Errorf("no answer and nothing named: %v", err)
+	}
+}
+
+// A hint brings its own capabilities, and what a caller adds never changes the config's list.
+func TestHintCapabilities(t *testing.T) {
+	c, err := LoadConfig(`{"modules": {"capabilities": "caps"}, "hints": {"write": {"role": "write", "needs": "none", "can": ["network"]}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := (&cli{m: &Module{Cfg: c}}).can(Need{Can: joinCan(nil, c.Hints["write"].Can)}, map[string]string{"--can": "commands,network"})
+	if err != nil || strings.Join(n.Can, " ") != "network commands" || len(c.Hints["write"].Can) != 1 {
+		t.Errorf("%v %v, config %v", n.Can, err, c.Hints["write"].Can)
+	}
+	if n, err := c.NeedFor(NeedIn{Category: "concept"}); err != nil || strings.Join(n.Can, " ") != "network" {
+		t.Errorf("through a category: %+v %v", n, err)
 	}
 }
