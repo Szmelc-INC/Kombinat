@@ -16,8 +16,9 @@ dir = "modules"
 # it too; "NAME:*" grants everything that module asks for. Grants: env
 # (the runtime.pass_env variables), events.read (read the event log through
 # the module bus), modules.call (run other modules through the bus, acting as
-# module:NAME), schedule (the core runs the module's schedule while serving),
-# worker (the core keeps the module's worker entrypoint running while serving).
+# module:NAME), actors.issue (ask for agent tokens, see [agents]), schedule
+# (the core runs the module's schedule while serving), worker (the core keeps
+# the module's worker entrypoint running while serving).
 grants = []
 
 [runtime]
@@ -30,6 +31,18 @@ timeout_seconds = 30
 # DISPLAY and WAYLAND_DISPLAY exist only after
 # `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY`.
 pass_env = ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "PULSE_SERVER"]
+
+[agents]
+# integer 0-8 — how deep agents may hand work on with agent tokens
+# (DECISIONS.md 65); 0 = no agent gets a token. An agent of a job you queued
+# holds a token of depth 1, an agent of a job that one queued depth 2, and so
+# on; an agent past the maximum runs without a token.
+max_depth = 0
+# array of strings "NAME:cli" or "NAME:api" — the module entrypoints a token may
+# run, and all it may do. Name only modules that treat an agent as an agent and
+# pass its depth on: today that is "worker:cli". A module that queues work for
+# later without the depth (a dispatcher, a schedule) would let a chain start over.
+calls = []
 
 [store]
 # string — SQLite database file (WAL mode), relative to the Kombinat root.

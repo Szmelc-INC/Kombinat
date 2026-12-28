@@ -173,6 +173,20 @@ func checkCore(file string, over Table) Errors {
 			}
 		}
 	}
+	if v, ok := Lookup(over, "agents.max_depth"); ok {
+		if n := v.(int64); n < 0 || n > MaxAgentDepth {
+			errs = append(errs, &Error{File: file, Key: "agents.max_depth", Msg: fmt.Sprintf("must be 0-%d, got %d", MaxAgentDepth, n)})
+		}
+	}
+	if v, ok := Lookup(over, "agents.calls"); ok {
+		for i, e := range v.([]any) {
+			s, _ := e.(string)
+			name, kind, _ := strings.Cut(s, ":")
+			if !ValidName(name) || (kind != "cli" && kind != "api") {
+				errs = append(errs, &Error{File: file, Key: fmt.Sprintf("agents.calls[%d]", i), Msg: fmt.Sprintf("%v must be \"NAME:cli\" or \"NAME:api\" with a kebab-case module name", e)})
+			}
+		}
+	}
 	if v, ok := Lookup(over, "runtime.pass_env"); ok {
 		for i, e := range v.([]any) {
 			key := fmt.Sprintf("runtime.pass_env[%d]", i)
@@ -185,8 +199,11 @@ func checkCore(file string, over Table) Errors {
 	return errs
 }
 
+// MaxAgentDepth is the highest agents.max_depth.
+const MaxAgentDepth = 8
+
 // Grants are the powers an operator may grant a module (modules.grants).
-var Grants = []string{"env", "events.read", "modules.call", "modules.lifecycle", "schedule", "worker"}
+var Grants = []string{"actors.issue", "env", "events.read", "modules.call", "modules.lifecycle", "schedule", "worker"}
 
 // IsGrant reports whether g is one of Grants.
 func IsGrant(g string) bool {

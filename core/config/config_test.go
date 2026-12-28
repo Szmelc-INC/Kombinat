@@ -155,11 +155,20 @@ func TestGrantsAndPassEnv(t *testing.T) {
 	if got := Strings(reg.Core, "runtime.pass_env"); len(got) == 0 || got[0] != "DISPLAY" {
 		t.Fatalf("pass_env default: %v", got)
 	}
+	if Int(reg.Core, "agents.max_depth") != 0 || len(Strings(reg.Core, "agents.calls")) != 0 {
+		t.Fatal("agent tokens must be off by default")
+	}
 	for body, want := range map[string]string{
 		"[modules]\ngrants = [\"notes:root\"]\n":   "modules.grants[0]",
 		"[modules]\ngrants = [\"Notes:env\"]\n":    "modules.grants[0]",
 		"[modules]\ngrants = [\"notes\"]\n":        "modules.grants[0]",
 		"[modules]\ngrants = [1]\n":                "modules.grants[0]: want string",
+		"[agents]\nmax_depth = 9\n":                "agents.max_depth",
+		"[agents]\nmax_depth = -1\n":               "agents.max_depth",
+		"[agents]\ncalls = [\"worker\"]\n":         "agents.calls[0]",
+		"[agents]\ncalls = [\"worker:*\"]\n":       "agents.calls[0]",
+		"[agents]\ncalls = [\"worker:worker\"]\n":  "agents.calls[0]",
+		"[agents]\ncalls = [1]\n":                  "agents.calls[0]",
 		"[runtime]\npass_env = [\"PATH\"]\n":       "runtime.pass_env[0]",
 		"[runtime]\npass_env = [\"KOMBINAT_X\"]\n": "runtime.pass_env[0]",
 		"[runtime]\npass_env = [\"GH_TOKEN\"]\n":   "runtime.pass_env[0]",

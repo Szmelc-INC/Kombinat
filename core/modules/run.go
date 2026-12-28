@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,6 +85,9 @@ type Runner struct {
 	PassEnv []string
 	// Getenv reads the core's environment; nil means os.LookupEnv.
 	Getenv func(string) (string, bool)
+	// Agents issues agent tokens; nil outside kombinat serve, where no API
+	// would take one.
+	Agents *AgentTokens
 }
 
 // ErrBadRequest marks a run request that can never succeed as sent.
@@ -134,6 +138,10 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	evf.Close()
 	defer os.Remove(evf.Name())
 	extra := []string{"KOMBINAT_ACTOR=" + actor, "KOMBINAT_DATA=" + data, "KOMBINAT_EVENTS=" + evf.Name()}
+	c := callOf(ctx)
+	if c.agent != "" {
+		extra = append(extra, "KOMBINAT_ORIGIN="+c.agent, "KOMBINAT_DEPTH="+strconv.Itoa(c.delegation))
+	}
 	var bus *Bus
 	if needsBus(m) {
 		if bus, err = r.OpenBus(ctx, m, actor, 0, 0); err != nil {
@@ -169,8 +177,11 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	if len(res.EventsRejected) > 0 {
 		payload["events_rejected"] = res.EventsRejected
 	}
-	if c := callOf(ctx); c.depth > 0 {
+	if c.depth > 0 {
 		payload["origin"], payload["depth"] = c.origin, c.depth
+	}
+	if c.agent != "" {
+		payload["delegation"] = c.delegation
 	}
 	if res.Error != "" {
 		payload["error"] = res.Error

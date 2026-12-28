@@ -77,10 +77,16 @@ func (env *Env) serve(ctx context.Context, core *Core) int {
 	if created {
 		env.Okf("created %s/%s (mode 0600); API clients send it as a bearer token", SecretsDir, api.TokenFile)
 	}
+	core.Runner.Agents = &modules.AgentTokens{
+		MaxDepth: int(config.Int(core.Config.Core, "agents.max_depth")),
+		Calls:    config.Strings(core.Config.Core, "agents.calls"),
+		URL:      fmt.Sprintf("http://%s:%d", api.Host, port),
+		Taken:    tokens.Actors(),
+	}
 	lv := newLive(env, core)
 	daemons := &modules.Daemons{Runner: core.Runner, LogDir: core.Config.Path(WorkerLogDir), Refresh: lv.Refresh}
 	srv := &http.Server{
-		Handler:           (&api.Server{Config: lv.Config, Refresh: lv.Refresh, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens, Workers: daemons.Workers}).Handler(port),
+		Handler:           (&api.Server{Config: lv.Config, Refresh: lv.Refresh, Log: core.Log, Modules: core.Modules, Runner: core.Runner, Tokens: tokens, Agents: core.Runner.Agents, Workers: daemons.Workers}).Handler(port),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	env.event(ctx, core, "core.api.start", fmt.Sprintf("API on %s:%d", api.Host, port),

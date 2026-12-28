@@ -35,6 +35,8 @@ type Server struct {
 	Modules *modules.Manager
 	Runner  *modules.Runner
 	Tokens  Tokens
+	// Agents, when set, holds the agent tokens the API takes besides Tokens.
+	Agents *modules.AgentTokens
 	// Refresh, when set, runs before every authenticated request, so the
 	// request sees modules and module config as they are on disk.
 	Refresh func(context.Context)
@@ -67,12 +69,12 @@ func (s *Server) Handler(port int) http.Handler {
 		"POST /api/modules/{name}/run":      s.runModule,
 	}
 	for _, route := range Routes {
-		mux.HandleFunc(route, handlers[route])
+		mux.HandleFunc(route, closedToAgents(route, handlers[route]))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, "no such route: "+r.Method+" "+r.URL.Path)
 	})
-	return guard(port, authenticate(s.Tokens, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return guard(port, authenticate(s.Tokens, s.Agents, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Refresh != nil {
 			s.Refresh(r.Context())
 		}
@@ -264,6 +266,10 @@ func (s *Server) runModule(w http.ResponseWriter, r *http.Request) {
 	var req modules.RunRequest
 	if err := decode(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if why := s.agentRun(r, r.PathValue("name"), req); why != "" {
+		Error(w, http.StatusForbidden, why)
 		return
 	}
 	res, err := s.Runner.Run(r.Context(), r.PathValue("name"), req, Actor(r))

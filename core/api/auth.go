@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Szmelc-INC/Kombinat/core/config"
+	"github.com/Szmelc-INC/Kombinat/core/modules"
 )
 
 // TokenFile is the default token, relative to the secrets directory; its actor is "api".
@@ -110,17 +111,65 @@ func Actor(r *http.Request) string {
 	return a
 }
 
-// authenticate requires a known bearer token and stores its actor in the request.
-func authenticate(tokens Tokens, next http.Handler) http.Handler {
+// authenticate requires a known bearer token and stores its actor in the
+// request; an agent token also marks the request as delegated.
+func authenticate(tokens Tokens, agents *modules.AgentTokens, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
 		got, found := strings.CutPrefix(h, "Bearer ")
-		actor, ok := tokens.match(strings.TrimSpace(got))
+		got = strings.TrimSpace(got)
+		ctx := r.Context()
+		actor, ok := tokens.match(got)
+		if !ok {
+			var depth int
+			if actor, depth, ok = agents.Match(got); ok {
+				ctx = modules.WithAgent(ctx, actor, depth)
+			}
+		}
 		if !found || !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="kombinat"`)
 			Error(w, http.StatusUnauthorized, "missing or invalid bearer token (see secrets/api_token)")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, actor)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor)))
 	})
+}
+
+// agentRoute is the only route an agent token opens; runModule narrows it to
+// the runs of agents.calls.
+const agentRoute = "POST /api/modules/{name}/run"
+
+// closedToAgents refuses agent tokens on every other route, new ones included.
+func closedToAgents(route string, next http.HandlerFunc) http.HandlerFunc {
+	if route == agentRoute {
+		return next
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if modules.FromAgent(r.Context()) {
+			Error(w, http.StatusForbidden, "an agent token only runs the modules of agents.calls")
+			return
+		}
+		next(w, r)
+	}
+}
+
+// agentRun says why an agent token may not make this run; "" means it may.
+func (s *Server) agentRun(r *http.Request, module string, req modules.RunRequest) string {
+	if !modules.FromAgent(r.Context()) {
+		return ""
+	}
+	if req.Entrypoint == "" {
+		req.Entrypoint = "cli"
+	}
+	if !s.Agents.MayCall(module, req.Entrypoint) {
+		return "an agent token only runs the modules of agents.calls"
+	}
+	// What a run gets may be stored, shown on an approval or given to another
+	// agent, so no token may be in it.
+	for _, text := range append([]string{req.Stdin}, req.Args...) {
+		if modules.HoldsAgentToken(text) {
+			return "the request holds an agent token; leave it out"
+		}
+	}
+	return ""
 }
