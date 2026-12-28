@@ -21,5 +21,6 @@
   "module.approvals.reject": "Reject",
   "module.approvals.withdraw": "Withdraw",
   "module.approvals.stamps": "Stamps",
+  "module.approvals.user": "user {user}",
   "module.approvals.stamps.empty": "No stamps yet."
 }
