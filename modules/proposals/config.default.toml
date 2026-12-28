@@ -80,6 +80,30 @@ projects_forgotten = 3
 projects_max = 40
 # array of glob patterns, default [] — extra paths or base names never read, on top of the built-in secret denylist.
 deny = []
+# boolean, default false — list names in the home directory. The names leave the machine with the pack; hidden, secret-looking and pack.deny names never do, nothing is opened and links are not followed.
+home = false
+# integer 1-3, default 1 — how many levels of the home directory are listed.
+home_depth = 1
+# boolean, default false — size, use and free space of the disks behind /, the home directory and pack.drives.
+disks = false
+# array of directories (absolute or ~/, no globs), at most 10, default [] — data drives whose names are listed, under the same rules as the home directory.
+drives = []
+# integer 1-3, default 1 — how many levels of each drive are listed.
+drives_depth = 1
+# integer 1-2000, default 150 — the most names per listing.
+names_max = 150
+# array of http(s) addresses of RSS or Atom feeds, at most 10, default [] — headlines (titles only) fetched for each pack. Use no address that holds a private key: config is readable.
+feeds = []
+# integer 1-50, default 10 — headlines per feed.
+feeds_titles = 10
+# integer 1000-16777216, default 1048576 — the most bytes read of one feed.
+feeds_max_bytes = 1048576
+# boolean, default false — let the feeds listed here be on this machine or a private network; a redirect to such an address is refused either way.
+feeds_private = false
+# integer 1-15, default 8 — seconds all of home, disks, drives and feeds have together; what is not read by then is left out.
+senses_seconds = 8
+# integer 200-20000, default 1500 — the most bytes of each such block.
+senses_bytes = 1500
 
 # Files the pack reads (array of tables; a list in config/proposals.toml replaces this one whole): path (absolute, ~/ or relative to the Kombinat root; globs allowed, at most 10 matches), mode (head, tail or headings), max_bytes (100-1048576, default 2000).
 [[pack.files]]

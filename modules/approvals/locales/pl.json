@@ -21,5 +21,6 @@
   "module.approvals.reject": "Odrzuć",
   "module.approvals.withdraw": "Wycofaj",
   "module.approvals.stamps": "Stemple",
+  "module.approvals.user": "użytkownik {user}",
   "module.approvals.stamps.empty": "Jeszcze bez stempli."
 }

@@ -80,6 +80,8 @@ type Module struct {
 	Actor string
 	Human bool
 	Logf  func(string, ...any)
+
+	cleared clearance // whether the senses may go into the pack being built
 }
 
 func (m *Module) emit(e event) {
@@ -679,6 +681,7 @@ func (c *cli) pack(args []string) error {
 			limit = w
 		}
 	}
+	c.m.cleared = c.m.previewClearance(o.Agent)
 	p := c.m.Build(fb, o.Count, focus, drawLenses(c.m.Cfg.LensesList, c.m.Cfg.Proposer.Lenses, rng), rng, limit)
 	return c.print(map[string]any{"prompt": p.Prompt, "bytes": len(p.Prompt), "limit": limit, "manifest": p.Manifest, "lenses": p.Lenses, "projects": p.Projects}, func() {
 		fmt.Fprint(c.out, p.Prompt)

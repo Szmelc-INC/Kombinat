@@ -115,11 +115,28 @@ type FleetAgent struct {
 	Access  string   `json:"access"`
 	Pool    string   `json:"pool"`
 	Adapter string   `json:"adapter"`
+	Driver  string   `json:"driver"`
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
 	Found   bool     `json:"found"`
 	Missing string   `json:"missing"`
 	Desc    string   `json:"description"`
+	// Shares is the fleet's shares_prompts; nil = the fleet does not say.
+	Shares *bool `json:"shares_prompts"`
+}
+
+// sharing says why an agent counts as a free service, whatever the catalog or
+// its kind says ("" = the fleet states that it does not share prompts). Only a
+// stated false clears it: a module's agent or an older fleet that says nothing
+// must not look safe.
+func (a FleetAgent) sharing() string {
+	switch {
+	case a.Shares == nil:
+		return "the fleet does not say whether it shares prompts (shares_prompts)"
+	case *a.Shares:
+		return "it shares prompts with third parties"
+	}
+	return ""
 }
 
 // FleetPool is one pool of `fleet --json meter`.
@@ -156,7 +173,9 @@ type Snapshot struct {
 	Pools  []FleetPool
 	Busy   []FleetBusy
 	Stats  []FleetStat
-	Notes  []string
+	// Quality is the value per agent, 0 to 1, of the module in modules.quality; an agent without one is absent.
+	Quality map[string]float64
+	Notes   []string
 }
 
 func (s Snapshot) poolOf(a FleetAgent) *FleetPool {
@@ -245,7 +264,7 @@ func (c Config) autoEntry(a FleetAgent) Entry {
 }
 
 // entries are the catalog entries of agents the fleet knows, then an automatic one for every agent
-// no usable catalog entry covers.
+// no usable catalog entry covers. The place of an agent that shares prompts is always free.
 func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 	agents := map[string]FleetAgent{}
 	for _, a := range snap.Agents {
@@ -269,6 +288,11 @@ func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 			out = append(out, c.autoEntry(a))
 		}
 	}
+	for i := range out {
+		if agents[out[i].Agent].sharing() != "" {
+			out[i].Where = "free"
+		}
+	}
 	return out, agents
 }
 
@@ -290,9 +314,33 @@ func paramsProblem(a FleetAgent, params map[string]string) string {
 	return ""
 }
 
+// What a driver can do beyond one prompt. The worker decides (it holds the
+// same two lists and asks the adapter); these only keep the pick from sending
+// it an agent it would refuse. An agent without a driver can do neither.
+var (
+	mcpDrivers     = []string{"claude"}
+	sessionDrivers = []string{"claude"}
+)
+
+// driverProblem says why the agent's driver cannot give this work what it asks for ("" = it can).
+func driverProblem(a FleetAgent, o PickOpts) string {
+	switch {
+	case o.Tools && !slices.Contains(mcpDrivers, a.Driver):
+		return "it cannot take a set of tools (drivers that can: " + strings.Join(mcpDrivers, ", ") + ")"
+	case o.Keep && !slices.Contains(sessionDrivers, a.Driver):
+		return "it cannot keep a conversation (drivers that can: " + strings.Join(sessionDrivers, ", ") + ")"
+	}
+	return ""
+}
+
 // PickOpts are the limits of one pick: an agent the human chose, agents that
 // already failed this work, the attempt (0 = first) and the caller's params.
+// Tools and Keep say what the agent's driver must be able to do; Entry is the
+// one a conversation began with, taken again when it still can do the work.
 type PickOpts struct {
+	Tools   bool
+	Keep    bool
+	Entry   string
 	Forced  string
 	Exclude []string
 	Attempt int
@@ -313,8 +361,12 @@ type Candidate struct {
 	Score  float64            `json:"score,omitempty"`
 	Parts  map[string]float64 `json:"parts,omitempty"`
 	Params map[string]string  `json:"params,omitempty"`
-	cost   int
-	under  bool
+	// Keeps says that the agent's driver can save a conversation and go on with it.
+	Keeps bool `json:"keeps_session"`
+	// Quality is the agent's value from modules.quality, shown also when it adds nothing to the score.
+	Quality *float64 `json:"quality,omitempty"`
+	cost    int
+	under   bool
 }
 
 // Pick is the chosen agent and why.
@@ -328,6 +380,7 @@ type Pick struct {
 	Score      float64            `json:"score"`
 	Parts      map[string]float64 `json:"parts"`
 	Reason     string             `json:"reason"`
+	Keeps      bool               `json:"keeps_session"`
 	Candidates []Candidate        `json:"candidates"`
 }
 
@@ -408,7 +461,10 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 				params[k] = v
 			}
 		}
-		cd := Candidate{Entry: e.ID, Agent: e.Agent, Pool: pool.Pool, Tier: e.Tier, Source: e.Source, Where: e.Where, Tools: e.Tools, Params: params, cost: e.Cost}
+		cd := Candidate{Entry: e.ID, Agent: e.Agent, Pool: pool.Pool, Tier: e.Tier, Source: e.Source, Where: e.Where, Tools: e.Tools, Params: params, Keeps: slices.Contains(sessionDrivers, a.Driver), cost: e.Cost}
+		if q, ok := snap.Quality[e.Agent]; ok {
+			cd.Quality = &q
+		}
 		why := ""
 		switch {
 		case o.Forced != "" && e.Agent != o.Forced:
@@ -428,6 +484,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			why = "already failed this work"
 		default:
 			why = paramsProblem(a, params)
+		}
+		if why == "" {
+			why = driverProblem(a, o)
 		}
 		if why == "" {
 			why = c.refusal(e, a, n, rules, lo, hi)
@@ -470,6 +529,9 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 				if s.LastProbe == "failed" {
 					parts["success"] -= w("success")
 				}
+			}
+			if cd.Quality != nil {
+				parts["quality"] = c.Score.Quality * (*cd.Quality - 0.75)
 			}
 			if slices.Contains(prefer, e.ID) || slices.Contains(prefer, e.Agent) {
 				parts["prefer"] = w("prefer")
@@ -534,6 +596,13 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		}
 		return a.Entry < b.Entry
 	})
+	if o.Entry != "" {
+		if i := slices.IndexFunc(cands, func(cd Candidate) bool { return cd.OK && cd.Entry == o.Entry }); i > 0 {
+			first := cands[i]
+			copy(cands[1:i+1], cands[:i])
+			cands[0] = first
+		}
+	}
 	if ok == 0 {
 		counts := map[string]int{}
 		var order []string
@@ -567,11 +636,14 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		top = append(top, fmt.Sprintf("%s %+.1f", k, win.Parts[k]))
 	}
 	reason := fmt.Sprintf("%s; %s (pool %s, score %g: %s)", head, win.Entry, win.Pool, win.Score, strings.Join(top, ", "))
+	if win.Quality != nil {
+		reason += fmt.Sprintf("; quality %g", round2(*win.Quality))
+	}
 	if len(cands) > 1 && cands[1].OK {
 		reason += fmt.Sprintf("; next %s (%g)", cands[1].Entry, cands[1].Score)
 	}
 	return Pick{Agent: win.Agent, Entry: win.Entry, Pool: win.Pool, Params: win.Params, Tier: win.Tier, Required: required,
-		Score: win.Score, Parts: win.Parts, Reason: reason, Candidates: cands}, nil
+		Score: win.Score, Parts: win.Parts, Reason: reason, Keeps: win.Keeps, Candidates: cands}, nil
 }
 
 // refusal says why an entry cannot do this work ("" = it can): the router's rules.
@@ -587,6 +659,9 @@ func (c Config) refusal(e Entry, a FleetAgent, n Need, rules []Rule, lo, hi int)
 		return "full access, the work does not need it"
 	}
 	if e.Where == "free" && !c.Share {
+		if why := a.sharing(); why != "" {
+			return why + ": share is off"
+		}
 		return "a free external service: share is off"
 	}
 	if c.LocalOnly && (e.Where != "local" || (a.Kind != "local" && a.Kind != "test")) {

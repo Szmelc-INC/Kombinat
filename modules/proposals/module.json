@@ -1,7 +1,7 @@
 {
   "name": "proposals",
   "display_name": "Proposals",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Proposals for work that only the human decides on, and a proposer that packs capped digests of Kombinat and the projects, asks an agent through the worker, keeps the valid ideas and learns from the human's reasons.",
   "depends": [],
   "provides": {
@@ -51,6 +51,18 @@
       "pack.projects_max",
       "pack.deny",
       "pack.files",
+      "pack.home",
+      "pack.home_depth",
+      "pack.disks",
+      "pack.drives",
+      "pack.drives_depth",
+      "pack.names_max",
+      "pack.feeds",
+      "pack.feeds_titles",
+      "pack.feeds_max_bytes",
+      "pack.feeds_private",
+      "pack.senses_seconds",
+      "pack.senses_bytes",
       "keep.runs",
       "keep.history",
       "categories"

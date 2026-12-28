@@ -110,9 +110,9 @@ func adapterEnv(a Agent, workdir, scratch string, id int64) []string {
 }
 
 // start runs one adapter in its own process group, in an empty work
-// directory or the job's chosen one; done receives its result. Only the
-// scratch directory under KOMBINAT_DATA/work is ever created or removed:
-// a chosen directory is the human's and stays as the agent left it.
+// directory, the directory of its saved conversation or the job's chosen
+// one; done receives its result. A chosen directory is the human's: it is
+// never created or removed and stays as the agent left it.
 func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 	scratch := w.Store.path("work", "job-"+strconv.FormatInt(c.job.ID, 10))
 	_ = os.RemoveAll(scratch)
@@ -120,8 +120,18 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		return nil, err
 	}
 	workdir := scratch
-	if c.job.Dir != "" {
+	switch {
+	case c.job.Dir != "":
 		workdir = c.job.Dir
+	case c.job.Session != "":
+		// A saved conversation belongs to the directory it ran in, so every
+		// job of it runs in the same one; prune removes it with its last job.
+		workdir = w.Store.sessionDir(c.job.Session)
+		if c.job.Continues == 0 {
+			if err := os.MkdirAll(workdir, 0o700); err != nil {
+				return nil, err
+			}
+		}
 	}
 	cmd := exec.Command(c.agent.Command[0], c.agent.Command[1:]...)
 	cmd.Dir, cmd.Env = workdir, adapterEnv(c.agent, workdir, scratch, c.job.ID)

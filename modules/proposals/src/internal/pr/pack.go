@@ -668,8 +668,10 @@ func (m *Module) instructions(count int, focus string, lenses []string, projects
 // Build reads every other source and packs them with the feedback into at
 // most limit bytes.
 func (m *Module) Build(fb section, count int, focus string, lenses []string, rng *rand.Rand, limit int) Pack {
+	// The senses run beside the other sources, within one deadline.
+	collect := m.senses()
 	proj := m.projects(rng)
-	head := m.instructions(count, focus, lenses, len(proj.named) > 0)
+	head := m.instructions(count, focus, lenses, len(proj.named) > 0) + m.sensesHint()
 	tail := fmt.Sprintf("Now answer with the JSON object holding %d proposals.\n", count)
 	secs := []section{fb}
 	if m.Bus.Has() {
@@ -679,12 +681,30 @@ func (m *Module) Build(fb section, count int, focus string, lenses []string, rng
 	}
 	secs = append(secs, m.files()...)
 	secs = append(secs, proj)
+	plain := len(secs)
+	secs = append(secs, collect()...)
 	var b strings.Builder
 	b.WriteString(head)
 	room := limit - len(head) - len(tail)
+	// The senses come last; up to a third of the room is kept for them, or a
+	// full pack would never show any.
+	keep := 0
+	for _, s := range secs[plain:] {
+		if s.body != "" {
+			keep += len(frame(s.name, s.body))
+		}
+	}
+	if keep > 0 {
+		keep += 250 // a block needs some free room beside it to be taken whole
+	}
+	keep = min(keep, max(room, 0)/3)
+	room -= keep
 	var man []Source
 	var projects []string
-	for _, s := range secs {
+	for i, s := range secs {
+		if i == plain {
+			room += keep
+		}
 		src := Source{Name: s.name, Items: s.items, Note: s.note}
 		body := strings.TrimSpace(neutralize(Redact(s.body)))
 		if body == "" {

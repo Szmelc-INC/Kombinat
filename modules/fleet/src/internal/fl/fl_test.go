@@ -1,6 +1,10 @@
 package fl
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func TestLoopbackURL(t *testing.T) {
 	for u, want := range map[string]bool{
@@ -50,6 +54,28 @@ func TestNormalize(t *testing.T) {
 		if err := bad.normalize(); err == nil {
 			t.Errorf("normalize(%+v) passed", bad)
 		}
+	}
+}
+
+// Only a statement or the config's default may read as "does not share".
+func TestSharesPrompts(t *testing.T) {
+	c, err := LoadConfig(`{"agents": [{"name": "a", "command": ["cat"], "tier": "read"},
+		{"name": "b", "command": ["cat"], "tier": "read", "shares_prompts": true}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := c.Agents[0].SharesPrompts, c.Agents[1].SharesPrompts; a == nil || *a || b == nil || !*b {
+		t.Errorf("config: %v %v", a, b)
+	}
+	if _, err := LoadConfig(`{"agents": [{"name": "a", "command": ["cat"], "tier": "read", "shares_prompts": "yes"}]}`); exitCode(err) != exitConfig {
+		t.Errorf("a string passed: %v", err)
+	}
+	s := Spec{Name: "raw", Command: []string{"cat"}, Tier: "read"}
+	if err := s.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(Agent{Spec: s}); s.SharesPrompts != nil || strings.Contains(string(raw), "shares_prompts") {
+		t.Errorf("a module's silence became a statement: %s", raw)
 	}
 }
 

@@ -80,11 +80,16 @@ type Config struct {
 		Roots  []string `json:"roots"`
 		Actors []string `json:"actors"`
 	} `json:"workdir"`
+	Tools struct {
+		Actors  []string     `json:"actors"`
+		Servers []ToolServer `json:"servers"`
+	} `json:"tools"`
 	Agents []Agent `json:"agents"`
 
 	redact     []*regexp.Regexp
 	agents     map[string]Agent
 	perAdapter map[string]int
+	toolSets   map[string][]ToolServer
 }
 
 // Defaults returns the values of config.default.toml.
@@ -99,6 +104,8 @@ func Defaults() Config {
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
 	c.Workdir.Roots, c.Workdir.Actors = []string{}, []string{"cli", "web", "tui"}
+	c.Tools.Actors = []string{"cli", "web", "tui"}
+	c.Tools.Servers = []ToolServer{{Command: []string{}, Env: []string{}}}
 	c.Agents = []Agent{{Name: "echo", Command: []string{"cat"}, Adapter: "cat", Tier: "read", TimeoutSeconds: 60, PassEnv: []string{}}}
 	return c
 }
@@ -179,6 +186,9 @@ func (c *Config) check() error {
 		if a == "" || strings.ContainsAny(a, " \t\n") {
 			return bad("workdir.actors", "%q is not an actor name", a)
 		}
+	}
+	if err := c.checkTools(); err != nil {
+		return err
 	}
 	c.agents = map[string]Agent{}
 	for i, a := range c.Agents {

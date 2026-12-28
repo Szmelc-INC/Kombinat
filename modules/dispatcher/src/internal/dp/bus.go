@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 // Bus talks to the core over KOMBINAT_BUS (DECISIONS.md 35). Without one,
@@ -28,6 +29,15 @@ func NewBus() *Bus {
 		}}}
 	}
 	return b
+}
+
+// within is the same bus with a limit on each call, for a module the work does not depend on.
+func (b *Bus) within(d time.Duration) *Bus {
+	c := *b
+	if b.client != nil {
+		c.client = &http.Client{Transport: b.client.Transport, Timeout: d}
+	}
+	return &c
 }
 
 // Has reports whether there is a bus at all.
