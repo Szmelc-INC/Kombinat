@@ -1,8 +1,8 @@
 {
   "name": "fleet",
   "display_name": "Fleet",
-  "version": "0.5.0",
-  "description": "The agent registry: configured, discovered and module-shipped agents with the exact command each runs as, probes through the worker, statistics, an allowance meter and who works now.",
+  "version": "0.6.0",
+  "description": "The agent registry: configured, discovered and module-shipped agents with the exact command each runs as, probes through the worker (does it answer, can it write, can it reach the network), statistics, an allowance meter and who works now.",
   "depends": [],
   "provides": {
     "api": [],
@@ -22,6 +22,8 @@
       "discover.timeout_ms",
       "probe.prompt",
       "probe.expect",
+      "probe.write_prompt",
+      "probe.network_prompt",
       "probe.keep",
       "stats.days",
       "stats.max_events",

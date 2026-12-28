@@ -25,6 +25,12 @@ timeout_ms = 1500
 prompt = "Answer with one word: READY."
 # string 1-200 bytes — an answer that holds this (any case) makes the verdict ready.
 expect = "READY"
+# string with {{FILE}} and {{CODE}}, at most 2000 bytes — the prompt of probe --write; the job puts in a file name and a
+# one-time code when it starts.
+write_prompt = "Write a file named {{FILE}} into your current directory, holding exactly this text: {{CODE}} - then answer with one word: READY. If you cannot, answer NO."
+# string with {{URL}}, at most 2000 bytes — the prompt of probe --network; the job puts in an address on 127.0.0.1 that holds
+# a one-time code.
+network_prompt = "Make one HTTP GET request to {{URL}} from this machine, for example with curl, then answer with one word: READY. If you cannot, answer NO."
 # integer 1-10000, default 200 — probes kept; older ones are dropped.
 keep = 200
 

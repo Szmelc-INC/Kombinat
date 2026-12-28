@@ -149,7 +149,8 @@ func (f *Fleet) moduleAgents(m string) ([]Spec, error) {
 	return specs, nil
 }
 
-// Find returns one agent of the registry.
+// Find returns one agent of the registry, or the probe-CHECK-NAME form of one,
+// which only capability probes use and no list shows.
 func (f *Fleet) Find(name string) (Agent, error) {
 	all, _, err := f.Registry()
 	if err != nil {
@@ -158,6 +159,13 @@ func (f *Fleet) Find(name string) (Agent, error) {
 	for _, a := range all {
 		if a.Name == name {
 			return a, nil
+		}
+	}
+	if check, base, ok := probeBase(name); ok {
+		for _, a := range all {
+			if a.Name == base {
+				return probeAgent(check, a)
+			}
 		}
 	}
 	return Agent{}, fail(exitNotFound, "no agent %q in the registry", name)
