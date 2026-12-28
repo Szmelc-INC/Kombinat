@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClean(t *testing.T) {
@@ -83,5 +84,22 @@ func TestGenerated(t *testing.T) {
 		if err != nil || string(b) != Completion(shell) {
 			t.Errorf("completions/%s drifted (MODULE.md, Setup)", file)
 		}
+	}
+}
+
+func TestReadTime(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)
+	for in, want := range map[string]string{"14:30": "2026-12-28 14:30", "9:05": "2026-12-29 09:05", "12:00": "2026-12-29 12:00", "12-29 08:00": "2026-12-29 08:00",
+		"01-02 08:00": "2027-01-02 08:00", " 2027-03-01  10:00 ": "2027-03-01 10:00", "2020-01-01 10:00": "2020-01-01 10:00", "soon": "", "25:00": "", "02-30 10:00": "", "": ""} {
+		got := ""
+		if at, ok := ReadTime(in, now); ok {
+			got = at.Format("2006-01-02 15:04")
+		}
+		if got != want {
+			t.Errorf("ReadTime(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if at, ok := ReadTime("2026-12-29T10:00:00Z", now); !ok || at.Unix() != time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC).Unix() {
+		t.Errorf("RFC 3339: %v %v", at, ok)
 	}
 }

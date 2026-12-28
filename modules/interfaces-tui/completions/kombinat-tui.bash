@@ -5,8 +5,8 @@ _kombinat_tui() {
     case $w in -*) ;; *) cmd=$w; break ;; esac
   done
   case $cmd in
-    open) words="home inbox work modules log config --lang" ;;
-    snapshot) words="home inbox work modules log config --lang --width --height" ;;
+    open) words="home inbox work modules log config proposals schedule --lang" ;;
+    snapshot) words="home inbox work modules log config proposals schedule --lang --width --height" ;;
     greet) words="--lang" ;;
     status) words="" ;;
     keys) words="--lang" ;;

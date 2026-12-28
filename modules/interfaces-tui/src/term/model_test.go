@@ -30,6 +30,9 @@ type fake struct {
 	mu     sync.Mutex
 	calls  []string
 	events []map[string]any
+	state  string // of the proposal and the slot
+	broken string // the refusal of both modules
+	off    bool   // both modules are stopped
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +58,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/api/modules":
-		ok([]any{mod(base.Name, "running"), mod("approvals", "running"), mod("tasks", "running"), mod("hello", "disabled")})
+		ok([]any{mod(base.Name, "running"), mod("approvals", "running"), mod("tasks", "running"), mod("hello", "disabled"), mod("proposals", map[bool]string{true: "stopped", false: "running"}[f.off]), mod("schedule", map[bool]string{true: "stopped", false: "running"}[f.off])})
 	case r.URL.Path == "/api/config":
 		ok(map[string]any{"core": map[string]any{"modules": map[string]any{"dir": "modules"}}, "modules": map[string]any{}})
 	case r.URL.Path == "/api/events":
@@ -68,6 +71,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		ok(out)
+	case body.Entrypoint == "cli" && (strings.Contains(r.URL.Path, "/proposals/") || strings.Contains(r.URL.Path, "/schedule/")):
+		ok(f.flowCLI(strings.Split(r.URL.Path, "/")[3], body.Args))
 	case strings.HasSuffix(r.URL.Path, "/run"):
 		var req struct {
 			Op string `json:"op"`
@@ -109,7 +114,7 @@ func (f *fake) wrote(t *testing.T, want string) {
 func start(t *testing.T) (*Model, *fake) {
 	t.Helper()
 	lipgloss.SetColorProfile(termenv.TrueColor)
-	f := &fake{events: []map[string]any{
+	f := &fake{state: "new", events: []map[string]any{
 		{"id": 1, "ts": "2026-12-01T10:00:00Z", "actor": "cli", "action": "core.module.run", "summary": "bad run", "payload": map[string]any{"exit_code": 2}},
 		{"id": 2, "ts": "2026-12-01T10:00:01Z", "actor": "web", "action": "tasks.add", "summary": hostile},
 	}}
@@ -131,7 +136,7 @@ func start(t *testing.T) (*Model, *fake) {
 }
 
 func press(m *Model, keys ...string) {
-	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "down": tea.KeyDown, "up": tea.KeyUp, "ctrl+k": tea.KeyCtrlK, "ctrl+r": tea.KeyCtrlR}
+	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "tab": tea.KeyTab, "down": tea.KeyDown, "up": tea.KeyUp, "ctrl+k": tea.KeyCtrlK, "ctrl+r": tea.KeyCtrlR, "ctrl+s": tea.KeyCtrlS, "right": tea.KeyRight}
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		if kt, ok := special[k]; ok {
@@ -174,8 +179,8 @@ func has(t *testing.T, s string, wants ...string) {
 
 func TestPlaces(t *testing.T) {
 	m, _ := start(t)
-	has(t, frame(t, m), "Waiting for your stamp: 1", "Modules running: 3/4", "Planned: 1", "bad run")
-	wants := map[string]string{"inbox": "Deploy", "work": "Ship evil", "modules": "hello", "log": "tasks.add", "config": "modules"}
+	has(t, frame(t, m), "Waiting for your stamp: 1", "Modules running: 5/6", "Planned: 1", "bad run")
+	wants := map[string]string{"inbox": "Deploy", "work": "Ship evil", "modules": "hello", "log": "tasks.add", "config": "modules", "proposals": "Idea evil", "schedule": "Slot evil"}
 	for i, p := range base.Places {
 		press(m, fmt.Sprint(i+1))
 		if m.place != p {
@@ -223,7 +228,7 @@ func TestWorkAndModules(t *testing.T) {
 	f.wrote(t, `"title":"New"`)
 	press(m, "enter", "c", "h", "o", "enter")
 	f.wrote(t, `"op":"comment.add"`)
-	press(m, "esc", "4", "G", "e")
+	press(m, "esc", "4", "down", "down", "down", "e")
 	f.wrote(t, "/api/modules/hello/enable")
 	press(m, "g", "down", "down", "d")
 	has(t, frame(t, m), "Tasks docs")
