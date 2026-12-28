@@ -87,6 +87,9 @@ type EnqueueRequest struct {
 	// KeepSession saves the conversation; Continue goes on with a saved one.
 	KeepSession bool
 	Continue    int64
+	// Resume goes on with a conversation of the agent's program that no job
+	// of the worker started, in the directory it belongs to (Dir).
+	Resume string
 }
 
 // gated reports whether a job waits for an approval: its tier is gated, it
@@ -147,13 +150,26 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if note != "" {
 		w.Logf("agent %s from the worker's own list: %s", a.Name, note)
 	}
-	session := ""
+	session, resumes := "", ""
+	if r.Resume != "" {
+		switch {
+		case r.Continue != 0 || r.KeepSession:
+			return nil, fail(exitUsage, "--resume goes alone: not with --continue or --keep-session")
+		case !sessionRe.MatchString(r.Resume):
+			return nil, fail(exitUsage, "--resume: %q is no conversation id (a lower-case UUID)", r.Resume)
+		case !slices.Contains(sessionDrivers, a.Driver):
+			return nil, fail(exitUsage, "--resume: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
+		case r.Dir == "":
+			return nil, fail(exitUsage, "--resume needs --dir: the directory the conversation belongs to")
+		}
+		session, resumes = r.Resume, r.Resume
+	}
 	if r.Continue != 0 {
 		prev, err := w.earlier(&r, a)
 		if err != nil {
 			return nil, err
 		}
-		session = prev.Session
+		session, resumes = prev.Session, prev.Resumes
 	} else if r.KeepSession {
 		if !slices.Contains(sessionDrivers, a.Driver) {
 			return nil, fail(exitUsage, "--keep-session: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
@@ -182,6 +198,17 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			return nil, fail(exitConfig, "--dir: actor %s may not choose a directory (workdir.actors)", w.Actor)
 		}
 		if dir, err = w.CheckDir(r.Dir); err != nil {
+			return nil, err
+		}
+	}
+	if r.Resume != "" {
+		// Checked after --dir, so only a human reaches the agent's files.
+		if err := w.savedSession(a, r.Resume); err != nil {
+			return nil, fail(exitConflict, "--resume: conversation %s cannot be continued: %v", r.Resume, err)
+		}
+	}
+	if resumes != "" {
+		if err := w.closedSession(session); err != nil {
 			return nil, err
 		}
 	}
@@ -215,12 +242,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, OwnPrompt: r.Task != 0 && !r.TaskText, Title: title, Priority: r.Priority,
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
-		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue}
+		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue, Resumes: resumes}
 	if len(servers) > 0 {
 		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
 	}
 	switch {
-	case r.Continue != 0:
+	case r.Continue != 0 || r.Resume != "":
 		j.Command = append(j.Command, "--resume", session)
 	case session != "":
 		j.Command = append(j.Command, "--session-id", session)
@@ -250,6 +277,13 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 				return false, err
 			}
 		}
+		if r.Resume != "" {
+			for _, x := range d.Jobs {
+				if x.Session == r.Resume && (x.Active() || x.Started != "") {
+					return false, fail(exitConflict, "--resume: job %d holds conversation %s already: continue job %d", x.ID, r.Resume, latestTurn(d, x).ID)
+				}
+			}
+		}
 		j.ID = d.NextID
 		d.NextID++
 		if err := os.WriteFile(w.Store.promptFile(j.ID), []byte(prompt), 0o600); err != nil {
@@ -277,6 +311,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		if j.Continues != 0 {
 			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)\n", j.Continues, j.Session)
+		}
+		if j.Resumes != "" && j.Continues == 0 {
+			detail += fmt.Sprintf("resumes: the conversation %s of the agent's program, which no job of the worker started; it was open nowhere when the job was queued and is looked at again right before the start\n", j.Resumes)
 		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)

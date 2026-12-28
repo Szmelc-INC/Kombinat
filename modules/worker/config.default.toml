@@ -53,6 +53,12 @@ patterns = []
 # module cannot answer (disabled, missing, failed). A queued job keeps what it was given (DECISIONS.md 43).
 module = "fleet"
 
+[sessions]
+# string, default "sessions" — the module asked (`list` over the bus) whether a conversation that no job started is
+# open somewhere, before `enqueue --resume` and again right before such a job starts; no answer refuses the job.
+# "" = nobody is asked: only for a computer where conversations are never opened by hand.
+module = "sessions"
+
 [workdir]
 # array of clean absolute paths, default [] (off) — directories under which a full-access agent may work
 # (`enqueue --dir PATH`); never the Kombinat root, anything inside it or above it. Such a job always waits for an approval.

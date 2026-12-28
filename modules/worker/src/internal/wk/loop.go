@@ -327,6 +327,11 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 			if c == nil {
 				break
 			}
+			if c.refused == "" && c.job.Resumes != "" {
+				if err := w.closedSession(c.job.Resumes); err != nil {
+					c.refused = err.Error()
+				}
+			}
 			if c.refused == "" && c.job.Approval != 0 {
 				if err := w.Bus.approvalClaim(c.job.Approval, c.job.Tier, c.job.Digest, w.Cfg.Gate.Requester); err != nil {
 					c.refused = "approval claim refused: " + err.Error()
