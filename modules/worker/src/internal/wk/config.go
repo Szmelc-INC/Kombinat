@@ -76,6 +76,9 @@ type Config struct {
 	Fleet struct {
 		Module string `json:"module"`
 	} `json:"fleet"`
+	Sessions struct {
+		Module string `json:"module"`
+	} `json:"sessions"`
 	Workdir struct {
 		Roots  []string `json:"roots"`
 		Actors []string `json:"actors"`
@@ -103,6 +106,7 @@ func Defaults() Config {
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
+	c.Sessions.Module = "sessions"
 	c.Workdir.Roots, c.Workdir.Actors = []string{}, []string{"cli", "web", "tui"}
 	c.Tools.Actors = []string{"cli", "web", "tui"}
 	c.Tools.Servers = []ToolServer{{Command: []string{}, Env: []string{}}}
@@ -176,6 +180,9 @@ func (c *Config) check() error {
 	}
 	if c.Fleet.Module != "" && !nameRe.MatchString(c.Fleet.Module) {
 		return bad("fleet.module", "%q must be a module name or \"\"", c.Fleet.Module)
+	}
+	if c.Sessions.Module != "" && !nameRe.MatchString(c.Sessions.Module) {
+		return bad("sessions.module", "%q must be a module name or \"\"", c.Sessions.Module)
 	}
 	for _, r := range c.Workdir.Roots {
 		if !filepath.IsAbs(r) || filepath.Clean(r) != r {

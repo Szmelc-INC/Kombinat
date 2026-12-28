@@ -475,6 +475,47 @@ mv "$proj/other" "$proj/moved"
 expect 4 run enqueue coder --prompt x --continue "$two"
 [[ $err == *"changed"* ]] || fail "a directory that changed: $err"
 
+# ---- resuming a conversation that no job started --------------------------------------
+mkdir -p "$proj/hand" "$HOME/.claude/projects/here"
+hand=0b5c2f7e-1d3a-4c5b-8e9f-a1b2c3d4e5f6
+printf 'by hand\n' >"$HOME/.claude/projects/here/$hand.jsonl"
+expect 2 run enqueue coder --prompt x --resume "$hand"
+[[ $err == *"needs --dir"* ]] || fail "resume without a directory: $err"
+expect 2 run enqueue coder --prompt x --resume "$hand" --dir "$proj/hand" --keep-session
+expect 2 run enqueue coder --prompt x --resume NOT-AN-ID --dir "$proj/hand"
+expect 2 run enqueue plain --prompt x --resume "$hand" --dir "$proj/hand"
+expect 4 run enqueue coder --prompt x --resume 11111111-2222-4333-8444-555555555555 --dir "$proj/hand"
+[[ $err == *"is gone"* ]] || fail "resume of a conversation that is not there: $err"
+# no sessions module here: nobody can tell whether the conversation is open, so it is refused
+expect 5 run enqueue coder --prompt x --resume "$hand" --dir "$proj/hand"
+[[ $err == *"cannot tell whether conversation $hand is open"* ]] || fail "resume without the sessions module: $err"
+printf '[sessions]\nmodule = ""\n' >>"$root/config/worker.local.toml"
+expect 0 run --json enqueue coder --prompt 'go on' --resume "$hand" --dir "$proj/hand"
+r1=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+[[ $(jq -r '"\(.state):\(.session):\(.resumes)"' <<<"$out") == "pending_approval:$hand:$hand" ]] || fail "resuming job: $out"
+detail=$("$bin" module run approvals -- --json show "$ap" | jq -r .data.request.detail)
+[[ $detail == *"resumes: the conversation $hand"* && $detail == *"directory: $proj/hand"* ]] || fail "the stamp must name the conversation: $detail"
+expect 4 run enqueue coder --prompt x --resume "$hand" --dir "$proj/hand"
+[[ $err == *"holds conversation $hand already: continue job $r1"* ]] || fail "a second resume: $err"
+approve "$ap"
+ran "$r1"
+[[ $out == "$proj/hand|"*"|--resume|$hand|"*"heard: by hand go on" ]] || fail "resuming job ran as: $out"
+# then it is an ordinary turn, and a turn after it is looked at again before it starts
+expect 0 run --json enqueue coder --prompt more --continue "$r1"
+r2=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.session):\(.resumes):\(.continues)"' <<<"$out") == "$hand:$hand:$r1" ]] || fail "continuing a resumed job: $out"
+approve "$(jq -r .approval <<<"$out")"
+sed -i 's/^module = ""$/module = "sessions"/' "$root/config/worker.local.toml"
+expect 0 run run --once
+[[ $(job "$r2" state) == failed && $(job "$r2" error) == *"cannot tell whether"* ]] || fail "an unchecked resumed conversation must not start: $(run --json show "$r2")"
+expect 5 run --json retry "$r2"
+[[ $err == *"cannot tell whether"* ]] || fail "a retry is looked at too: $err"
+sed -i "s/^module = \"sessions\"$/module = \"\"/" "$root/config/worker.local.toml"
+expect 0 run --json retry "$r2"
+[[ $(jq -r "\"\\(.continues):\\(.resumes)\"" <<<"$out") == "$r2:$hand" ]] || fail "a retry goes on from the latest turn: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+
 # a prompt beside the task is what the agent gets, also in a retry; the task follows the job
 expect 0 "$bin" module run tasks -- --json add 'Say bye' --status planned
 tid=$(jq -r .data.task.id <<<"$out")
@@ -488,4 +529,4 @@ expect 0 run --json retry "$own"
 expect 0 run cancel "$(jq -r .id <<<"$out")"
 expect 2 run enqueue reader --task "$tid" --prompt a --stdin
 expect 2 run enqueue reader
-printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools and continue tests passed\n'
+printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue and resume tests passed\n'

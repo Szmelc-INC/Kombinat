@@ -74,11 +74,14 @@ type Job struct {
 	// Continues is the job whose conversation this one goes on with.
 	Session   string `json:"session,omitempty"`
 	Continues int64  `json:"continues,omitempty"`
+	// Resumes is a conversation that no job started, which this job or the
+	// one it continues took up with --resume.
+	Resumes string `json:"resumes,omitempty"`
 }
 
 // snapshotPayload adds what the job froze to an event's payload.
 func (j *Job) snapshotPayload(p map[string]any) map[string]any {
-	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort, "tools": j.Tools} {
+	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort, "tools": j.Tools, "resumes": j.Resumes} {
 		if v != "" {
 			p[k] = v
 		}

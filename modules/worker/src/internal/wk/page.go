@@ -162,6 +162,10 @@ func (w *Worker) Retry(id int64) (*Job, error) {
 	}
 	r := EnqueueRequest{Agent: j.Agent, Task: j.Task, TaskText: j.Task != 0 && !j.OwnPrompt, Title: j.Title, Priority: j.Priority, Model: j.Model, Effort: j.Effort, Dir: j.Dir, Tools: j.Tools}
 	switch {
+	case j.Continues == 0 && j.Resumes != "" && j.Started == "":
+		r.Resume = j.Resumes
+	case j.Continues == 0 && j.Resumes != "":
+		r.Continue = j.ID
 	case j.Continues == 0:
 		r.KeepSession = j.Session != ""
 	case j.Started != "": // the conversation went on with this job: only its latest turn can be continued

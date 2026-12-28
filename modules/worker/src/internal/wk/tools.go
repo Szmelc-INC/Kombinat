@@ -228,6 +228,54 @@ func (d *storeDoc) continuable(id int64) (*Job, error) {
 	return j, nil
 }
 
+// latestTurn is the newest job of the conversation x belongs to.
+func latestTurn(d *storeDoc, x *Job) *Job {
+	last := x
+	for _, y := range d.Jobs {
+		if y.Session == x.Session && y.ID > last.ID {
+			last = y
+		}
+	}
+	return last
+}
+
+// liveSession is one entry of the sessions module's list, as far as it matters here.
+type liveSession struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Live bool   `json:"live"`
+}
+
+// openIn reports whether conversation id runs in some program right now.
+func openIn(list []liveSession, id string) (liveSession, bool) {
+	for _, s := range list {
+		if s.ID == id && s.Live {
+			return s, true
+		}
+	}
+	return liveSession{}, false
+}
+
+// closedSession asks the module in sessions.module whether a conversation
+// that no job started is open somewhere, a terminal for example: two
+// programs must never write one conversation. No answer is a refusal.
+func (w *Worker) closedSession(id string) error {
+	m := w.Cfg.Sessions.Module
+	if m == "" {
+		return nil
+	}
+	var out struct {
+		Sessions []liveSession `json:"sessions"`
+	}
+	if err := w.Bus.Call(m, map[string]any{"op": "list"}, &out); err != nil {
+		return fail(exitConfig, "--resume: cannot tell whether conversation %s is open somewhere: module %s does not answer (%v)", id, m, err)
+	}
+	if s, open := openIn(out.Sessions, id); open {
+		return fail(exitConflict, "--resume: conversation %s is open right now (%s session): close it there first, two programs must not write one conversation", id, s.Kind)
+	}
+	return nil
+}
+
 // earlier checks that a request may go on with the conversation of
 // r.Continue and fills in what the request left out: the directory, the
 // tools, the model and the effort of that job. Each is then checked like a

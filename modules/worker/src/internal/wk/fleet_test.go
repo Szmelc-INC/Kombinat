@@ -196,3 +196,18 @@ func TestTermText(t *testing.T) {
 		t.Fatalf("a spinner alone left %q", got)
 	}
 }
+
+// Only a live entry counts as open: a finished background session or another
+// id leaves the conversation free.
+func TestOpenIn(t *testing.T) {
+	list := []liveSession{{ID: "a", Kind: "background", Live: false}, {ID: "b", Kind: "interactive", Live: true}}
+	if _, open := openIn(list, "a"); open {
+		t.Fatal("a session that is not live is open")
+	}
+	if s, open := openIn(list, "b"); !open || s.Kind != "interactive" {
+		t.Fatal("a live session is not open")
+	}
+	if _, open := openIn(list, "c"); open {
+		t.Fatal("an unknown session is open")
+	}
+}
