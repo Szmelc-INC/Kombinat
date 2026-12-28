@@ -68,6 +68,8 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
   cancel ID [--reason TEXT]                    drop a waiting job, or stop a running one
+  retry ID                                     queue a finished job once more, checked and stamped anew
+  registry                                     the agents a job may name and the directories it may run in
   status                                       live workers, counts and why queued jobs wait
   run --once                                   run what can start now, wait for it, then exit
   config                                       the merged config as JSON
@@ -179,6 +181,10 @@ func (c *cli) dispatch(cmd string, args []string) error {
 		return c.output(args)
 	case "cancel":
 		return c.cancel(args)
+	case "retry":
+		return c.retry(args)
+	case "registry":
+		return c.registry(args)
 	case "status":
 		return c.status(args)
 	case "run":
@@ -325,6 +331,10 @@ func (c *cli) enqueue(args []string) error {
 	if err != nil {
 		return err
 	}
+	return c.queued(j)
+}
+
+func (c *cli) queued(j *Job) error {
 	return c.print(j, func() {
 		fmt.Fprintf(c.out, "job %d (%s, %s): %s\n", j.ID, j.Agent, j.State, j.Title)
 		if j.State == StatePending {
@@ -528,29 +538,37 @@ func (c *cli) status(args []string) error {
 	type wait struct {
 		ID     int64  `json:"id"`
 		Agent  string `json:"agent"`
+		Code   string `json:"code"`
 		Reason string `json:"reason"`
 	}
-	waits := []wait{}
+	type run struct {
+		ID    int64  `json:"id"`
+		Agent string `json:"agent"`
+	}
+	waits, runs := []wait{}, []run{}
 	cnt := countRunning(d)
 	for _, j := range queuedOrder(d) {
-		reason := c.w.waitReason(j, cnt)
-		if reason == "" {
-			reason = "can start: no live worker claimed it yet"
+		code, reason := c.w.waitReason(j, cnt)
+		if code == "" {
+			code, reason = "nobody", "can start: no live worker claimed it yet"
 			if len(workers) > 0 {
-				reason = "can start: the next turn of a worker claims it"
+				code, reason = "next", "can start: the next turn of a worker claims it"
 			}
 			cnt.total++
 			cnt.agent[j.Agent]++
 			cnt.adapter[j.Adapter]++
 		}
-		waits = append(waits, wait{j.ID, j.Agent, reason})
+		waits = append(waits, wait{j.ID, j.Agent, code, reason})
 	}
 	for _, j := range d.Jobs {
 		if j.State == StatePending {
-			waits = append(waits, wait{j.ID, j.Agent, fmt.Sprintf("waits for approval %d", j.Approval)})
+			waits = append(waits, wait{j.ID, j.Agent, "approval", fmt.Sprintf("waits for approval %d", j.Approval)})
+		}
+		if j.State == StateRunning {
+			runs = append(runs, run{j.ID, j.Agent})
 		}
 	}
-	doc := map[string]any{"workers": workers, "jobs": byState, "waiting": waits, "work_dirs": c.w.workDirs()}
+	doc := map[string]any{"workers": workers, "jobs": byState, "running": runs, "waiting": waits, "work_dirs": c.w.workDirs()}
 	return c.print(doc, func() {
 		if len(workers) == 0 {
 			fmt.Fprintln(c.out, "workers: none alive (the worker entrypoint runs under kombinat serve with the worker grant)")

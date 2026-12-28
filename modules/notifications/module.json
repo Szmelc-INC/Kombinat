@@ -1,8 +1,8 @@
 {
   "name": "notifications",
   "display_name": "Notifications",
-  "version": "0.2.0",
-  "description": "Tells the human what happened: desktop notifications at five levels, at most one sound per interval, a mute switch, optional speech and a sound pack fetcher; every notification is an event.",
+  "version": "0.3.0",
+  "description": "Tells the human what happened: desktop notifications at five levels, at most one sound per interval, a mute switch, optional speech, a sound pack fetcher and a follower of the event log for what waits for a stamp; every notification is an event.",
   "depends": [],
   "provides": {
     "api": [],
@@ -24,6 +24,9 @@
       "module.speech.command",
       "module.speech.levels",
       "module.speech.max_bytes",
+      "module.follow.events",
+      "module.follow.gather_seconds",
+      "module.follow.locale",
       "module.fetch.timeout_seconds",
       "module.fetch.max_bytes",
       "module.levels.info.desktop",
@@ -52,13 +55,15 @@
     "api": false,
     "cli": true,
     "ui": false,
-    "worker": false
+    "worker": true
   },
   "locales": [
     "en",
     "pl"
   ],
   "grants": [
-    "env"
+    "env",
+    "events.read",
+    "worker"
   ]
 }
