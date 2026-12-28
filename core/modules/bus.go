@@ -172,7 +172,8 @@ func (h *busHandler) lifecycle(w http.ResponseWriter, r *http.Request) {
 	if origin == "" {
 		origin = h.actor
 	}
-	ctx := context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin})
+	ctx, done := h.r.Detach(context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin}))
+	defer done()
 	res, err := do(h.r.Manager, ctx, r.PathValue("name"), "module:"+h.m.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -228,7 +229,9 @@ func (h *busHandler) writeEvent(w http.ResponseWriter, r *http.Request) {
 	if me.Subject == "" {
 		me.Subject = h.m.Name
 	}
-	e, err := h.r.Manager.Log.Append(r.Context(), events.Event{Actor: h.actor, Action: me.Action, Subject: me.Subject, Summary: me.Summary, Payload: me.Payload})
+	ctx, done := h.r.Detach(r.Context())
+	defer done()
+	e, err := h.r.Manager.Log.Append(ctx, events.Event{Actor: h.actor, Action: me.Action, Subject: me.Subject, Summary: me.Summary, Payload: me.Payload})
 	switch {
 	case errors.Is(err, events.ErrInvalid):
 		busError(w, http.StatusBadRequest, err.Error())
@@ -281,7 +284,8 @@ func (h *busHandler) runModule(w http.ResponseWriter, r *http.Request) {
 	if origin == "" {
 		origin = h.actor
 	}
-	ctx := context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin})
+	ctx, done := h.r.Detach(context.WithValue(r.Context(), callKey{}, call{depth: h.call.depth + 1, origin: origin}))
+	defer done()
 	res, err := h.r.Run(ctx, r.PathValue("name"), req, "module:"+h.m.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):

@@ -84,6 +84,9 @@ type Runner struct {
 	PassEnv []string
 	// Getenv reads the core's environment; nil means os.LookupEnv.
 	Getenv func(string) (string, bool)
+
+	// work is what Detach started.
+	work inFlight
 }
 
 // ErrBadRequest marks a run request that can never succeed as sent.
@@ -145,6 +148,8 @@ func (r *Runner) Run(ctx context.Context, name string, req RunRequest, actor str
 	r.exec(ctx, m, ep, req, extra, &res)
 	bus.Close()
 	res.DurationMS = time.Since(start).Milliseconds()
+	// What ran is logged, also when the core stopped it.
+	ctx = context.WithoutCancel(ctx)
 	if err := r.moduleEvents(ctx, name, evf.Name(), actor, &res); err != nil {
 		return res, err
 	}
@@ -210,6 +215,8 @@ func (r *Runner) exec(ctx context.Context, m *Module, ep Entrypoint, req RunRequ
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
 		res.Status, res.Error = StatusTimeout, fmt.Sprintf("killed after %s", r.Timeout)
+	case ctx.Err() != nil:
+		res.Status, res.Error = StatusFailed, "stopped before its end: the core is stopping"
 	case err == nil:
 		res.Status, res.ExitCode = StatusOK, 0
 	case errors.As(err, &exitErr):

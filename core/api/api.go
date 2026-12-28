@@ -177,7 +177,9 @@ func (s *Server) addEvent(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusForbidden, "the core.* namespace is reserved for the core")
 		return
 	}
-	e, err := s.Log.Append(r.Context(), events.Event{
+	ctx, done := s.Runner.Detach(r.Context())
+	defer done()
+	e, err := s.Log.Append(ctx, events.Event{
 		Actor:   Actor(r),
 		Action:  req.Action,
 		Subject: req.Subject,
@@ -243,7 +245,9 @@ func (s *Server) moduleAction(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	res, err := call(s.Modules, r.Context(), r.PathValue("name"), Actor(r))
+	ctx, done := s.Runner.Detach(r.Context())
+	defer done()
+	res, err := call(s.Modules, ctx, r.PathValue("name"), Actor(r))
 	switch {
 	case errors.Is(err, modules.ErrNotFound):
 		Error(w, http.StatusNotFound, err.Error())
@@ -266,7 +270,9 @@ func (s *Server) runModule(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	res, err := s.Runner.Run(r.Context(), r.PathValue("name"), req, Actor(r))
+	ctx, done := s.Runner.Detach(r.Context())
+	defer done()
+	res, err := s.Runner.Run(ctx, r.PathValue("name"), req, Actor(r))
 	switch {
 	case errors.Is(err, modules.ErrNotFound):
 		Error(w, http.StatusNotFound, err.Error())
