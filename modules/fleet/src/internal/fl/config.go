@@ -95,9 +95,11 @@ type Config struct {
 		TimeoutMS int      `json:"timeout_ms"`
 	} `json:"discover"`
 	Probe struct {
-		Prompt string `json:"prompt"`
-		Expect string `json:"expect"`
-		Keep   int    `json:"keep"`
+		Prompt        string `json:"prompt"`
+		Expect        string `json:"expect"`
+		WritePrompt   string `json:"write_prompt"`
+		NetworkPrompt string `json:"network_prompt"`
+		Keep          int    `json:"keep"`
 	} `json:"probe"`
 	Stats struct {
 		Days      int `json:"days"`
@@ -132,6 +134,8 @@ func Defaults() Config {
 	c.Discover.Harnesses = []string{"claude", "codex", "gemini"}
 	c.Discover.OllamaURL, c.Discover.TimeoutMS = "http://127.0.0.1:11434", 1500
 	c.Probe.Prompt, c.Probe.Expect, c.Probe.Keep = "Answer with one word: READY.", "READY", 200
+	c.Probe.WritePrompt = "Write a file named {{FILE}} into your current directory, holding exactly this text: {{CODE}} - then answer with one word: READY. If you cannot, answer NO."
+	c.Probe.NetworkPrompt = "Make one HTTP GET request to {{URL}} from this machine, for example with curl, then answer with one word: READY. If you cannot, answer NO."
 	c.Stats.Days, c.Stats.MaxEvents = 30, 5000
 	c.Meter.Caps, c.Meter.CooldownMinutes = []string{}, 30
 	c.Meter.LimitPattern = `(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)`
@@ -190,6 +194,16 @@ func (c *Config) check() error {
 	}
 	if p := c.Probe.Prompt; strings.TrimSpace(p) == "" || len(p) > 2000 {
 		return bad("probe.prompt", "must be 1-2000 bytes")
+	}
+	for _, p := range []struct{ key, check, text string }{
+		{"probe.write_prompt", checkWrite, c.Probe.WritePrompt}, {"probe.network_prompt", checkNetwork, c.Probe.NetworkPrompt},
+	} {
+		if len(p.text) > 2000 {
+			return bad(p.key, "must be at most 2000 bytes")
+		}
+		if k := missingMark(p.check, p.text); k != "" {
+			return bad(p.key, "must hold %s", k)
+		}
 	}
 	if e := c.Probe.Expect; strings.TrimSpace(e) == "" || len(e) > 200 {
 		return bad("probe.expect", "must be 1-200 bytes")

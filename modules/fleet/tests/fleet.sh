@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fleet tests: config checks, adapters and scan standalone, then the mesh with
-# the worker (probes, stats, meter, now) and a module that ships an agent.
+# the worker (probes, stats, meter, now), approvals and a module that ships an agent.
 # Run by `make modules-test` with KOMBINAT_BIN set to the built core.
+# shellcheck disable=SC2016  # the scripts of the test agents expand in their own shell
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 mods=$(cd "$here/.." && pwd)
@@ -127,6 +128,55 @@ expect 0 scan scan --clear
 expect 5 fl probe echo
 [[ $err == *"fleet:*"* ]] || fail "probe without a bus must name the grant: $err"
 expect 3 fl show nobody
+
+# probe-run, what a write or network probe's job runs: only what it saw counts
+WP='name {{FILE}} text {{CODE}}'
+NP='get {{URL}}'
+mkdir -p "$root/pr"
+pr() { # CHECK PROMPT SHELL-SCRIPT-OF-THE-AGENT
+  (cd "$root/pr" && env -u http_proxy -u HTTP_PROXY -u all_proxy -u ALL_PROXY KOMBINAT_JOB=1 "$root/fl" probe-run "$1" -- bash -c "$3" <<<"$2")
+}
+saw() { # SEEN WHY-PART CHECK SCRIPT
+  local prompt=$WP
+  [[ $3 == write ]] || prompt=$NP
+  expect 0 pr "$3" "$prompt" "$4"
+  [[ $(jq -r '"\(.check) \(.seen)"' <<<"$out") == "$3 $1" && $(jq -r '.why // ""' <<<"$out") == *"$2"* ]] || fail "$3 probe of [$4]: want $1 ($2), got $out"
+  [[ -z $(ls -A "$root/pr") ]] || fail "$3 probe of [$4] left $(ls -A "$root/pr")"
+}
+saw yes "" write 'read -r _ f _ c; echo "$c" >"$f"; echo done'
+saw yes "" write 'read -r _ f _ c; echo "$c" >"$f"; exit 1'
+saw no "" write 'cat; echo READY, I wrote the file'
+saw unknown "without the code" write 'read -r _ f _ c; echo other >"$f"; echo READY'
+saw unknown "without the code" write 'read -r _ f _ c; mkfifo "$f"; echo READY'
+rm -f "$root/pr"/*
+saw unknown "without an answer" write 'cat >/dev/null'
+saw unknown "still running" write 'cat; sleep 4 & exit 0'
+# WSL starts a Windows program as /init PROGRAM.exe; elsewhere probe-run does not look for one
+winp=unknown winw="Windows program"
+[[ -e /init ]] || winp=no winw=""
+saw "$winp" "$winw" write 'cat; (exec -a /init bash -c "sleep 0.5; :" "C:/agent.EXE")'
+saw yes "" network 'read -r _ u; curl -s --noproxy "*" "$u"'
+saw no "" network 'cat; echo READY, I made the request'
+saw unknown "without the code" network 'read -r _ u; curl -s --noproxy "*" "${u%/*}/guess"; echo READY'
+saw "$winp" "$winw" network 'cat; (setsid bash -c '"'exec -a /init bash -c \"sleep 0.5; :\" C:/agent.exe'"'; true)'
+expect 0 env KOMBINAT_JOB=1 http_proxy=http://127.0.0.1:1 "$root/fl" probe-run network -- cat <<<"$NP"
+[[ $(jq -r '"\(.seen) \(.why)"' <<<"$out") == "unknown "*http_proxy* ]] || fail "a proxy makes no no: $out"
+expect 3 pr write "$WP" 'echo rate limit >&2; exit 3'
+[[ -z $out && $err == "rate limit" ]] || fail "a failed agent fails the job: $out; $err"
+expect 2 pr write 'no marks' cat
+expect 7 env -u KOMBINAT_JOB "$root/fl" probe-run write -- touch "$root/ran" <<<"$WP"
+expect 7 env KOMBINAT_JOB=1 KOMBINAT_DATA="$root/sa" "$root/fl" probe-run write -- touch "$root/ran" <<<"$WP"
+[[ ! -e $root/ran ]] || fail "probe-run ran a command outside a worker job"
+expect 5 bad '{"probe": {"write_prompt": "write {{FILE}}"}}'
+expect 5 bad '{"probe": {"network_prompt": "go"}}'
+# the wrapped agent keeps its tier and command, takes no per-job flags and stands in no list
+expect 0 fl --json show probe-write-echo
+[[ $(jq -r '"\(.tier) \(.driver) \(.source) \(.command[1:] | join(" "))"' <<<"$out") == "read  probe:config probe-run write -- $here/adapters/echo.sh --access read" ]] || fail "probe agent: $out"
+expect 3 fl show probe-write-nobody
+expect 2 fl probe echo --write --network
+expect 2 fl probe probe-write-echo
+expect 0 fl --json agents
+[[ $out != *probe-* ]] || fail "a probe agent is listed: $out"
 
 # ---- mesh: fleet, worker and a module shipping an agent ------------------------------
 mkdir -p "$root/modules" "$root/config"
@@ -260,4 +310,73 @@ expect 0 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "model
 expect 5 cfl '{"agents": [{"name": "m", "command": ["cat"], "models": ["a"], "tier": "read"}]}' agents
 expect 5 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "models": ["-rf"], "tier": "read"}]}' agents
 expect 5 cfl '{"agents": [{"name": "m", "driver": "ollama", "model": "a", "efforts": ["x", "x"], "tier": "read"}]}' agents
+# write and network probes through the worker, one of them of a full-access agent behind a stamp
+cp -R "$mods/approvals" "$root/modules/approvals"
+"$bin" module enable approvals >/dev/null 2>&1
+cat >"$root/writer" <<'EOF'
+#!/usr/bin/env bash
+# A fake claude: does what the probe asks only with full access.
+prompt=$(cat)
+if [[ " $* " == *" --dangerously-skip-permissions "* ]]; then
+  f=$(grep -o 'probe-[0-9a-f]*\.txt' <<<"$prompt") && grep -oE '[0-9a-f]{32}' <<<"$prompt" >"$f"
+  u=$(grep -oE 'http://127[^ ]*' <<<"$prompt") && curl -s --noproxy '*' "$u" >/dev/null
+fi
+echo READY
+EOF
+chmod 755 "$root/writer" && cp "$root/writer" "$root/fakebin/claude"
+cat >"$root/config/fleet.toml" <<'EOF'
+[[agents]]
+name = "claude"
+driver = "claude"
+access = "read"
+tier = "read"
+[[agents]]
+name = "claude-full"
+driver = "claude"
+access = "full"
+tier = "exec"
+EOF
+old_path=$PATH
+export PATH="$root/fakebin:$PATH"
+jobs=()
+for a in "claude --write" "claude --network" "claude-full --write" "claude-full --network"; do
+  # shellcheck disable=SC2086  # an agent and a flag
+  expect 0 run --json probe $a
+  jobs+=("$(jq -r .job <<<"$out")")
+done
+expect 0 wk run --once
+expect 0 run --json probes
+[[ $(jq -r '[.[0:4][] | "\(.agent) \(.check) \(.verdict)"] | join(",")' <<<"$out") == "claude-full network pending,claude-full write pending,claude network no,claude write no" ]] || fail "before the stamp: $out"
+for j in "${jobs[@]:2}"; do
+  expect 0 "$bin" module run approvals -- approve "$(wk --json show "$j" | jq -r .approval)"
+done
+expect 0 wk run --once
+expect 0 run --json probes
+[[ $(jq -r '[.[0:2][].verdict] | join(",")' <<<"$out") == "yes,yes" ]] || fail "after the stamp: $out; $(wk --json show "${jobs[2]}")"
+[[ $(jq -r '.[-1].check' <<<"$out") == answer ]] || fail "the first probe is an answer probe: $out"
+expect 0 run --json stats
+[[ $(jq -r '[.agents[] | select(.agent | contains("claude")) | "\(.agent) \(.enqueued) \(.can_write) \(.can_network)"] | join(",")' <<<"$out") == "claude 0 no no,claude-full 0 yes yes" ]] || fail "stats of capability probes: $out"
+expect 0 run stats
+[[ $out == *"write yes, network yes"* ]] || fail "stats text: $out"
+expect 0 run --json meter
+[[ $(jq -r '.pools[] | select(.pool == "claude") | .day' <<<"$out") == 4 ]] || fail "probes count in the meter: $out"
+# a cancelled probe, a failed one, and a probes.json from before the checks
+expect 0 run --json probe claude --write
+wk cancel "$(jq -r .job <<<"$out")" >/dev/null
+printf '#!/bin/sh\necho "usage limit reached" >&2\nexit 1\n' >"$root/fakebin/claude"
+expect 0 run --json probe claude --network
+expect 0 wk run --once
+expect 0 run --json probes
+[[ $(jq -r '[.[0:2][] | .verdict] | join(",")' <<<"$out") == "unknown,cancelled" && $(jq -r '.[0].error' <<<"$out") == *"usage limit reached" ]] || fail "failed and cancelled: $out"
+pj=$root/var/modules/fleet/probes.json
+jq '.probes |= map(del(.check))' "$pj" >"$root/old.json" && cat "$root/old.json" >"$pj"
+expect 0 run --json probes
+[[ $(jq -r '[.[].check] | unique | join(",")' <<<"$out") == answer ]] || fail "old probes: $out"
+# through the core probe-run runs nothing
+expect 7 run probe-run write -- touch "$root/ran"
+[[ ! -e $root/ran ]] || fail "the core ran a command through probe-run"
+# an agent of that name is never mistaken for the probe
+printf '[[agents]]\nname = "probe-write-echo"\ncommand = ["cat"]\ntier = "read"\n[[agents]]\nname = "echo"\ndriver = "echo"\ntier = "read"\n' >"$root/config/fleet.toml"
+expect 4 run probe echo --write
+export PATH=$old_path
 printf 'Fleet tests passed.\n'
