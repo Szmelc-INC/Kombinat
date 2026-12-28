@@ -114,6 +114,10 @@ export default async function mount(root, ctx) {
     return btn;
   }
 
+  // An end nobody checked never reads as plainly done.
+  const unchecked = (p) => p.status === 'done' && !p.work?.checked_by;
+  const mark = (p) => (unchecked(p) ? status('needs', t('ui.unchecked')) : status(MARKS[p.status] ?? 'idle', t('ui.status.' + p.status)));
+
   // --- Left: tabs, list, runs.
 
   function drawTabs(counts) {
@@ -128,7 +132,7 @@ export default async function mount(root, ctx) {
       ? h('p.empty', {}, t(filter === 'new' && !category.value && !grep.value.trim() ? 'ui.empty.new' : 'ui.empty'))
       : h('ul.rows', {}, items.map((p) => h('li', {},
         h('button.btn.ghost.pr-row', { type: 'button', 'aria-current': p.id === open ? 'true' : null, onclick: pick(p.id) }, p.title),
-        h('div.inline.pr-meta', {}, filter === 'all' && status(MARKS[p.status] ?? 'idle', t('ui.status.' + p.status)), h('span.badge', {}, p.category),
+        h('div.inline.pr-meta', {}, (filter === 'all' || unchecked(p)) && mark(p), p.status === 'new' && p.work?.state === 'back' && status('failed', t('ui.work.back')), h('span.badge', {}, p.category),
           p.effort && h('span.act', {}, p.effort), p.impact > 0 && h('span.act', {}, t('ui.impact', { n: p.impact })),
           h('span.act', {}, p.proposed_by), p.comments?.length > 0 && h('span.act', {}, t('ui.comments', { n: p.comments.length })), h('span.act', {}, '#' + p.id)))),
       more && h('li', {}, h('button.btn', { type: 'button', onclick: guarded(() => { limit += PAGE; return load(); }) }, t('ui.more'))))));
@@ -172,12 +176,19 @@ export default async function mount(root, ctx) {
         row(t('ui.by'), p.proposed_by + (p.run ? ` (${t('ui.run.n', { id: p.run })})` : '')),
         row(t('ui.created'), when(p.created_at)),
         p.decided_by && row(t('ui.decided'), `${p.decided_by}, ${when(p.decided_at)}`),
-        p.reason && row(t('ui.reason'), p.reason))), status(MARKS[p.status] ?? 'idle', t('ui.status.' + p.status))),
+        p.reason && row(t('ui.reason'), p.reason),
+        p.work && row(t('ui.work'), work(p.work)))), mark(p)),
       p.original ? panel(t('ui.original'), h('div.body', {}, original(p))) : '',
       panel(t('ui.comments', { n: p.comments?.length ?? 0 }), h('div.body', {},
         (p.comments ?? []).map((c) => h('div.well', {}, h('div.inline.small.mute', {}, h('b', {}, c.actor), when(c.at)), h('div.pr-text', {}, c.text))),
         commentForm(p))),
       panel(t('ui.history'), h('ul.rows', {}, p.history.slice().reverse().map(entry))));
+  }
+
+  // work says what became of the last work sent for this proposal.
+  function work(w) {
+    const how = w.state !== 'done' ? t('ui.work.' + w.state) : w.checked_by ? `${t('ui.work.done')} (${w.checked_by})` : t('ui.unchecked');
+    return `${how}${w.note ? `: ${w.note}` : ''} – ${t('ui.work.where', { slot: w.slot, job: w.job ?? '–' })}, ${when(w.at)}`;
   }
 
   // word shows a closed value in the reader's language and anything else as it is.
@@ -212,7 +223,8 @@ export default async function mount(root, ctx) {
         slot.replaceChildren(rejectForm(p));
         slot.querySelector('textarea').focus();
       }, '.btn.danger'),
-      (p.status === 'approved' || p.status === 'rejected') && btn(t('ui.reopen'), guarded(() => act(['reopen', p.id]))),
+      p.status === 'taken' && sure(t('ui.reopen'), t('ui.reopen.sure'), () => act(['reopen', p.id])),
+      ['approved', 'rejected', 'done'].includes(p.status) && btn(t('ui.reopen'), guarded(() => act(['reopen', p.id]))),
       !['taken', 'done'].includes(p.status) && btn(t('ui.edit'), () => formDialog(p)),
       p.status === 'rejected' && sure(t('ui.purge'), t('ui.purge.sure'), async () => { await act(['purge', p.id]); toast(t('ui.purged', { id: p.id })); }));
     return h('div', {}, box, slot);

@@ -60,6 +60,9 @@ type Slot struct {
 	SentAt    string `json:"sent_at,omitempty"`
 	SentBy    string `json:"sent_by,omitempty"`
 	Finished  string `json:"finished_at,omitempty"`
+	WorkJob   int64  `json:"work_job,omitempty"` // the worker's job that ran last, behind a dispatcher another number
+	Link      string `json:"link,omitempty"`     // what the proposal was told, see link.go
+	Waits     string `json:"waits,omitempty"`
 	Created   string `json:"created_at"`
 	Updated   string `json:"updated_at"`
 	History   []Step `json:"history"`

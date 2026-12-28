@@ -238,6 +238,24 @@ api POST /api/modules/hello/run '{}'
 [[ $status == 404 ]] || fail "run a disabled module: $status $out"
 stop_server
 
+step "runtime: a run whose client hung up is logged whole; one that is running when the server stops ends with it"
+cp -R modules/hello "$root/modules/slow"
+find "$root/modules/slow" -type f -exec sed -i 's/hello/slow/g' {} +
+# shellcheck disable=SC2016  # the module's own script
+printf 'sleep "$1"\necho whole\n' >"$root/modules/slow/src/cli.sh"
+expect 0 "$bin" module enable slow
+start_server
+curl -sS -m 0.5 -o /dev/null -H "@$root/.auth" -H 'Content-Type: application/json' -d '{"args": ["2"]}' "$base/api/modules/slow/run" 2>/dev/null && fail "the client should have hung up"
+sleep 2.5
+expect 0 "$bin" --json log --action core.module.run --subject slow --tail 1
+[[ $(jq -r '.[0].payload | "\(.status)|\(.stdout)"' <<<"$out") == "ok|whole" ]] || fail "a run without its client: $out"
+curl -sS -m 0.5 -o /dev/null -H "@$root/.auth" -H 'Content-Type: application/json' -d '{"args": ["29"]}' "$base/api/modules/slow/run" 2>/dev/null && fail "the client should have hung up"
+stopping=$SECONDS
+stop_server
+((SECONDS - stopping < 15)) || fail "the server waited $((SECONDS - stopping)) s for a run"
+expect 0 "$bin" --json log --tail 2
+[[ $(jq -r 'map(.action + ":" + (.payload.status // "")) | join(" ")' <<<"$out") == "core.module.run:failed core.api.stop:" ]] || fail "stopping during a run: $out"
+
 step "hello runs standalone"
 [[ $(sh modules/hello/src/cli.sh) == "Hello, world!" ]] || fail "hello standalone"
 
