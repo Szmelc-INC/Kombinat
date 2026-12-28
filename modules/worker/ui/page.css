@@ -1,0 +1,21 @@
+/* Agents and jobs page. */
+.wk-tab[aria-pressed=true]{border-color:var(--edge);background:var(--tint);color:var(--head)}
+.wk-row{flex:1 1 100%;justify-content:flex-start;text-align:left;font-family:var(--font-body);font-size:14px;overflow-wrap:anywhere}
+.wk-row[aria-current]{border-color:var(--edge)}
+.wk-meta{padding-left:10px;gap:4px 12px}
+.wk-title{margin:0 0 .6em;overflow-wrap:anywhere}
+.wk-title:focus{outline:0}
+.wk-actions{margin:0 0 12px}
+.wk-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+.wk-more{margin-top:8px}
+.wk-more summary{cursor:pointer;font:12.5px var(--font);color:var(--sec);padding:4px 0}
+.wk-off{padding:4px 12px}
+.wk-off .rows li{padding-left:0;padding-right:0}
+.wk-dialog{width:min(720px,calc(100vw - 32px));max-height:88vh}
+.wk-dialog h2{margin:0}
+.wk-dialog .form label{min-width:0}
+.wk-dialog input,.wk-dialog select,.wk-dialog textarea{width:100%;min-width:0}
+.wk-dialog .form textarea{min-height:140px}
+.wk-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.wk-note p{margin:0 0 8px}
+.wk-note p:last-child{margin:0}
