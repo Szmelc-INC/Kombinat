@@ -11,6 +11,9 @@
 - Invariant: `scan` reads `PATH` and the loopback Ollama URL only; it writes `KOMBINAT_DATA/discovered.json` only with `--write` or `--clear`, and each such write emits one `fleet.scanned`.
 - Invariant: `models` and `efforts` hold at most 32 distinct values each, only on driver agents, each matching the adapters' value rule (no leading `-`); an agent that breaks this is refused like any invalid agent.
 - Invariant: `agents` and `show` print `shares_prompts: false` only when the human's config, a scan or the module that ships the agent stands behind it; an agent whose module does not state it is printed without the key, never as `false`. A value that is not a boolean stops every command (config, exit 5) or skips the module's whole list with a warning.
-- Invariant: `stats`, `meter` and `now` only read (worker events and worker lists); the meter blocks nothing.
+- Invariant: `stats`, `meter` and `now` only read (worker events, worker lists and the files of `meter.usage`); the meter blocks nothing.
+- Invariant: the fleet reads no login of a harness and asks no provider for usage; it opens only the regular files named in `meter.usage`, at most 64 KiB, and only the numbers it knows reach its output.
+- Invariant: a pool is `out` for a usage window only on a reading at or past 100 minus its reserve whose window has not reset, and which is fresh or carries a reset time. A missing, broken, old or outlived reading is never taken as 0% and never stops the pool: `why` says `unknown`.
+- Precondition: a pool in `meter.reserve` has a file in `meter.usage`; otherwise every command stops with exit 5.
 - Invariant: state files (`discovered.json`, `probes.json`) change only under an exclusive `flock` and are replaced by a rename, mode 0600.
 - Fallback: a module of `sources.modules` that fails, answers invalid JSON or ships an invalid agent is skipped with a warning; the rest of the registry stands.

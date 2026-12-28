@@ -24,7 +24,7 @@ expect() {
 
 # ---- adapters ------------------------------------------------------------------------
 if command -v shellcheck >/dev/null; then
-  (cd "$here/adapters" && shellcheck -x ./*.sh) || fail "shellcheck of adapters/"
+  (cd "$here/adapters" && shellcheck -x ./*.sh ../usage/*.sh) || fail "shellcheck of adapters/ and usage/"
 elif [[ ${KOMBINAT_REQUIRE_RUNTIMES:-} == 1 ]]; then
   fail "shellcheck is required (KOMBINAT_REQUIRE_RUNTIMES=1)"
 fi
@@ -92,6 +92,11 @@ expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "pas
 expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "shares_prompts": "true"}]}'
 expect 5 bad '{"discover": {"ollama_url": "http://127.0.0.1:1@evil.example/"}}'
 expect 5 bad '{"meter": {"caps": ["claude=5"]}}'
+expect 5 bad '{"meter": {"usage": ["claude=relative.json"]}}'
+expect 5 bad '{"meter": {"reserve": ["claude=30/15"]}}'
+[[ $err == *meter.usage* ]] || fail "a reserve without a file must be refused: $err"
+expect 5 bad '{"meter": {"usage": ["claude=/x"], "reserve": ["claude=100/15"]}}'
+expect 5 bad '{"meter": {"usage_max_age_minutes": 0}}'
 expect 0 cfl '{"agents": [{"name": "gone", "command": ["no-such-program-x"], "tier": "read"}]}' --json agents --all
 [[ $(jq -r '.agents[0].found' <<<"$out") == false && $(jq -r '.agents[0].missing' <<<"$out") == *no-such-program-x* ]] || fail "missing program: $out"
 
@@ -202,6 +207,46 @@ wk enqueue echo --prompt again >/dev/null
 expect 0 run --json meter
 [[ $(jq -r '.pools[] | select(.pool == "echo") | "\(.hour)/\(.per_hour):\(.state)"' <<<"$out") == "2/2:out" ]] || fail "meter cap: $out"
 [[ $(jq -r '.pools[] | select(.pool == "kit") | .state' <<<"$out") == ok ]] || fail "meter kit: $out"
+[[ $(jq -c '[.pools[] | has("usage")] | unique' <<<"$out") == '[false]' ]] || fail "usage without meter.usage: $out"
+# usage windows: a status line's shares, kept by the script, stop a pool at its reserve
+now=$(date +%s)
+usage=$root/usage.json
+feed() { # SESSION API_MS FIVE_HOUR_USED
+  printf '{"session_id": "%s", "cost": {"total_api_duration_ms": %s}, "cwd": "/secret-dir", "rate_limits": {"five_hour": {"used_percentage": %s, "resets_at": %s}, "seven_day": {"used_percentage": 40, "resets_at": %s}}}' "$1" "$2" "$3" "$((now + 3600))" "$((now + 86400))"
+}
+expect 0 "$here/usage/claude-statusline.sh" "$usage" < <(printf '{"session_id": "a", "cost": {"total_api_duration_ms": 0}}')
+[[ ! -e $usage ]] || fail "a status line without rate_limits wrote a file"
+expect 0 "$here/usage/claude-statusline.sh" "$usage" < <(feed a 10 71.5)
+[[ $out == "5h 72%  7d 40%" ]] || fail "status line: $out"
+[[ $(jq -c '.rate_limits.five_hour | [.used_percentage, .resets_at]' "$usage") == "[71.5,$((now + 3600))]" ]] || fail "kept shares: $(cat "$usage")"
+if grep -q secret-dir "$usage"; then fail "the script kept more than the shares"; fi
+expect 0 "$here/usage/claude-statusline.sh" "$usage" tr a-z A-Z < <(feed b 10 20)
+[[ $out == *'"SESSION_ID": "B"'* && $(jq .rate_limits.five_hour.used_percentage "$usage") == 20 ]] || fail "the status line behind the file: $out"
+expect 0 "$here/usage/claude-statusline.sh" "$usage" < <(feed a 10 71.5)
+[[ $(jq .rate_limits.five_hour.used_percentage "$usage") == 20 ]] || fail "an idle session overwrote newer shares"
+expect 0 "$here/usage/claude-statusline.sh" "$usage" < <(feed a 11 71.5)
+[[ $(jq .rate_limits.five_hour.used_percentage "$usage") == 71.5 ]] || fail "a new answer must count"
+cat >"$root/config/fleet.toml" <<EOF
+[sources]
+modules = ["kit"]
+[meter]
+usage = ["kit=$usage", "typo=$root/none.json"]
+reserve = ["kit=30/15"]
+EOF
+expect 0 run --json meter
+kitpool() { jq -r ".pools[] | select(.pool == \"kit\") | $1" <<<"$out"; }
+[[ $(kitpool '"\(.state) \(.headroom) \(.usage[0].state)"') == "out 0 fresh" ]] || fail "reserve: $out"
+[[ $(kitpool .why) == "5-hour window 72% used, agents stop at 70%, resets $(date -u -d "@$((now + 3600))" '+%Y-%m-%d %H:%M') UTC "* ]] || fail "the reason and the reset: $out"
+[[ $(jq -r '.pools[] | select(.pool == "typo") | "\(.state) \(.why)"' <<<"$out") == "ok 5-hour window unknown: the usage file does not exist"*"no agent of the registry"* ]] || fail "unknown must show: $out"
+expect 0 run meter
+[[ $out == *"AGENTS STOP AT"* ]] || fail "meter text: $out"
+printf 'not json secret-text' >"$usage"
+expect 0 run --json meter
+[[ $(kitpool '"\(.state) \(.headroom)"') == "ok 0.5" && $out == *"not JSON"* && $out != *secret-text* ]] || fail "broken file: $out"
+expect 0 "$here/usage/claude-statusline.sh" "$usage" < <(feed c 1 10)
+expect 0 run --json meter
+[[ $(kitpool '"\(.state) \(.why)"') == "ok null" ]] || fail "a broken file is started afresh: $out"
+printf '[sources]\nmodules = ["kit"]\n' >"$root/config/fleet.toml"
 # an agent only a module ships: fleet -> worker -> fleet -> kit, the deepest chain the core allows
 expect 0 run --json probe kit-cat
 kid=$(jq -r .job <<<"$out")
