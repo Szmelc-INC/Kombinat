@@ -319,10 +319,11 @@ func greet(c *Client, o Options, out io.Writer) error {
 func Keys(t Texts) [][2]string {
 	var out [][2]string
 	for _, k := range [][2]string{
-		{"1-6, tab, shift+tab", "key.places"}, {"j/k, up/down, g/G", "key.move"}, {"enter", "key.open"}, {"esc, q", "key.back"},
+		{"1-8, tab, shift+tab", "key.places"}, {"j/k, up/down, g/G", "key.move"}, {"enter", "key.open"}, {"esc, q", "key.back"},
 		{": or ctrl+k", "key.palette"}, {"?", "key.manual"}, {"ctrl+r", "key.refresh"}, {"/", "key.filter"},
 		{"e x s", "key.lifecycle"}, {"r", "key.run"}, {"d", "key.docs"}, {"a", "key.add"}, {"< >", "key.status"}, {"c", "key.comment"},
-		{"a r w", "key.stamp"}, {"f", "key.failures"}, {"ctrl+c", "key.quit"},
+		{"a r w", "key.stamp"}, {"f", "key.failures"}, {"f F", "key.states"}, {"m", "key.more"}, {"a n r", "key.proposals"}, {"a r e c o x", "key.proposal"},
+		{"P R i", "key.schedule"}, {"p u h r s x e", "key.slot"}, {"j/k, enter, < >", "key.form"}, {"ctrl+s", "key.send"}, {"tab", "key.ready"}, {"ctrl+c", "key.quit"},
 	} {
 		out = append(out, [2]string{k[0], t.T(k[1])})
 	}

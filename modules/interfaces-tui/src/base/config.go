@@ -15,10 +15,10 @@ import (
 const Name = "interfaces-tui"
 
 // Version is the module version (module.json).
-const Version = "0.1.1"
+const Version = "0.2.0"
 
 // Places in tab order.
-var Places = []string{"home", "inbox", "work", "modules", "log", "config"}
+var Places = []string{"home", "inbox", "work", "modules", "log", "config", "proposals", "schedule"}
 
 // Config is the module's merged config.
 type Config struct {

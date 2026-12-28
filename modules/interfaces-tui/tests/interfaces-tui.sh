@@ -90,7 +90,7 @@ expect 0 "$tui" greet
 [[ $out == *"modules running: 1/2"* ]] || fail "greet: $out"
 expect 0 "$tui" --json greet
 [[ $(jq -r .running <<<"$out") == 1 ]] || fail "greet json: $out"
-for p in home inbox work modules log config; do
+for p in home inbox work modules log config proposals schedule; do
   expect 0 "$tui" snapshot "$p" --width 80 --height 20
   [[ $(wc -l <<<"$out") == 20 ]] || fail "$p: $(wc -l <<<"$out") lines"
   [[ $out != *$'\e'* ]] || fail "$p: colors in spite of NO_COLOR"
@@ -101,6 +101,28 @@ expect 0 "$tui" snapshot log
 [[ $out == *"core.module.enable"* ]] || fail "log: $out"
 expect 0 "$tui" snapshot inbox
 [[ $out == *"approvals module is not running"* ]] || fail "inbox without approvals: $out"
+expect 0 "$tui" snapshot proposals
+[[ $out == *"proposals module is not running"* ]] || fail "proposals without the module: $out"
+
+# The proposals and the schedule through the real modules, with a title no terminal should obey.
+cp -R "$here/../proposals" "$here/../schedule" "$root/modules/"
+expect 0 "$tui" snapshot schedule
+[[ $out == *"schedule module is not running"* ]] || fail "disabled schedule: $out"
+expect 0 "$bin" module enable proposals
+expect 0 "$bin" module enable schedule
+expect 0 "$bin" module run proposals -- add "Water the plants" --category build
+state=$root/var/modules/proposals/proposals.json
+jq '.proposals[0].title += "\u001b[2J\u001b]0;x\u0007\u202eevil"' "$state" >"$root/hostile.json"
+cat "$root/hostile.json" >"$state"
+expect 0 "$tui" snapshot proposals --width 80 --height 24
+[[ $out == *"[New 1]"*"Water the plants·[2J·]0;x··evil"* ]] || fail "proposals: $out"
+[[ $out != *$'\e'* && $out != *$'\a'* ]] || fail "a title reached the terminal raw"
+expect 0 "$tui" snapshot schedule --width 80 --height 24 --lang pl
+[[ $out == *"Tryb: "*"Dziś 00"*"[Otwarte 0]"* ]] || fail "schedule: $out"
+expect 0 "$bin" module stop proposals
+expect 0 "$tui" snapshot proposals
+[[ $out == *"proposals module is not running"* ]] || fail "stopped proposals: $out"
+
 expect 1 "$tui" open </dev/null
 [[ $err == *"needs a terminal"* ]] || fail "open without a terminal: $err"
 
