@@ -146,7 +146,8 @@ func (w *Worker) offerDirs() offeredDirs {
 }
 
 // Retry queues a finished job once more: a new job with the same request,
-// checked and stamped like any other. A job of a task reads its task again.
+// checked and stamped like any other. A job whose
+// prompt came from its task reads the task again.
 func (w *Worker) Retry(id int64) (*Job, error) {
 	d, err := w.Store.Read()
 	if err != nil {
@@ -159,7 +160,7 @@ func (w *Worker) Retry(id int64) (*Job, error) {
 	if j.Active() {
 		return nil, fail(exitConflict, "job %d is not finished (%s)", id, j.State)
 	}
-	r := EnqueueRequest{Agent: j.Agent, Task: j.Task, Title: j.Title, Priority: j.Priority, Model: j.Model, Effort: j.Effort, Dir: j.Dir, Tools: j.Tools}
+	r := EnqueueRequest{Agent: j.Agent, Task: j.Task, TaskText: j.Task != 0 && !j.OwnPrompt, Title: j.Title, Priority: j.Priority, Model: j.Model, Effort: j.Effort, Dir: j.Dir, Tools: j.Tools}
 	switch {
 	case j.Continues == 0:
 		r.KeepSession = j.Session != ""
@@ -168,7 +169,7 @@ func (w *Worker) Retry(id int64) (*Job, error) {
 	default:
 		r.Continue = j.Continues
 	}
-	if j.Task == 0 {
+	if !r.TaskText {
 		b, err := os.ReadFile(w.Store.promptFile(id))
 		if err != nil {
 			return nil, fail(exitConflict, "the prompt of job %d is gone: %v", id, err)
