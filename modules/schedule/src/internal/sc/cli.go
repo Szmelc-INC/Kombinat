@@ -462,6 +462,7 @@ func (c *cli) show(args []string) error {
 // Status is what the schedule shows on top.
 type Status struct {
 	At       string         `json:"at"`
+	Offset   int            `json:"utc_offset_minutes"`
 	Mode     string         `json:"mode"`
 	Gate     string         `json:"gate"`
 	CanSend  bool           `json:"can_send"`
@@ -485,6 +486,8 @@ func (c *cli) status(args []string) error {
 	now, m := c.now, c.m
 	st := Status{At: stamp(now), Mode: m.Cfg.Mode, Pace: m.Cfg.Pace, Hours: m.Cfg.Hours, Agent: m.Cfg.Send.Agent,
 		InHours: InHours(now, m.Cfg.Hours), Counts: map[string]int{}}
+	_, east := now.In(loc).Zone()
+	st.Offset = east / 60
 	for _, s := range States {
 		st.Counts[s] = 0
 	}

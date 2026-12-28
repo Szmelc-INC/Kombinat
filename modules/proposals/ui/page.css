@@ -1,0 +1,19 @@
+/* Proposals page. */
+.pr-tab[aria-pressed=true]{border-color:var(--edge);background:var(--tint);color:var(--head)}
+.pr-row{flex:1 1 100%;justify-content:flex-start;text-align:left;font-family:var(--font-body);font-size:14px;overflow-wrap:anywhere}
+.pr-row[aria-current]{border-color:var(--edge)}
+.pr-meta{padding-left:10px;gap:4px 12px}
+.pr-title{margin:0 0 .6em;overflow-wrap:anywhere}
+.pr-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}
+.pr-wide{flex:1 1 100%}
+.pr-wide del,.facts del{color:var(--mute)}
+.pr-dialog{width:min(860px,calc(100vw - 32px));max-height:88vh}
+.pr-dialog h2{margin:0}
+.pr-dialog h3{margin:1em 0 .4em}
+.pr-dialog .form label{min-width:0}
+.pr-dialog .form textarea{min-height:64px}
+.pr-cols select,.pr-cols input{width:100%;min-width:0}
+.pr-cols label{min-width:0}
+.pr-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.pr-path{overflow-wrap:anywhere}
+.pr-bad{color:var(--ex-t);overflow-wrap:anywhere}

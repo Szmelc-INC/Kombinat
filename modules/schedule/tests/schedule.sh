@@ -34,6 +34,9 @@ expect 0 sc list
 [[ $out == "no slots" ]] || fail "empty list: $out"
 expect 0 sc --json status
 [[ $(jq -r '"\(.mode):\(.can_send):\(.notes[0])"' <<<"$out") == "plan:false:no module bus"* ]] || fail "standalone status: $out"
+[[ $(jq -r .utc_offset_minutes <<<"$out") == 0 ]] || fail "offset in UTC: $out"
+TZ=Asia/Kolkata expect 0 sc --json status
+[[ $(jq -r .utc_offset_minutes <<<"$out") == 330 ]] || fail "offset at +05:30: $out"
 expect 5 sc plan
 [[ $err == *"module bus"* ]] || fail "plan without a bus: $err"
 KOMBINAT_ACTOR=claude expect 7 sc send 1

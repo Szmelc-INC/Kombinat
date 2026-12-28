@@ -1,0 +1,25 @@
+/* Schedule page. */
+.sc-scroll{overflow-x:auto;padding-bottom:4px}
+.sc-days{display:grid;grid-template-columns:112px minmax(700px,1fr);gap:4px 12px;align-items:center;padding-right:24px}
+.sc-day{font:12px var(--font);color:var(--sec)}
+.sc-scale{position:relative;height:16px;font:11px var(--font);color:var(--mute)}
+.sc-scale span{position:absolute;top:0}
+.sc-track{position:relative;background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 12.5%) var(--s1);border:var(--bw) solid var(--line)}
+.sc-off{position:absolute;top:0;bottom:0;background:var(--s5);opacity:.6}
+.sc-now{position:absolute;top:0;bottom:0;width:2px;background:var(--edge)}
+.sc-slot{position:absolute;z-index:1;min-width:26px;height:24px;padding:0 4px;font:600 12px/1 var(--font);color:var(--fg);background:var(--raise);border:var(--bw) solid var(--ctl);border-left:3px solid var(--edge);border-radius:var(--r);cursor:pointer;white-space:nowrap}
+.sc-slot.movable{cursor:grab;touch-action:none}
+.sc-slot.held{border-style:dashed;color:var(--mute)}
+.sc-slot.sent,.sc-slot.sending{background:var(--tint-2)}
+.sc-slot[aria-current]{background:var(--fill);color:var(--on-fill)}
+.sc-slot.moving{opacity:.4;cursor:grabbing}
+.sc-ghost{position:absolute;top:0;bottom:0;z-index:2;border-left:2px solid var(--ring);padding:4px 6px;font:700 12px var(--font);color:var(--head);pointer-events:none;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)}
+.sc-chips{margin:6px 0}
+.sc-chips .btn[aria-current],.sc-row[aria-current]{border-color:var(--edge)}
+.sc-chip{max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-row{flex:1 1 100%;justify-content:flex-start;text-align:left;font-family:var(--font-body);font-size:14px;overflow-wrap:anywhere}
+.sc-meta{padding-left:10px;gap:4px 12px}
+.sc-title{margin:0 0 .6em;overflow-wrap:anywhere}
+.sc-controls{display:grid;gap:8px;margin-bottom:12px}
+.sc-bad{color:var(--ex-t);overflow-wrap:anywhere}
+@media (max-width:760px){.sc-days{width:724px;grid-template-columns:700px}.sc-days>span:first-child{display:none}.sc-day{position:sticky;left:0;justify-self:start}}
