@@ -11,7 +11,7 @@ export function h(tag, props = {}, ...kids) {
     else if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  el.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
+  el.append(...kids.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
   return el;
 }
 
