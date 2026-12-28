@@ -117,7 +117,9 @@ func (f *Fleet) Registry() ([]Agent, []string, error) {
 
 // moduleAgents asks a module for the agents it ships: its cli answers
 // `--json fleet-agents` with a JSON array of specs. A module may not ship a
-// full-access agent; such an entry, or an invalid one, is skipped whole.
+// full-access agent; such an entry, or an invalid one, is skipped whole. An
+// agent whose entry has no shares_prompts keeps none: the registry must not
+// say "does not share" when the module did not.
 func (f *Fleet) moduleAgents(m string) ([]Spec, error) {
 	if !f.Bus.Has() {
 		return nil, errors.New("no module bus (needs the modules.call grant)")
@@ -233,6 +235,7 @@ func (f *Fleet) readDiscovered() ([]Spec, error) {
 	kept := specs[:0]
 	for _, s := range specs {
 		if s.normalize() == nil {
+			s.defaultSharing()
 			kept = append(kept, s)
 		}
 	}

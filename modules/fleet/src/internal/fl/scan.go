@@ -49,6 +49,9 @@ func (f *Fleet) Scan() ([]Found, []string) {
 				strings.TrimRight(u, "/") + "/api/tags"})
 		}
 	}
+	for i := range out {
+		out[i].defaultSharing()
+	}
 	return out, warns
 }
 

@@ -44,6 +44,13 @@ KOMBINAT_ACTOR=module:schedule expect 7 dp enqueue auto --prompt "x" --hint code
 [[ $err == *"gates.dir_actors"* ]] || fail "a module gives no dir unless listed: $err"
 KOMBINAT_ACTOR=module:schedule KOMBINAT_CONFIG='{"gates": {"dir_actors": ["module:schedule"]}}' expect 5 dp enqueue auto --prompt "x" --hint code --dir /tmp
 [[ $err == *"module bus"* ]] || fail "a listed actor passes the gate: $err"
+expect 2 dp enqueue auto --prompt "x" --tools "Not A Name"
+expect 2 dp enqueue auto --prompt "x" --continue none
+expect 3 dp enqueue auto --prompt "x" --continue 1
+KOMBINAT_ACTOR=module:schedule expect 7 dp enqueue auto --prompt "x" --tools cad
+[[ $err == *"gates.tools_actors"* ]] || fail "a module names no tools unless listed: $err"
+KOMBINAT_ACTOR=module:schedule KOMBINAT_CONFIG='{"gates": {"tools_actors": ["module:schedule"]}}' expect 5 dp enqueue auto --prompt "x" --tools cad
+[[ $err == *"module bus"* ]] || fail "a listed actor passes the tools gate: $err"
 expect 2 dp enqueue auto --prompt "x" --stdin
 expect 2 dp enqueue auto --prompt "x" --size XXL
 expect 2 dp enqueue auto --prompt "x" --role code --hint write
@@ -103,6 +110,68 @@ expect 0 run pick --role chat --complexity 1
 [[ $out == "role chat, complexity 1, needs none → tier 1;"* ]] || fail "pick text: $out"
 expect 4 run pick --role code --needs full
 expect 4 run pick --agent nobody-here
+
+# An agent that shares prompts is a free service: refused while share is off, also when named, and by its
+# catalog entry too. One of a module that does not say is refused the same way.
+gifts=$root/modules/gifts
+mkdir -p "$gifts/src" "$gifts/locales"
+cat >"$gifts/module.json" <<'EOF'
+{"name": "gifts", "display_name": "Gifts", "version": "0.1.0", "description": "Ships an agent for the dispatcher test.",
+ "depends": [], "provides": {"api": [], "events": [], "capabilities": [], "config": ["enabled"]},
+ "entrypoints": {"api": false, "cli": true, "ui": false, "worker": false}, "locales": ["en", "pl"]}
+EOF
+printf 'enabled = false\n' >"$gifts/config.default.toml"
+for f in MODULE.md ASSERTIONS.md; do printf '# Gifts\n' >"$gifts/$f"; done
+printf -- '---\nname: gifts\ndescription: Ships an agent for the dispatcher test.\nlicense: MIT\n---\n\n# Gifts\n' >"$gifts/SKILL.md"
+for l in en pl; do printf '{"module.gifts.title": "Gifts", "module.gifts.description": "Test."}\n' >"$gifts/locales/$l.json"; done
+printf '#!/bin/sh\nprintf %%s '"'"'[{"name": "gift", "command": ["cat"], "tier": "read"}]'"'"'\n' >"$gifts/src/cli.sh"
+"$bin" module enable gifts >/dev/null 2>&1 || fail "enable gifts"
+cp "$root/config/fleet.toml" "$root/fleet.keep"
+{ printf '[sources]\nmodules = ["gifts"]\n'; cat "$root/fleet.keep"; printf '[[agents]]\nname = "open"\ncommand = ["cat"]\ntier = "read"\nshares_prompts = true\n'; } >"$root/config/fleet.toml"
+printf '[[catalog]]\nid = "open-cloud"\nagent = "open"\ntier = 3\ncost = 0\nspeed = 3\ntools = "read"\nwhere = "cloud"\ngood_at = ["write"]\n' >"$root/config/dispatcher.toml"
+expect 0 run --json pick
+pick=$out
+[[ $(why open-cloud) == "it shares prompts with third parties: share is off" ]] || fail "a sharing agent: $(why open-cloud)"
+[[ $(why auto-gift) == "the fleet does not say whether it shares prompts (shares_prompts): share is off" ]] || fail "an unknown agent: $(why auto-gift)"
+expect 4 run pick --agent open
+expect 4 run pick --agent gift
+{ printf 'share = true\n'; cat "$root/config/dispatcher.toml"; } >"$root/dp.toml" && mv "$root/dp.toml" "$root/config/dispatcher.toml"
+expect 0 run --json pick --agent open
+[[ $(jq -r '.pick.candidates[0] | "\(.agent):\(.where)"' <<<"$out") == open:free ]] || fail "with share on: $out"
+rm "$root/config/dispatcher.toml"
+mv "$root/fleet.keep" "$root/config/fleet.toml"
+
+# Quality from an optional module: off, missing, failing, senseless, empty or slow, the pick stays the same.
+answer() { printf '#!/bin/sh\n[ "$*" = "--json quality" ] || exit 2\n%s\n' "$1" >"$gifts/src/cli.sh"; }
+rated() { answer "printf '%s' '{\"ok\": true, \"op\": \"quality\", \"data\": {\"agents\": [$1]}}'"; }
+expect 0 run --json pick
+plain=$(jq -S 'del(.notes)' <<<"$out")
+[[ $(jq -c .notes <<<"$out") == '[]' && $plain != *quality* ]] || fail "no quality by default: $out"
+same() { # WHAT NOTE
+  expect 0 run --json pick
+  [[ $(jq -S 'del(.notes)' <<<"$out") == "$plain" ]] || fail "$1 changed the pick: $out"
+  # shellcheck disable=SC2053 # the note is a pattern
+  [[ $(jq -r '.notes | join(" ")' <<<"$out") == $2 ]] || fail "$1, notes: $(jq -c .notes <<<"$out")"
+}
+printf '[modules]\nquality = "nobody"\n' >"$root/config/dispatcher.toml"
+same "a missing module" "no quality: *"
+printf '[modules]\nquality = "gifts"\n' >"$root/config/dispatcher.toml"
+answer 'echo broken >&2; exit 1'
+same "a failing module" "no quality: gifts exited 1: broken"
+answer 'echo no json'
+same "an answer that is no JSON" "no quality: gifts: bad JSON answer*"
+answer 'echo "[]"'
+same "another shape" "no quality: gifts: bad JSON answer*"
+rated '{"agent": "good", "value": null}, {"agent": "bad", "value": 7}, {"agent": "nobody", "value": 1}'
+same "no usable value" ""
+answer 'exec sleep 12'
+same "a slow module" "no quality: *"
+rated '{"agent": "good", "value": 0.95}, {"agent": "ghost", "value": 1}'
+expect 0 run --json pick
+[[ $(jq -r '.pick | "\(.agent):\(.parts.quality):\(.candidates[0].quality)"' <<<"$out") == good:0.2:0.95 && $(jq -r .pick.reason <<<"$out") == *"; quality 0.95"* ]] || fail "a better agent: $out"
+expect 0 run pick
+grep -q '^auto-good .*quality +0.2.*; quality 0.95$' <<<"$out" || fail "the value among the reasons: $out"
+rm "$root/config/dispatcher.toml"
 
 # A failed job goes to another agent under the same dispatch id, one tier stronger.
 expect 0 runin --json enqueue auto --stdin --title "Write the guide" --size M <<<"Write a short guide."
@@ -214,4 +283,119 @@ job=$(jq -r .job <<<"$out")
 expect 0 run show "$id"
 [[ $out == *"directory: $proj/app"* ]] || fail "show names the dir: $out"
 [[ $("$bin" --json log --action dispatcher.sent --tail 1 | jq -r '.[0].payload.dir') == "$proj/app" ]] || fail "the sent event names the dir"
+
+# Tools: only a driver that can, once for a refusal of the set, stamped at the worker.
+# A home of its own: this fake claude saves conversations there, like the real one.
+GOCACHE=$(go env GOCACHE)
+export GOCACHE HOME=$root/home
+mkdir -p "$HOME"
+cat >"$root/fakebin/claude" <<'EOF'
+#!/bin/sh
+said=$(cat)
+prev='' saved=''
+for a in "$@"; do
+  case $prev in
+    --session-id | --resume) saved=$HOME/.claude/projects/here/$a.jsonl ;;
+  esac
+  prev=$a
+done
+[ -z "$saved" ] || { mkdir -p "${saved%/*}"; printf '%s\n' "$said" >>"$saved"; }
+case $said in *boom*) exit 9 ;; esac
+[ -z "$saved" ] || printf 'heard: %s' "$(tr '\n' ' ' <"$saved")"
+printf ' args: %s' "$*"
+
+EOF
+cat >>"$root/config/fleet.toml" <<'EOF'
+[[agents]]
+name = "able"
+driver = "claude"
+tier = "read"
+EOF
+expect 0 run --json pick --tools cad
+pick=$out
+[[ $(jq -r '"\(.pick.agent):\(.pick.keeps_session)"' <<<"$pick") == able:true ]] || fail "pick with tools: $pick"
+[[ $(why auto-good) == *"cannot take a set of tools"* ]] || fail "good takes no tools: $(why auto-good)"
+expect 0 run --json enqueue auto --prompt "Draw it" --tools cad
+[[ $(jq -r '"\(.state):\(.agent):\(.attempts | length)"' <<<"$out") == failed:able:1 && $(jq -r .error <<<"$out") == *"tools.actors"* ]] || fail "the worker's actors refuse the dispatcher once: $out"
+cat >>"$root/config/worker.local.toml" <<'EOF'
+[tools]
+actors = ["cli", "web", "tui", "module:dispatcher"]
+[[tools.servers]]
+set = "cad"
+name = "modeller"
+command = ["cat", "--stdio"]
+EOF
+expect 0 run --json enqueue auto --prompt "Draw it" --tools nope
+[[ $(jq -r '"\(.state):\(.attempts | length)"' <<<"$out") == failed:1 && $(jq -r .error <<<"$out") == *"configured: cad"* ]] || fail "an unknown set ends it: $out"
+expect 0 run --json enqueue auto --prompt "Draw it" --tools cad
+[[ $(jq -r '"\(.state):\(.agent):\(.tools)"' <<<"$out") == pending_approval:able:cad ]] || fail "tools dispatch: $out"
+id=$(jq -r .id <<<"$out")
+[[ $(wk --json show "$(jq -r .job <<<"$out")" | jq -r .tools) == cad ]] || fail "the job has the set: $out"
+[[ $("$bin" --json log --action dispatcher.sent --tail 1 | jq -r '.[0].payload.tools') == cad ]] || fail "the sent event names the set"
+expect 0 run show "$id"
+[[ $out == *"tools: cad"* ]] || fail "show names the set: $out"
+expect 0 run cancel "$id"
+
+# A conversation: kept when asked, continued by the same agent under a new dispatch, and only by its requester.
+heard() { # heard ID TEXT: the dispatch's job runs now, and its agent heard TEXT
+  expect 0 wk run --once
+  expect 0 run --json show "$1"
+  [[ $(jq -r .state <<<"$out") == "done" ]] || fail "dispatch $1: $out"
+  expect 0 wk output "$(jq -r .job <<<"$out")"
+  [[ $out == *"heard: $2  args: "* ]] || fail "dispatch $1 heard: $out, want $2"
+}
+expect 4 run pick --agent good --keep-session
+[[ $err == *"cannot keep a conversation"* ]] || fail "good keeps none: $err"
+expect 0 run --json enqueue auto --prompt first --keep-session
+one=$(jq -r .id <<<"$out")
+job=$(jq -r .job <<<"$out")
+[[ $(jq -r '"\(.agent):\(.keep_session)"' <<<"$out") == able:true ]] || fail "keeping: $out"
+expect 4 run enqueue auto --prompt x --continue "$one"
+[[ $err == *"not finished"* ]] || fail "continue of an open dispatch: $err"
+heard "$one" first
+expect 0 run --json enqueue auto --prompt second --continue "$one"
+two=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.agent):\(.continues):\(.need.role)"' <<<"$out") == "able:$one:write" && $(wk --json show "$(jq -r .job <<<"$out")" | jq -r .continues) == "$job" ]] || fail "continuing: $out"
+expect 0 run show "$two"
+[[ $out == *"goes on with the conversation of dispatch $one (job $job)"* ]] || fail "show names what goes on: $out"
+heard "$two" "first second"
+expect 4 run enqueue auto --prompt x --continue "$one"
+[[ $err == *"continue dispatch $two"* ]] || fail "continue of an older turn: $err"
+expect 4 run enqueue good --prompt x --continue "$two"
+KOMBINAT_ACTOR=claude KOMBINAT_DATA="$root/var/modules/dispatcher" expect 7 "$root/dp" enqueue auto --prompt x --continue "$two"
+# A continuing job that fails is not tried elsewhere; its conversation goes on from there.
+expect 0 run --json enqueue auto --prompt boom --continue "$two"
+three=$(jq -r .id <<<"$out")
+expect 0 wk run --once
+expect 0 run --json show "$three"
+[[ $(jq -r '"\(.state):\(.attempts | length)"' <<<"$out") == failed:1 && $(jq -r .error <<<"$out") == *"belongs to this agent"* ]] || fail "a failed turn: $out"
+# What the worker refuses is the caller's answer, and leaves nothing behind.
+state=$root/var/modules/dispatcher
+nothing() { # nothing DISPATCH WHY: continuing DISPATCH is refused with WHY
+  cp "$state/dispatcher.json" "$root/before.json"
+  local seen
+  seen=$("$bin" --json log --action dispatcher --tail 200 | jq '[.[].id] | max')
+  expect 4 run enqueue auto --prompt x --continue "$1"
+  [[ $err == *"not queued: the worker refused able: "*"$2"* ]] || fail "refused continue: $err"
+  cmp -s "$state/dispatcher.json" "$root/before.json" || fail "a refused continue changed the state"
+  [[ $("$bin" --json log --action dispatcher --tail 200 | jq '[.[].id] | max') == "$seen" ]] || fail "a refused continue left an event"
+  [[ ! -e $state/orders/$(jq .next_id "$root/before.json").txt ]] || fail "a refused continue left its work order"
+}
+nothing "$two" "went on with this conversation"
+expect 0 run --json enqueue auto --prompt third --continue "$three"
+four=$(jq -r .id <<<"$out")
+heard "$four" "first second boom third"
+rm -r "$HOME/.claude/projects"
+nothing "$four" "is gone"
+
+# In a directory: taken over with the conversation, and stamped again.
+stamp() { "$bin" module run approvals -- approve "$(wk --json show "$1" | jq -r .approval)" >/dev/null || fail "approve job $1"; }
+expect 0 run --json enqueue auto --prompt build --hint code --dir "$proj/app" --keep-session
+one=$(jq -r .id <<<"$out")
+stamp "$(jq -r .job <<<"$out")"
+heard "$one" build
+expect 0 run --json enqueue auto --prompt "once more" --continue "$one"
+[[ $(jq -r '"\(.state):\(.agent):\(.dir):\(.need.needs)"' <<<"$out") == "pending_approval:coder:$proj/app:full" ]] || fail "continuing in a directory: $out"
+stamp "$(jq -r .job <<<"$out")"
+heard "$(jq -r .id <<<"$out")" "build once more"
 echo "✓ dispatcher"

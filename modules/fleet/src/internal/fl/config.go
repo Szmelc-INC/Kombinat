@@ -59,6 +59,18 @@ type Spec struct {
 	// Effort (the worker's --model and --effort); empty = none.
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
+	// SharesPrompts says that the agent's prompts go to a third party that may
+	// keep them or train on them. nil = nobody said (only an agent of a module's
+	// list): it is then left out of the JSON, never printed as false.
+	SharesPrompts *bool `json:"shares_prompts,omitempty"`
+}
+
+// defaultSharing is the default of an agent of the human's config or of a
+// scan: it does not share prompts. A module's list gets no default.
+func (a *Spec) defaultSharing() {
+	if a.SharesPrompts == nil {
+		a.SharesPrompts = new(bool)
+	}
 }
 
 // Cap is a per-pool job cap of the allowance meter; 0 means no cap.
@@ -96,6 +108,11 @@ type Config struct {
 		CooldownMinutes int      `json:"cooldown_minutes"`
 		LimitPattern    string   `json:"limit_pattern"`
 		LowRatio        float64  `json:"low_ratio"`
+		// Usage and Reserve name each pool's file of usage shares and what of
+		// them stays free for the human (usage.go).
+		Usage              []string `json:"usage"`
+		Reserve            []string `json:"reserve"`
+		UsageMaxAgeMinutes int      `json:"usage_max_age_minutes"`
 	} `json:"meter"`
 	Gates struct {
 		ScanActors []string `json:"scan_actors"`
@@ -104,6 +121,7 @@ type Config struct {
 
 	caps    map[string]Cap
 	limitRe *regexp.Regexp
+	usage   map[string]*usageSource
 }
 
 // Defaults returns the values of config.default.toml.
@@ -118,6 +136,7 @@ func Defaults() Config {
 	c.Meter.Caps, c.Meter.CooldownMinutes = []string{}, 30
 	c.Meter.LimitPattern = `(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)`
 	c.Meter.LowRatio = 0.75
+	c.Meter.Usage, c.Meter.Reserve, c.Meter.UsageMaxAgeMinutes = []string{}, []string{}, 120
 	c.Gates.ScanActors = []string{"cli", "web", "tui"}
 	c.Agents = []Spec{{Name: "echo", Description: "Test agent: answers with its prompt.", Kind: "test",
 		Driver: "echo", Model: "", Effort: "", Access: "read", Command: []string{}, Tier: "read",
@@ -208,6 +227,9 @@ func (c *Config) check() error {
 	if r := c.Meter.LowRatio; r <= 0 || r > 1 {
 		return bad("meter.low_ratio", "%g is outside (0, 1]", r)
 	}
+	if key, err := c.checkUsage(); err != nil {
+		return bad(key, "%v", err)
+	}
 	for _, a := range c.Gates.ScanActors {
 		if !nameRe.MatchString(a) {
 			return bad("gates.scan_actors", "%q is not a kebab-case actor", a)
@@ -219,6 +241,7 @@ func (c *Config) check() error {
 		if err := a.normalize(); err != nil {
 			return bad(fmt.Sprintf("agents[%d]", i), "%v", err)
 		}
+		a.defaultSharing()
 		if seen[a.Name] {
 			return bad("agents", "%q is listed twice", a.Name)
 		}

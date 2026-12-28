@@ -10,6 +10,13 @@ enabled = false
 # tier is approved at once by the stamp author "policy".
 tiers = ["write", "exec"]
 
+[gates]
+# array of actor names — the only actors whose approve and reject count; everyone else gets exit 7. The core
+# sets the actor: cli, web, tui, api (the shared token, which an agent may hold too), another token's name, or
+# module:NAME. A list here replaces the default, so repeat the names you keep:
+# ["cli", "web", "tui", "module:discord"]. A run by hand without the core counts as the human.
+human_actors = ["cli", "web", "tui"]
+
 [request]
 # string — who asks when the request names nobody; a lowercase name (letters, digits, dot, hyphen), not verified.
 default_requester = "operator"

@@ -18,7 +18,14 @@ const OPS = ['request', 'list', 'show', 'approve', 'reject', 'withdraw', 'claim'
 // The author of a stamp no human gave (gate.tiers).
 const POLICY = 'policy';
 const DB_FILE = 'approvals.sqlite';
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+// The operations only the actors of gates.human_actors may run. Asking, reading, claiming and
+// withdrawing stay open: none of them gives a permission.
+const STAMPS = ['approve', 'reject'];
+// Recorded as the actor of a run by hand, without the core.
+const NO_CORE = 'local';
+// An actor as the core sets it (cli, web, module:discord), or the end user a module names.
+const ACTOR_RE = '/^[A-Za-z0-9][A-Za-z0-9._:@-]{0,63}$/D';
 // A requester or stamp author: an unverified label, lowercase like an actor name.
 const NAME_RE = '/^[a-z0-9][a-z0-9.-]{0,63}$/D';
 const SUBJECT_RE = '#^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$#D';
@@ -28,12 +35,13 @@ const EVENT_LINE_MAX = 60000;
 const SUMMARY_MAX = 900;
 const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
 // Exit code per failure kind, shared by the CLI and the api entrypoint.
-const EXIT_CODES = ['internal' => 1, 'invalid' => 2, 'not_found' => 3, 'conflict' => 4, 'config' => 5];
+const EXIT_CODES = ['internal' => 1, 'invalid' => 2, 'not_found' => 3, 'conflict' => 4, 'config' => 5, 'denied' => 7];
 
 // The defaults mirror config.default.toml; tests/approvals.sh checks that they match.
 const DEFAULTS = [
     'enabled' => false,
     'gate' => ['tiers' => ['write', 'exec']],
+    'gates' => ['human_actors' => ['cli', 'web', 'tui']],
     'request' => ['default_requester' => 'operator', 'title_max_bytes' => 200, 'detail_max_bytes' => 16384, 'max_pending' => 50],
     'stamp' => ['default_by' => 'operator', 'reason_max_bytes' => 2000, 'reject_needs_reason' => true, 'valid_minutes' => 1440],
     'list' => ['default_limit' => 200, 'max_limit' => 1000],
@@ -74,6 +82,13 @@ CREATE TRIGGER stamps_frozen BEFORE UPDATE ON stamps BEGIN SELECT RAISE(ABORT, '
 CREATE TRIGGER stamps_kept BEFORE DELETE ON stamps BEGIN SELECT RAISE(ABORT, 'stamps are append-only'); END;
 SQL;
 
+// Who a stamp really came from: the core's actor, and the end user a module acted for. Rows from
+// before this schema keep '' in both: nobody recorded it then.
+const SCHEMA_2 = <<<'SQL'
+ALTER TABLE stamps ADD COLUMN actor TEXT NOT NULL DEFAULT '';
+ALTER TABLE stamps ADD COLUMN user TEXT NOT NULL DEFAULT '';
+SQL;
+
 final class Failure extends \RuntimeException
 {
     public function __construct(public readonly string $kind, string $message)
@@ -111,6 +126,9 @@ function respond(array $req): array
         }
         unset($req['op']);
         $cfg = config();
+        if (in_array($op, STAMPS, true)) {
+            need_human($cfg, $op);
+        }
         $db = open($cfg);
         [$data, $event] = match ($op) {
             'request' => write($db, fn () => op_request($db, $cfg, $req)),
@@ -131,6 +149,29 @@ function respond(array $req): array
     }
     $doc = ['ok' => false, 'op' => is_string($op) ? $op : null, 'error' => ['code' => $code, 'message' => $e->getMessage()]];
     return [$doc, EXIT_CODES[$code]];
+}
+
+// ---- who asks --------------------------------------------------------------
+
+// actor is who the core says runs this; '' is a run by hand, without the core.
+function actor(): string
+{
+    $a = getenv('KOMBINAT_ACTOR');
+    return is_string($a) ? $a : '';
+}
+
+// need_human refuses a stamp from anyone the human did not list. It looks only at the core's actor,
+// never at `by`, which every caller writes itself.
+function need_human(array $cfg, string $op): void
+{
+    $actor = actor();
+    if ($actor === '' || in_array($actor, $cfg['gates']['human_actors'], true)) {
+        return;
+    }
+    $hint = $actor === 'api'
+        ? '; "api" is the shared token: a panel or terminal interface needs its own, secrets/token-web or secrets/token-tui, and a core restart'
+        : '';
+    fail('denied', "$op is the human's: the actor \"$actor\" is not in gates.human_actors$hint");
 }
 
 // ---- config ----------------------------------------------------------------
@@ -155,7 +196,7 @@ function config(): array
             $cfg[$k] = is_array($v) && is_array($cfg[$k] ?? null) ? array_replace($cfg[$k], $v) : $v;
         }
     }
-    foreach (['gate', 'request', 'stamp', 'list', 'storage'] as $table) {
+    foreach (['gate', 'gates', 'request', 'stamp', 'list', 'storage'] as $table) {
         if (!is_array($cfg[$table] ?? null)) {
             fail('config', "$table must be a table");
         }
@@ -163,6 +204,10 @@ function config(): array
     $tiers = $cfg['gate']['tiers'] ?? null;
     if (!is_array($tiers) || !array_is_list($tiers) || array_filter($tiers, static fn ($t) => !in_array($t, TIERS, true))) {
         fail('config', 'gate.tiers must be an array of ' . implode(', ', TIERS));
+    }
+    $actors = $cfg['gates']['human_actors'] ?? null;
+    if (!is_array($actors) || !array_is_list($actors) || array_filter($actors, static fn ($a) => !is_string($a) || !preg_match(ACTOR_RE, $a))) {
+        fail('config', 'gates.human_actors must be an array of actor names such as cli, web or module:discord');
     }
     $int = static function (string $table, string $key, int $min, int $max) use ($cfg): void {
         $v = $cfg[$table][$key] ?? null;
@@ -233,6 +278,9 @@ function migrate(PDO $db): void
         if ($v < 1) {
             $db->exec(SCHEMA_1);
         }
+        if ($v < 2) {
+            $db->exec(SCHEMA_2);
+        }
         $db->exec('PRAGMA user_version = ' . SCHEMA_VERSION);
         return [null, null];
     });
@@ -300,7 +348,8 @@ function request_out(array $r): array
 function stamps(PDO $db, int $id): array
 {
     return array_map(static fn (array $s): array => [
-        'id' => (int) $s['id'], 'verdict' => $s['verdict'], 'by' => $s['by'], 'reason' => $s['reason'], 'created_at' => $s['created_at'],
+        'id' => (int) $s['id'], 'verdict' => $s['verdict'], 'by' => $s['by'], 'actor' => $s['actor'], 'user' => $s['user'],
+        'reason' => $s['reason'], 'created_at' => $s['created_at'],
     ], all($db, 'SELECT * FROM stamps WHERE request_id = ? ORDER BY id', [$id]));
 }
 
@@ -367,6 +416,16 @@ function name_field(mixed $v, string $name): string
     return $v;
 }
 
+// user_field is the end user a module stamps for, such as a Discord user id. The module vouches for it.
+function user_field(array $req): string
+{
+    $v = $req['user'] ?? '';
+    if ($v !== '' && (!is_string($v) || !preg_match(ACTOR_RE, $v))) {
+        fail('invalid', 'user must be the text of a short user id (letters, digits, . _ : @ -)');
+    }
+    return $v;
+}
+
 function subject_field(mixed $v): string
 {
     if (!is_string($v) || !preg_match(SUBJECT_RE, $v)) {
@@ -401,10 +460,10 @@ function digest_field(array $req, array $r, bool $required): void
 
 // ---- operations ------------------------------------------------------------
 
-function add_stamp(PDO $db, int $id, string $verdict, string $by, string $reason): void
+function add_stamp(PDO $db, int $id, string $verdict, string $by, string $reason, string $user = ''): void
 {
-    $db->prepare('INSERT INTO stamps (request_id, verdict, by, reason, created_at) VALUES (?, ?, ?, ?, ?)')
-        ->execute([$id, $verdict, $by, $reason, now()]);
+    $db->prepare('INSERT INTO stamps (request_id, verdict, by, actor, user, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$id, $verdict, $by, actor() ?: NO_CORE, $user, $reason, now()]);
 }
 
 function set_state(PDO $db, array $cfg, int $id, string $state): void
@@ -416,10 +475,10 @@ function set_state(PDO $db, array $cfg, int $id, string $state): void
 }
 
 // answer builds the response data and the event of one change.
-function answer(PDO $db, string $op, int $id, string $by, string $summary, string $reason): array
+function answer(PDO $db, string $op, int $id, string $by, string $summary, string $reason, string $user = ''): array
 {
     $r = find($db, $id);
-    $payload = ['request' => $r, 'by' => $by, 'reason' => $reason];
+    $payload = ['request' => $r, 'by' => $by, 'reason' => $reason] + ($user === '' ? [] : ['user' => $user]);
     $lean = $payload;
     unset($lean['request']['detail']);
     $lean['request']['detail_omitted'] = strlen($r['detail']);
@@ -501,12 +560,13 @@ function op_show(PDO $db, array $req): array
     return ['request' => $r, 'stamps' => stamps($db, $r['id'])];
 }
 
-// op_stamp is the human's yes or no. Only a pending request takes it, so a second stamp is a conflict.
+// op_stamp is the human's yes or no; need_human ran before. Only a pending request takes it, so a second stamp is a conflict.
 function op_stamp(PDO $db, array $cfg, string $op, array $req): array
 {
-    only($req, ['id', 'by', 'reason', 'digest']);
+    only($req, ['id', 'by', 'user', 'reason', 'digest']);
     $r = find($db, id_field($req));
     $by = name_field($req['by'] ?? $cfg['stamp']['default_by'], 'by');
+    $user = user_field($req);
     $reason = reason_field($cfg, $req, $op === 'reject' && $cfg['stamp']['reject_needs_reason']);
     digest_field($req, $r, false);
     if ($r['state'] !== 'pending') {
@@ -515,9 +575,9 @@ function op_stamp(PDO $db, array $cfg, string $op, array $req): array
     if ($op === 'approve' && $by === $r['requester'] && $by !== $cfg['stamp']['default_by']) {
         fail('conflict', "$by asked for request #{$r['id']} and cannot approve it");
     }
-    add_stamp($db, $r['id'], $op, $by, $reason);
+    add_stamp($db, $r['id'], $op, $by, $reason, $user);
     set_state($db, $cfg, $r['id'], $op === 'approve' ? 'approved' : 'rejected');
-    return answer($db, $op, $r['id'], $by, ($op === 'approve' ? 'Approved' : 'Rejected') . ": {$r['title']} ({$r['tier']}, {$r['requester']})", $reason);
+    return answer($db, $op, $r['id'], $by, ($op === 'approve' ? 'Approved' : 'Rejected') . ": {$r['title']} ({$r['tier']}, {$r['requester']})", $reason, $user);
 }
 
 // op_withdraw takes a request back: it only ever removes a permission.
