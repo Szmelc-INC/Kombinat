@@ -71,6 +71,9 @@ type Config struct {
 		Tiers          []string `json:"tiers"`
 		Requester      string   `json:"requester"`
 		RecheckSeconds int      `json:"recheck_seconds"`
+		// ConversationMinutes is how long one stamp covers the human's own next
+		// messages in the same conversation; 0 = every message needs its own.
+		ConversationMinutes int `json:"conversation_minutes"`
 	} `json:"gate"`
 	Tasks struct {
 		Sync bool `json:"sync"`
@@ -161,6 +164,7 @@ func (c *Config) check() error {
 		{"queue.max_active", c.Queue.MaxActive, 1, 10000},
 		{"queue.keep_finished", c.Queue.KeepFinished, 0, 100000},
 		{"gate.recheck_seconds", c.Gate.RecheckSeconds, 5, 3600},
+		{"gate.conversation_minutes", c.Gate.ConversationMinutes, 0, 1440},
 	}
 	for _, r := range ranges {
 		if r.v < r.lo || r.v > r.h {

@@ -563,4 +563,45 @@ expect 0 run --json list --no-talks
 expect 0 run --json list --limit 1
 [[ $(jq -r '.[0].id' <<<"$out") == "$turn" ]] || fail "a turn stays in the plain list: $out"
 expect 0 run cancel "$turn"
-printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue and resume tests passed\n'
+# ---- one stamp for a conversation the human writes in ----------------------------------
+mkdir -p "$proj/talk"
+gate() { printf '[gate]\nconversation_minutes = %s\n' "$1" >"$root/config/worker.toml"; }
+gate 0
+expect 0 run --json enqueue coder --prompt build --dir "$proj/talk" --keep-session
+one=$(jq -r .id <<<"$out")
+approve "$(jq -r .approval <<<"$out")"
+ran "$one"
+gate 60
+expect 0 run --json enqueue coder --prompt again --continue "$one"
+two=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+[[ $(jq -r .state <<<"$out") == pending_approval ]] || fail "a stamp from before the setting covers nothing: $out"
+detail=$("$bin" module run approvals -- --json show "$ap" | jq -r .data.request.detail)
+[[ $detail == *"covers: what you write in this conversation in the next 60 minutes"* ]] || fail "the stamp must say what it covers: $detail"
+approve "$ap"
+ran "$two"
+expect 0 run --json enqueue coder --prompt third --continue "$two"
+three=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.state):\(.covered_by):\(.approval)"' <<<"$out") == "queued:$ap:null" ]] || fail "the next message must run under the stamp: $out"
+until=$(jq -r .stamp_until <<<"$out")
+ran "$three"
+expect 0 run --json enqueue coder --prompt fourth --continue "$three"
+[[ $(jq -r '"\(.covered_by):\(.stamp_until)"' <<<"$out") == "$ap:$until" ]] || fail "use must not prolong the stamp: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+expect 0 run --json enqueue coder --prompt tools --continue "$three" --tools cad
+[[ $(jq -r .state <<<"$out") == pending_approval ]] || fail "tools must ask: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+expect 0 run --json enqueue coder --prompt new --dir "$proj/talk" --keep-session
+[[ $(jq -r .state <<<"$out") == pending_approval ]] || fail "a new conversation must ask: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+# turned off while a covered message waits: it does not run, and the next one asks
+expect 0 run --json enqueue coder --prompt late --continue "$three"
+late=$(jq -r .id <<<"$out")
+gate 0
+expect 0 run run --once
+[[ $(job "$late" state) == failed ]] || fail "a covered message ran after the setting was turned off"
+expect 0 run --json enqueue coder --prompt asks --continue "$late"
+[[ $(jq -r .state <<<"$out") == pending_approval ]] || fail "without the setting every message asks: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+
+printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue, resume and one-stamp tests passed\n'

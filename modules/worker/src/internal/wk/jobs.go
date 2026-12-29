@@ -96,6 +96,45 @@ type EnqueueRequest struct {
 // runs in a directory of its own, or it gets MCP servers.
 func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" || j.Tools != "" }
 
+// covers returns the approval under which the human's next message in the
+// conversation of prev runs without a stamp of its own, or 0. Only the human's
+// own messages count, never those of a module or an agent, and a job with
+// tools always asks.
+func (w *Worker) covers(prev, j *Job) int64 {
+	until, err := time.Parse(time.RFC3339, prev.StampUntil)
+	left := time.Until(until)
+	switch {
+	case err != nil || left <= 0 || left > time.Duration(w.Cfg.Gate.ConversationMinutes)*time.Minute:
+		return 0 // over, or the human shortened the time since
+	case !w.Human() || prev.RequestedBy != w.Actor || prev.Session == "" || prev.Session != j.Session:
+		return 0
+	case prev.Tier != j.Tier || prev.Agent != j.Agent || prev.Dir != j.Dir || prev.Tools != "" || j.Tools != "":
+		return 0
+	case prev.CoveredBy != 0:
+		return prev.CoveredBy
+	}
+	return prev.Approval
+}
+
+// stamped notes on a job whose approval was just claimed how long it covers
+// the rest of the conversation.
+func (w *Worker) stamped(id int64) {
+	if w.Cfg.Gate.ConversationMinutes == 0 {
+		return
+	}
+	until := time.Now().Add(time.Duration(w.Cfg.Gate.ConversationMinutes) * time.Minute).UTC().Format(time.RFC3339)
+	if err := w.Store.Update(func(d *storeDoc) (bool, error) {
+		x := d.find(id)
+		if x == nil || x.Session == "" || x.Tools != "" {
+			return false, nil
+		}
+		x.StampUntil = until
+		return true, nil
+	}); err != nil {
+		w.Logf("job %d: %v", id, err) // the next message then asks again
+	}
+}
+
 func cleanPrompt(p string, max int) (string, error) {
 	p = strings.TrimSpace(p)
 	switch {
@@ -154,6 +193,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		w.Logf("agent %s from the worker's own list: %s", a.Name, note)
 	}
 	session, resumes := "", ""
+	var before *Job // the job this one continues
 	if r.Resume != "" {
 		switch {
 		case r.Continue != 0 || r.KeepSession:
@@ -172,7 +212,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		session, resumes = prev.Session, prev.Resumes
+		session, resumes, before = prev.Session, prev.Resumes, prev
 	} else if r.KeepSession {
 		if !slices.Contains(sessionDrivers, a.Driver) {
 			return nil, fail(exitUsage, "--keep-session: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
@@ -264,6 +304,11 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		j.Command = append(j.Command, "--session-id", session)
 	}
 	gated := w.gated(j)
+	if gated && before != nil {
+		if by := w.covers(before, j); by != 0 {
+			gated, j.CoveredBy, j.StampUntil = false, by, before.StampUntil
+		}
+	}
 	if gated && !w.Bus.Has() {
 		return nil, fail(exitConfig, "agent %s has tier %s, which waits for an approval: run through kombinat with the modules.call grant", r.Agent, a.Tier)
 	}
@@ -325,6 +370,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		if j.Resumes != "" && j.Continues == 0 {
 			detail += fmt.Sprintf("resumes: the conversation %s of the agent's program, which no job of the worker started; it was open nowhere when the job was queued and is looked at again right before the start\n", j.Resumes)
+		}
+		if n := w.Cfg.Gate.ConversationMinutes; n > 0 && w.Human() && j.Session != "" && j.Tools == "" {
+			detail += fmt.Sprintf("covers: what you write in this conversation in the next %d minutes needs no stamp of its own\n", n)
 		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)
@@ -528,7 +576,7 @@ func (w *Worker) claim() (*claimed, error) {
 				c.refused = fmt.Sprintf("directory %s changed since the job was queued: %s", j.Dir, dirErr)
 			case sessErr != "":
 				c.refused = sessErr
-			case w.gated(j) && j.Approval == 0:
+			case w.gated(j) && j.Approval == 0 && (j.CoveredBy == 0 || w.Cfg.Gate.ConversationMinutes == 0):
 				c.refused = fmt.Sprintf("tier %s now waits for an approval, and this job has none", j.Tier)
 			default:
 				c.agent = a
