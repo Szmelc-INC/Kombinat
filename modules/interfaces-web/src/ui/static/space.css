@@ -6,7 +6,7 @@
   --wire:#7fb4ff; --done:#8fe08a; --head:#f2fbff; --fg:#cfe6f2; --sec:#b4cfde; --mute:#93b2c4; --tint-2:#0f2a3d; --edge:var(--glow); --ring:var(--head);
   background:var(--bg);color:var(--fg);
 }
-.sp-canvas{position:absolute;inset:0 0 auto;width:100%;height:100%;z-index:0;cursor:grab;touch-action:pan-y}
+.sp-canvas{position:absolute;inset:0 0 auto;width:100%;height:100%;z-index:0;pointer-events:auto;cursor:grab;touch-action:pan-y}
 .sp-canvas:active{cursor:grabbing}
 .sp-canvas.sp-over{cursor:pointer}
 .sp-sheet{position:fixed;left:-9999px;top:0;width:3120px;height:260px;pointer-events:none}

@@ -81,12 +81,12 @@ func (r *running) stop(why string) {
 		r.why = why
 	}
 	r.mu.Unlock()
-	_ = syscall.Kill(-r.pgid, syscall.SIGTERM)
+	signalGroup(r.pgid, false)
 	go func() {
 		select {
 		case <-r.stopped:
 		case <-time.After(5 * time.Second):
-			_ = syscall.Kill(-r.pgid, syscall.SIGKILL)
+			signalGroup(r.pgid, true)
 		}
 	}()
 }
@@ -101,7 +101,8 @@ func (r *running) reason() string {
 // no tokens, only what the agent's pass_env names.
 func adapterEnv(a Agent, workdir, scratch string, id int64) []string {
 	env := []string{"KOMBINAT_JOB=" + strconv.FormatInt(id, 10), "KOMBINAT_WORKDIR=" + workdir, "TMPDIR=" + scratch}
-	for _, k := range append([]string{"PATH", "HOME", "LANG", "LC_ALL", "TZ"}, a.PassEnv...) {
+	base := append([]string{"PATH", "HOME", "LANG", "LC_ALL", "TZ"}, systemEnv...)
+	for _, k := range append(base, a.PassEnv...) {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
@@ -155,7 +156,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 	out := &capped{max: w.Cfg.Run.OutputMaxBytes}
 	errTail := &tail{max: 2000}
 	cmd.Stdout, cmd.Stderr = out, errTail
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ownGroup(cmd)
 	began := time.Now()
 	if err := cmd.Start(); err != nil {
 		os.RemoveAll(scratch)
@@ -168,7 +169,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		err := cmd.Wait()
 		timer.Stop()
 		close(r.stopped)
-		_ = syscall.Kill(-r.pgid, syscall.SIGKILL) // leftovers of the group
+		signalGroup(r.pgid, true) // leftovers of the group
 		res := result{wall: time.Since(began), output: strings.TrimSpace(string(out.buf)), truncated: out.extra, stderr: termText(string(errTail.buf))}
 		code := cmd.ProcessState.ExitCode()
 		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {

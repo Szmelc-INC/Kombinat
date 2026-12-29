@@ -321,10 +321,15 @@ func (r *Runner) look(prog string) (string, error) {
 		if dir == "" {
 			continue
 		}
-		p := filepath.Join(dir, prog)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return p, nil
+		for _, name := range progNames(prog) {
+			p := filepath.Join(dir, name)
+			if info, err := os.Stat(p); err == nil && !info.IsDir() && runnable(info) {
+				return p, nil
+			}
 		}
+	}
+	if p := fallbackProg(prog); p != "" {
+		return p, nil
 	}
 	return "", fmt.Errorf("%s not found on PATH", prog)
 }
@@ -336,7 +341,7 @@ func (r *Runner) buildGo(ctx context.Context, m *Module, ep Entrypoint) (string,
 	if err != nil {
 		return "", err
 	}
-	out := filepath.Join(r.CacheDir, m.Name+"-"+ep.Kind)
+	out := filepath.Join(r.CacheDir, m.Name+"-"+ep.Kind+exeSuffix)
 	pkg := "./" + filepath.ToSlash(filepath.Dir(ep.Path))
 	cmd := exec.CommandContext(ctx, goBin, "build", "-o", out, pkg)
 	cmd.Dir = m.Dir
@@ -353,7 +358,7 @@ var envKeyRe = regexp.MustCompile(`[^A-Z0-9]+`)
 // identity and config. The core's own environment (tokens included) never leaks in.
 func (r *Runner) env(m *Module) []string {
 	env := []string{"PATH=" + r.Path, "KOMBINAT_MODULE=" + m.Name}
-	for _, k := range []string{"HOME", "LANG", "LC_ALL", "TMPDIR", "TZ"} {
+	for _, k := range append([]string{"HOME", "LANG", "LC_ALL", "TMPDIR", "TZ"}, systemEnv...) {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
