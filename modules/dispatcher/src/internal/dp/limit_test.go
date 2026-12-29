@@ -13,6 +13,31 @@ func claudeAgent() FleetAgent {
 	return a
 }
 
+// A stronger entry of an agent that failed may try again; the same or a weaker one may not.
+func TestRetryStronger(t *testing.T) {
+	c := Defaults()
+	s := snap(claudeAgent())
+	n := Need{Role: "write", Complexity: 3, Needs: "none"}
+	p, err := c.Choose(s, n, PickOpts{Attempt: 1, Tried: map[string]int{"claude": 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Agent != "claude" || p.Tier != 4 {
+		t.Errorf("retry: %s at tier %d", p.Entry, p.Tier)
+	}
+	for _, e := range []string{"claude-haiku-low", "claude-sonnet-medium"} {
+		if w := why(p, e); w != "already failed this work at tier 3" {
+			t.Errorf("%s: %s", e, w)
+		}
+	}
+	if _, err := c.Choose(s, n, PickOpts{Attempt: 1, Tried: map[string]int{"claude": 5}}); err == nil {
+		t.Error("nothing is stronger than tier 5")
+	}
+	if _, err := c.Choose(s, n, PickOpts{Attempt: 1, Exclude: []string{"claude"}}); err == nil {
+		t.Error("an excluded agent was picked")
+	}
+}
+
 func TestLimits(t *testing.T) {
 	c := Defaults()
 	now := time.Now().UTC().Truncate(time.Second)

@@ -367,7 +367,7 @@ func (m *Module) canRetry(d *Dispatch) bool {
 }
 
 // advance moves one open dispatch on: reads its job at the worker, retries a
-// failed one on another agent, and sends a waiting one when an agent can take
+// failed one on another agent or a stronger model, and sends a waiting one when an agent can take
 // it. Called under the store's lock; returns the events to emit.
 func (m *Module) advance(d *Dispatch, now time.Time) []event {
 	var evs []event
@@ -498,6 +498,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		return []event{dispEvent("dispatcher.failed", d, fmt.Sprintf("Dispatch %d failed: %s", d.ID, why), map[string]any{"reason": why})}, false
 	}
 	var exclude []string
+	tried := map[string]int{}
 	var limits []Limit
 	for _, a := range d.Attempts {
 		switch {
@@ -505,12 +506,15 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 			if t, ok := parseStamp(a.LimitUntil); ok && now.Before(t) {
 				limits = append(limits, Limit{Pool: a.Pool, Model: a.LimitModel, Until: t})
 			}
-		default:
+		case a.JobState == "refused" || a.EntryTier == 0 || d.Params["model"] != "":
+			// Nothing about this agent would change: the worker refused it, or the caller fixed the model.
 			exclude = append(exclude, a.Agent)
+		default:
+			tried[a.Agent] = max(tried[a.Agent], a.EntryTier)
 		}
 	}
 	failed := d.tries()
-	o := PickOpts{Forced: d.Forced, Exclude: exclude, Limits: limits, Attempt: failed, Params: d.Params, Tools: d.Tools != "", Keep: d.Keep}
+	o := PickOpts{Forced: d.Forced, Exclude: exclude, Tried: tried, Limits: limits, Attempt: failed, Params: d.Params, Tools: d.Tools != "", Keep: d.Keep}
 	if d.From != nil {
 		o.Entry = d.From.Entry
 	}
@@ -578,7 +582,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	case d.Keep:
 		args = append(args, "--keep-session")
 	}
-	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now)}
+	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now), EntryTier: p.Tier}
 	out, err := m.Bus.RunCLI(m.Cfg.Modules.Worker, args, prompt)
 	var job struct {
 		ID    int64  `json:"id"`

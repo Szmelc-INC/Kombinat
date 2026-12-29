@@ -119,7 +119,7 @@ postpone_minutes = 30
 # integer 0-1000, default 16 — after this many waits in a row the dispatch fails as blocked.
 max_postpones = 16
 # integer 1-10, default 2 — attempts at most: a failed job (or one the worker refused) goes to another agent
-# that has not tried it, one tier stronger, until this many tried.
+# that has not tried it, or to a stronger catalog entry of the same agent, one tier stronger, until this many tried.
 # A job that a usage limit stopped is no attempt.
 max_attempts = 2
 

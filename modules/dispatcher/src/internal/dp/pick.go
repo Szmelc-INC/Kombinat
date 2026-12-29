@@ -487,6 +487,9 @@ type PickOpts struct {
 	Entry   string
 	Forced  string
 	Exclude []string
+	// Tried is the strongest tier at which an agent already failed this work;
+	// only a stronger entry of that agent may try again.
+	Tried   map[string]int
 	Limits  []Limit
 	Attempt int
 	Params  map[string]string
@@ -633,6 +636,8 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			why = "excluded in config (exclude)"
 		case slices.Contains(o.Exclude, e.Agent) || slices.Contains(o.Exclude, e.ID):
 			why = "already failed this work"
+		case o.Tried[e.Agent] >= e.Tier:
+			why = fmt.Sprintf("already failed this work at tier %d", o.Tried[e.Agent])
 		default:
 			why = paramsProblem(a, params)
 		}

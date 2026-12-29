@@ -596,4 +596,24 @@ expect 0 wk run --once
 expect 0 run --json show "$id"
 [[ $(jq -r .status <<<"$out") == "done" ]] || fail "an answer about limits: $out"
 
+# After an ordinary failure the same agent may try once more, with a stronger entry only.
+rm "$root/config/dispatcher.toml"
+pool lim-f
+mode 'case "$*" in *medium*) echo boom >&2; exit 3 ;; esac; echo written'
+expect 0 run --json enqueue auto --prompt "Write it"
+id=$(jq -r .id <<<"$out")
+[[ $(jq -r '.attempts[0].entry' <<<"$out") == claude-sonnet-medium ]] || fail "the first try: $out"
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.agent):\(.attempts[0].job_state):\(.attempts[1].entry_tier)"' <<<"$out") == sent:claude:failed:4 ]] || fail "a stronger entry of the same agent: $out"
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r .status <<<"$out") == "done" ]] || fail "the stronger try: $out"
+# a model the caller fixed stays the same whatever the entry, so there is nothing stronger to try
+mode 'echo boom >&2; exit 3'
+expect 0 run --json enqueue auto --prompt "Write it" --model sonnet
+id=$(jq -r .id <<<"$out")
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.attempts | length)"' <<<"$out") == waiting:1 && $(jq -r .reason <<<"$out") == *"already failed this work"* ]] || fail "a fixed model: $out"
 echo "✓ dispatcher (capabilities: $([[ $who == gifts ]] && echo "a stand-in" || echo "the real module"))"

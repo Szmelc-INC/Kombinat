@@ -48,6 +48,8 @@ type Attempt struct {
 	Tier     string             `json:"job_tier,omitempty"`
 	Error    string             `json:"error,omitempty"`
 	At       string             `json:"at"`
+	// EntryTier is the catalog entry's tier; 0 = recorded before it was kept.
+	EntryTier int `json:"entry_tier,omitempty"`
 	// A usage limit stopped the job (JobState limited): when it resets, whether
 	// that is only a guess, and the one model it is for ("" = the whole pool).
 	// Such an attempt counts for nothing and rules nobody out.
