@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +22,7 @@ type job struct {
 	Approval    int64      `json:"approval"`
 	StartedAt   *time.Time `json:"started_at"`
 	Error       string     `json:"error"`
+	Limit       bool       `json:"limit"` // a usage limit stopped it
 }
 
 func (f *Fleet) worker(args ...string) (string, error) {
@@ -209,6 +212,9 @@ func (f *Fleet) verdict(id int64) (string, string, error) {
 	}
 	switch j.State {
 	case "failed":
+		if j.Limit { // says nothing about the agent
+			return "unknown", trim(j.Error, 300), nil
+		}
 		return "failed", trim(j.Error, 300), nil
 	case "cancelled":
 		return "cancelled", "", nil
@@ -248,6 +254,7 @@ type Stat struct {
 	Done       int       `json:"done"`
 	Failed     int       `json:"failed"`
 	Abandoned  int       `json:"abandoned"`
+	Limited    int       `json:"limited"` // stopped by a usage limit: no failure of the agent
 	Cancelled  int       `json:"cancelled"`
 	Success    *float64  `json:"success"`
 	AvgWallMS  int64     `json:"avg_wall_ms"`
@@ -319,7 +326,14 @@ func (f *Fleet) Stats(days int) (StatsDoc, error) {
 		case "done":
 			s.Done++
 			s.wallSum += num(e.Payload, "wall_ms")
+		case "limited":
+			s.Limited++
+			continue
 		case "failed":
+			if hit, _ := e.Payload["limit"].(bool); hit {
+				s.Limited++
+				continue
+			}
 			s.Failed++
 			if b, _ := e.Payload["abandoned"].(bool); b {
 				s.Abandoned++
@@ -381,12 +395,16 @@ type Pool struct {
 	PerDay        int       `json:"per_day"`
 	Headroom      *float64  `json:"headroom"`
 	CooldownUntil time.Time `json:"cooldown_until,omitzero"`
+	// ModelsOut are models with a limit of their own that a job hit, with the
+	// time it resets; the rest of the pool goes on.
+	ModelsOut map[string]time.Time `json:"models_out,omitempty"`
 	// Usage is there only for a pool of meter.usage.
 	Usage []Window `json:"usage,omitempty"`
 }
 
 // Meter reads the last 24 hours of worker events: jobs queued per pool
-// against meter.caps, and a cooldown after a job failed on a rate limit; a
+// against meter.caps, and a rest after a job hit a usage limit: until its reset
+// when the worker knows it, else for meter.cooldown_minutes; a
 // pool of meter.usage also gets its subscription's usage windows. It only
 // reports; it blocks nothing.
 func (f *Fleet) Meter() ([]Pool, bool, error) {
@@ -427,11 +445,33 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 			if e.TS.After(now.Add(-time.Hour)) {
 				p.Hour++
 			}
-		case "worker.failed":
-			if cool > 0 && f.Cfg.limitRe.MatchString(str(e.Payload, "error")) {
-				if until := e.TS.Add(cool); until.After(now) && until.After(p.CooldownUntil) {
-					p.CooldownUntil = until.UTC()
+		case "worker.failed", "worker.limited":
+			hit, said := e.Payload["limit"].(bool)
+			if !said {
+				hit = f.Cfg.limitRe.MatchString(str(e.Payload, "error")) // an older worker
+			}
+			if !hit {
+				continue
+			}
+			until, err := time.Parse(time.RFC3339, str(e.Payload, "limit_until"))
+			if err != nil {
+				if cool == 0 {
+					continue
 				}
+				until = e.TS.Add(cool)
+			}
+			model := str(e.Payload, "limit_model")
+			switch {
+			case !until.After(now):
+			case model != "":
+				if p.ModelsOut == nil {
+					p.ModelsOut = map[string]time.Time{}
+				}
+				if until.After(p.ModelsOut[model]) {
+					p.ModelsOut[model] = until.UTC()
+				}
+			case until.After(p.CooldownUntil):
+				p.CooldownUntil = until.UTC()
 			}
 		}
 	}
@@ -470,6 +510,9 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 				notes = append(notes, w.text(now))
 			}
 		}
+		for _, m := range slices.Sorted(maps.Keys(p.ModelsOut)) {
+			notes = append(notes, fmt.Sprintf("%s is out until %s", m, p.ModelsOut[m].Format("2006-01-02 15:04 UTC")))
+		}
 		if len(p.Usage) > 0 && len(p.Agents) == 0 {
 			notes = append(notes, "no agent of the registry is in this pool")
 		}
@@ -480,7 +523,7 @@ func (f *Fleet) Meter() ([]Pool, bool, error) {
 		switch {
 		case !p.CooldownUntil.IsZero():
 			p.State = "out"
-			why = append(why, "a job hit a rate limit; resting until "+p.CooldownUntil.Format("2006-01-02 15:04 UTC"))
+			why = append(why, "a job hit a usage limit; resting until "+p.CooldownUntil.Format("2006-01-02 15:04 UTC"))
 		case len(why) > 0:
 			p.State = "out"
 		case capped && 1-capHead >= f.Cfg.Meter.LowRatio:

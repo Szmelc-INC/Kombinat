@@ -84,8 +84,8 @@ func (w *Worker) fromFleet(name, raw string) (Agent, error) {
 		return Agent{}, fail(exitConfig, "the fleet's agent is refused: %v", err)
 	}
 	switch {
-	case a.Access != "read" && a.Access != "full":
-		return Agent{}, fail(exitConfig, "the fleet's agent %s has access %q, not read or full", name, a.Access)
+	case a.Access != "read" && a.Access != "look" && a.Access != "full":
+		return Agent{}, fail(exitConfig, "the fleet's agent %s has access %q, not read, look or full", name, a.Access)
 	case a.Access == "full" && a.Tier != "exec":
 		return Agent{}, fail(exitConfig, "the fleet's agent %s has full access below tier exec", name)
 	case a.Driver == "" && (len(a.Models) > 0 || len(a.Efforts) > 0):

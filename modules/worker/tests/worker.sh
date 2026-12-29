@@ -85,7 +85,7 @@ expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$r
 mkdir -p "$root/modules" "$root/config"
 for m in worker tasks approvals; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show worker)
-for k in limits run queue gate tasks redact fleet sessions prompt workdir tools agents; do
+for k in limits run queue gate tasks redact fleet sessions page prompt workdir tools agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/wk" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 cat >"$root/config/worker.toml" <<'EOF'
@@ -250,7 +250,7 @@ for ((step = 0; step < 100; step++)); do
   sleep 0.1
 done
 [[ $(job 14 state) == "done" ]] || fail "the supervised worker did not run job 14: $(run --json show 14); $(cat "$root/var/log/modules/worker.log" 2>/dev/null)"
-[[ $(job 14 worker) =~ ^w[0-9]+$ ]] || fail "worker name: $(job 14 worker)"
+[[ $(job 14 worker) =~ ^w[0-9]+-[0-9a-f]{8}$ ]] || fail "worker name: $(job 14 worker)"
 expect 0 run status
 [[ $out == "workers: w"* ]] || fail "status must list the live worker: $out"
 expect 0 run enqueue hang --prompt x
@@ -409,7 +409,7 @@ expect 0 run --json enqueue reader --prompt hi
 rid=$(jq -r .id <<<"$out")
 [[ $(jq -r '"\(.state):\(.tier):\(.tools):\(.session)"' <<<"$out") == queued:read:null:null ]] || fail "plain job: $out"
 ran "$rid"
-[[ $out == *'|-p|--strict-mcp-config|--no-session-persistence|--tools||' ]] || fail "plain job ran as: $out"
+[[ $out == *'|-p|--strict-mcp-config|--no-session-persistence|--restricted|--tools||' ]] || fail "plain job ran as: $out"
 expect 2 run enqueue reader --prompt x --tools nope
 [[ $err == *"configured: cad"* ]] || fail "unknown set: $err"
 expect 2 run enqueue plain --prompt x --tools cad
@@ -545,4 +545,22 @@ expect 0 run --json retry "$own"
 expect 0 run cancel "$(jq -r .id <<<"$out")"
 expect 2 run enqueue reader --task "$tid" --prompt a --stdin
 expect 2 run enqueue reader
+# turns of a conversation: left out on demand, counted apart, never lost
+expect 0 run --json status
+before=$(jq -c '[.jobs.queued, .talks.queued]' <<<"$out")
+expect 0 run --json list --no-talks
+n=$(jq length <<<"$out")
+cat >"$root/config/worker.toml" <<'EOF'
+[page]
+talks = ["cli"]
+EOF
+expect 0 run --json enqueue reader --prompt "a turn"
+turn=$(jq -r .id <<<"$out")
+expect 0 run --json status
+[[ $(jq -r '"\(.jobs.queued):\(.talks.queued)"' <<<"$out") == "$(jq -r '.[0] + 1' <<<"$before"):"[1-9]* && $n -gt 0 ]] || fail "talks in status: $before, $out"
+expect 0 run --json list --no-talks
+[[ $(jq --argjson id "$turn" 'map(select(.id == $id or .requested_by == "cli")) | length' <<<"$out") == 0 ]] || fail "list --no-talks: $out"
+expect 0 run --json list --limit 1
+[[ $(jq -r '.[0].id' <<<"$out") == "$turn" ]] || fail "a turn stays in the plain list: $out"
+expect 0 run cancel "$turn"
 printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue and resume tests passed\n'

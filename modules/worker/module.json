@@ -1,7 +1,7 @@
 {
   "name": "worker",
   "display_name": "Worker",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Claims queued agent jobs for agents of the fleet registry and runs them within parallel limits per agent and per adapter, behind an approval for gated tiers, with per-job model choices, a human-chosen directory for full-access agents, configured sets of MCP servers and conversations that a later job continues; agent answers are stored as data, never run.",
   "depends": [],
   "provides": {
@@ -12,6 +12,7 @@
       "worker.started",
       "worker.done",
       "worker.failed",
+      "worker.limited",
       "worker.cancelled"
     ],
     "capabilities": [],
@@ -25,6 +26,9 @@
       "run.poll_ms",
       "run.alive_seconds",
       "run.sweep_seconds",
+      "run.limit_pattern",
+      "run.limit_wait_minutes",
+      "run.limit_wait_actors",
       "queue.prompt_max_bytes",
       "queue.max_active",
       "queue.keep_finished",
@@ -35,6 +39,7 @@
       "redact.patterns",
       "fleet.module",
       "sessions.module",
+      "page.talks",
       "prompt.rules",
       "workdir.roots",
       "workdir.actors",

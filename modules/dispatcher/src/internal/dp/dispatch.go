@@ -363,11 +363,11 @@ func (m *Module) finish(d *Dispatch, now time.Time, status, reason string) {
 }
 
 func (m *Module) canRetry(d *Dispatch) bool {
-	return d.Forced == "" && len(d.Attempts) < m.Cfg.Retry.MaxAttempts
+	return d.Forced == "" && d.tries() < m.Cfg.Retry.MaxAttempts
 }
 
 // advance moves one open dispatch on: reads its job at the worker, retries a
-// failed one on another agent, and sends a waiting one when an agent can take
+// failed one on another agent or a stronger model, and sends a waiting one when an agent can take
 // it. Called under the store's lock; returns the events to emit.
 func (m *Module) advance(d *Dispatch, now time.Time) []event {
 	var evs []event
@@ -380,6 +380,9 @@ func (m *Module) advance(d *Dispatch, now time.Time) []event {
 				State string `json:"state"`
 				Tier  string `json:"tier"`
 				Error string `json:"error"`
+				Limit bool   `json:"limit"`
+				Until string `json:"limit_until"`
+				Model string `json:"limit_model"`
 			}
 			if err := m.Bus.CallJSON(m.Cfg.Modules.Worker, &j, "show", strconv.FormatInt(a.Job, 10)); err != nil {
 				var re *RunError
@@ -412,6 +415,13 @@ func (m *Module) advance(d *Dispatch, now time.Time) []event {
 					map[string]any{"agent": a.Agent, "job": a.Job, "reason": d.Reason}))
 			case "failed":
 				a.Error = short(j.Error, 300)
+				if j.Limit {
+					if why := m.limited(d, a, j.Until, j.Model, now); why != "" {
+						return append(evs, dispEvent("dispatcher.failed", d, fmt.Sprintf("Dispatch %d failed: %s", d.ID, short(why, 200)),
+							map[string]any{"agent": a.Agent, "job": a.Job, "reason": why}))
+					}
+					continue
+				}
 				if !m.canRetry(d) {
 					why := fmt.Sprintf("job %d at %s failed", a.Job, a.Agent)
 					if a.Error != "" {
@@ -449,6 +459,34 @@ func (m *Module) advance(d *Dispatch, now time.Time) []event {
 	return evs
 }
 
+// limited puts a dispatch whose job hit a usage limit back to waiting. The
+// attempt is not a failure: it uses up no try and rules out no agent, also when
+// the caller named that agent. A limit that never says when it resets, such as
+// an empty credit balance, ends the dispatch after retry.max_postpones of them,
+// with the reason returned.
+func (m *Module) limited(d *Dispatch, a *Attempt, until, model string, now time.Time) string {
+	a.JobState, a.LimitModel, a.LimitUntil = jobLimited, model, until
+	if _, ok := parseStamp(until); !ok {
+		a.LimitGuess = true
+		a.LimitUntil = stamp(now.Add(time.Duration(m.Cfg.Retry.PostponeMinutes) * time.Minute))
+	}
+	guesses := 0
+	for _, x := range d.Attempts {
+		if x.LimitGuess {
+			guesses++
+		}
+	}
+	if guesses > m.Cfg.Retry.MaxPostpones {
+		why := fmt.Sprintf("blocked: a usage limit stopped it %d times without a reset time: %s", guesses, a.Error)
+		m.finish(d, now, StFailed, why)
+		d.step(now, m.Actor, "fail", why)
+		return why
+	}
+	d.Status, d.NextTry = StWaiting, stamp(now)
+	d.step(now, m.Actor, "limit", fmt.Sprintf("job %d at %s hit a usage limit (until %s), no try used: %s", a.Job, a.Agent, a.LimitUntil, a.Error))
+	return ""
+}
+
 // send picks an agent and queues the work there. again: the worker refused
 // that agent and another may be tried at once.
 func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
@@ -460,12 +498,23 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		return []event{dispEvent("dispatcher.failed", d, fmt.Sprintf("Dispatch %d failed: %s", d.ID, why), map[string]any{"reason": why})}, false
 	}
 	var exclude []string
-	failed := 0
+	tried := map[string]int{}
+	var limits []Limit
 	for _, a := range d.Attempts {
-		exclude = append(exclude, a.Agent)
-		failed++
+		switch {
+		case a.JobState == jobLimited:
+			if t, ok := parseStamp(a.LimitUntil); ok && now.Before(t) {
+				limits = append(limits, Limit{Pool: a.Pool, Model: a.LimitModel, Until: t})
+			}
+		case a.JobState == "refused" || a.EntryTier == 0 || d.Params["model"] != "":
+			// Nothing about this agent would change: the worker refused it, or the caller fixed the model.
+			exclude = append(exclude, a.Agent)
+		default:
+			tried[a.Agent] = max(tried[a.Agent], a.EntryTier)
+		}
 	}
-	o := PickOpts{Forced: d.Forced, Exclude: exclude, Attempt: failed, Params: d.Params, Tools: d.Tools != "", Keep: d.Keep}
+	failed := d.tries()
+	o := PickOpts{Forced: d.Forced, Exclude: exclude, Tried: tried, Limits: limits, Attempt: failed, Params: d.Params, Tools: d.Tools != "", Keep: d.Keep}
 	if d.From != nil {
 		o.Entry = d.From.Entry
 	}
@@ -475,7 +524,11 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 		p, err = m.Cfg.Choose(snap, d.Need, o)
 	}
 	if err != nil {
-		return m.postpone(d, now, err.Error()), false
+		var until time.Time
+		if nb := (*NobodyError)(nil); errors.As(err, &nb) {
+			until = nb.Until
+		}
+		return m.postpone(d, now, err.Error(), until), false
 	}
 	// params are what differs from the agent's own; give is what the worker is
 	// told. A continued job takes over the earlier job's values by itself, so
@@ -521,11 +574,15 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	}
 	switch {
 	case d.From != nil:
-		args = append(args, "--continue", strconv.FormatInt(d.From.Job, 10))
+		from := d.From.Job
+		if a := d.last(); a != nil && a.JobState == jobLimited && a.Job != 0 {
+			from = a.Job // it took the conversation over before the limit stopped it
+		}
+		args = append(args, "--continue", strconv.FormatInt(from, 10))
 	case d.Keep:
 		args = append(args, "--keep-session")
 	}
-	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now)}
+	at := Attempt{Agent: p.Agent, Entry: p.Entry, Pool: p.Pool, Params: params, Score: p.Score, Parts: p.Parts, Reason: p.Reason, At: stamp(now), EntryTier: p.Tier}
 	out, err := m.Bus.RunCLI(m.Cfg.Modules.Worker, args, prompt)
 	var job struct {
 		ID    int64  `json:"id"`
@@ -540,7 +597,7 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	var re *RunError
 	if err != nil && !errors.As(err, &re) {
 		// The bus itself failed: nothing was queued, try again later.
-		return m.postpone(d, now, "worker: "+err.Error()), false
+		return m.postpone(d, now, "worker: "+err.Error(), time.Time{}), false
 	}
 	if err != nil {
 		at.JobState, at.Error = "refused", short(re.Msg, 300)
@@ -559,14 +616,29 @@ func (m *Module) send(d *Dispatch, now time.Time) ([]event, bool) {
 	d.Attempts = append(d.Attempts, at)
 	d.Status, d.Reason, d.NextTry, d.Postpones = StSent, "", "", 0
 	d.step(now, m.Actor, "send", fmt.Sprintf("job %d at %s: %s", job.ID, p.Agent, p.Reason))
-	return []event{dispEvent("dispatcher.sent", d, fmt.Sprintf("Sent dispatch %d %q to %s as job %d (attempt %d, score %g)", d.ID, short(d.Title, 80), p.Agent, job.ID, len(d.Attempts), p.Score),
+	return []event{dispEvent("dispatcher.sent", d, fmt.Sprintf("Sent dispatch %d %q to %s as job %d (attempt %d, score %g)", d.ID, short(d.Title, 80), p.Agent, job.ID, d.tries(), p.Score),
 		map[string]any{"agent": p.Agent, "entry": p.Entry, "pool": p.Pool, "params": params, "score": p.Score, "parts": p.Parts,
-			"required_tier": p.Required, "reason": p.Reason, "job": job.ID, "job_state": job.State, "attempt": len(d.Attempts)})}, false
+			"required_tier": p.Required, "reason": p.Reason, "job": job.ID, "job_state": job.State, "attempt": d.tries()})}, false
 }
 
-// postpone: nobody can take it now; try again later, or fail after retry.max_postpones.
-func (m *Module) postpone(d *Dispatch, now time.Time, why string) []event {
+// limitCheck is the longest a dispatch waits for a limit's reset without another look.
+const limitCheck = 6 * time.Hour
+
+// postpone: nobody can take it now; try again later, or fail after
+// retry.max_postpones. When an agent waits only for a usage limit, until is its
+// reset: the dispatch waits for that, and the wait does not count.
+func (m *Module) postpone(d *Dispatch, now time.Time, why string, until time.Time) []event {
 	why = short(why, 600)
+	if until.After(now) {
+		next := until.Add(time.Minute) // the reset is given to the minute
+		if next.After(now.Add(limitCheck)) {
+			next = now.Add(limitCheck)
+		}
+		d.Reason, d.NextTry = why, stamp(next)
+		d.step(now, m.Actor, "postpone", "until the limit resets at "+stamp(until)+": "+why)
+		return []event{dispEvent("dispatcher.postponed", d, fmt.Sprintf("Dispatch %d waits for a usage limit to reset at %s", d.ID, stamp(until)),
+			map[string]any{"reason": why, "next_try": d.NextTry, "postpones": d.Postpones, "limit_until": stamp(until)})}
+	}
 	d.Postpones++
 	if d.Postpones > m.Cfg.Retry.MaxPostpones {
 		reason := fmt.Sprintf("blocked after %d tries: %s", d.Postpones, why)

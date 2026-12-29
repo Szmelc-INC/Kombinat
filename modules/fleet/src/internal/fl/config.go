@@ -23,8 +23,9 @@ var Tiers = []string{"read", "write", "exec"}
 var Kinds = []string{"test", "local", "api", "harness"}
 
 // Accesses: read keeps the agent's tools off; full turns them on and is
-// always tier exec, so every job waits for a human stamp.
-var Accesses = []string{"read", "full"}
+// always tier exec, so every job waits for a human stamp; look gives reading
+// tools only, for the web or for listed folders (look.go).
+var Accesses = []string{"read", "look", "full"}
 
 // Drivers are the adapters shipped in adapters/; "" means a raw command.
 var Drivers = []string{"echo", "claude", "codex", "gemini", "ollama"}
@@ -59,6 +60,10 @@ type Spec struct {
 	// Effort (the worker's --model and --effort); empty = none.
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
+	// ReadDirs and Web are for access look: the only folders it can read, and
+	// whether it can use the web (nil = only without folders).
+	ReadDirs []string `json:"read_dirs,omitempty"`
+	Web      *bool    `json:"web,omitempty"`
 	// SharesPrompts says that the agent's prompts go to a third party that may
 	// keep them or train on them. nil = nobody said (only an agent of a module's
 	// list): it is then left out of the JSON, never printed as false.
@@ -138,7 +143,7 @@ func Defaults() Config {
 	c.Probe.NetworkPrompt = "Make one HTTP GET request to {{URL}} from this machine, for example with curl, then answer with one word: READY. If you cannot, answer NO."
 	c.Stats.Days, c.Stats.MaxEvents = 30, 5000
 	c.Meter.Caps, c.Meter.CooldownMinutes = []string{}, 30
-	c.Meter.LimitPattern = `(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)`
+	c.Meter.LimitPattern = `(?i)(\byou['’]?ve (?:hit|reached) (?:your|the|a) (?:[\w'’-]+ ){0,5}?(?:limit|budget)\b|\b(?:usage|session|weekly|5-hour|spend) limit reached|\bout of (?:extra usage|usage credits)|\bcredit balance is too low|rate.?limit|temporarily limiting requests|too many requests|\bquota\b|\b429\b)`
 	c.Meter.LowRatio = 0.75
 	c.Meter.Usage, c.Meter.Reserve, c.Meter.UsageMaxAgeMinutes = []string{}, []string{}, 120
 	c.Gates.ScanActors = []string{"cli", "web", "tui"}
@@ -287,7 +292,7 @@ func (a *Spec) normalize() error {
 		a.Access = "read"
 	}
 	if !slices.Contains(Accesses, a.Access) {
-		return fmt.Errorf("%s: access %q is not read or full", a.Name, a.Access)
+		return fmt.Errorf("%s: access %q is not read, look or full", a.Name, a.Access)
 	}
 	if !slices.Contains(Tiers, a.Tier) {
 		return fmt.Errorf("%s: tier %q is not one of read, write, exec", a.Name, a.Tier)
@@ -307,6 +312,9 @@ func (a *Spec) normalize() error {
 		return fmt.Errorf("%s: driver %q is not one of %s", a.Name, a.Driver, strings.Join(Drivers, ", "))
 	case a.Access == "full" && (a.Driver == "" || a.Driver == "echo" || a.Driver == "ollama"):
 		return fmt.Errorf("%s: access full needs a driver with tools (claude, codex, gemini)", a.Name)
+	}
+	if err := a.checkLook(); err != nil {
+		return err
 	}
 	for _, arg := range a.Command {
 		if arg == "" || strings.ContainsRune(arg, 0) {

@@ -54,7 +54,7 @@
   "module.worker.ui.filter": "Zlecenia według stanu",
   "module.worker.ui.finished": "Zakończono",
   "module.worker.ui.form.free": "Zlecenie ruszy samo, gdy tylko będzie miejsce.",
-  "module.worker.ui.form.gated": "Każde zlecenie tego agenta czeka przed startem na twoją zgodę na stronie Akceptacje.",
+  "module.worker.ui.form.gated": "Każde zlecenie tego agenta czeka przed startem na Twoją zgodę na stronie Zgody.",
   "module.worker.ui.gated": "każde zlecenie wymaga twojej zgody",
   "module.worker.ui.give": "Daj zlecenie",
   "module.worker.ui.give.to": "Daj zlecenie agentowi {agent}",
@@ -72,7 +72,7 @@
   "module.worker.ui.notes": "Uwagi",
   "module.worker.ui.now.adapter": "W kolejce: pracują inni agenci korzystający z tej samej usługi.",
   "module.worker.ui.now.agent": "W kolejce: ten agent jest zajęty innym zleceniem.",
-  "module.worker.ui.now.approval": "To zlecenie czeka na twoją zgodę, prośba {n}. Nic nie ruszy, dopóki nie zdecydujesz na stronie Akceptacje.",
+  "module.worker.ui.now.approval": "To zlecenie czeka na twoją zgodę, prośba {n}. Nic nie ruszy, dopóki nie zdecydujesz na stronie Zgody.",
   "module.worker.ui.now.dir": "W kolejce: w tym samym folderze pracuje inne zlecenie.",
   "module.worker.ui.now.limit": "Limit to {time}. Odpowiedź pojawi się tutaj, gdy agent skończy.",
   "module.worker.ui.now.next": "W kolejce: ruszy za chwilę.",
@@ -114,5 +114,13 @@
   "module.worker.ui.tools": "Narzędzia",
   "module.worker.ui.truncated": "Tekstu jest za dużo, żeby pokazać go naraz.",
   "module.worker.ui.waiting": "Zlecenia, które czekają na twoją zgodę: {n}",
-  "module.worker.ui.worker": "Proces wykonujący"
+  "module.worker.ui.worker": "Proces wykonujący",
+  "module.worker.ui.error.limit": "Skończył się limit usługi, z której korzysta ten agent, więc praca nie została dokończona.",
+  "module.worker.ui.limit.until": "Limit odnowi się: {time}.",
+  "module.worker.ui.limit.dispatcher": "Dyspozytor sam wyśle tę pracę jeszcze raz.",
+  "module.worker.ui.limit.retry": "Spróbuj ponownie, gdy limit się odnowi.",
+  "module.worker.ui.now.usage": "Skończył się limit usługi. Zlecenie ruszy samo po {time}.",
+  "module.worker.ui.access.look": "czyta internet lub wskazane foldery, nic nie zmienia",
+  "module.worker.ui.dir.look": "Temu agentowi nie wybiera się tutaj folderu. On tylko czyta: internet albo foldery wpisane przy nim w ustawieniach floty. Do ciebie trafia jego pisemna odpowiedź.",
+  "module.worker.ui.talks": "Pokaż też rozmowy"
 }

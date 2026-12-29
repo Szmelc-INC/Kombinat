@@ -129,6 +129,9 @@ func (w *Worker) pickTools(a Agent, set string) ([]ToolServer, error) {
 	if !slices.Contains(mcpDrivers, a.Driver) {
 		return nil, fail(exitUsage, "agent %s cannot take MCP servers (drivers that can: %s)", a.Name, strings.Join(mcpDrivers, ", "))
 	}
+	if a.Access == "look" {
+		return nil, fail(exitUsage, "agent %s only looks (access look): it cannot take MCP servers", a.Name)
+	}
 	for _, s := range servers {
 		if len(s.Command) > 0 {
 			if _, err := lookPath(s.Command[0]); err != nil {

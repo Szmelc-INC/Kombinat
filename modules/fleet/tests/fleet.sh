@@ -42,15 +42,15 @@ for p in claude codex gemini; do
   chmod 755 "$root/fakebin/$p"
 done
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access read --model sonnet --effort high
-[[ $out == '-p|--strict-mcp-config|--no-session-persistence|--tools||--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
+[[ $out == '-p|--strict-mcp-config|--no-session-persistence|--restricted|--tools||--model|sonnet|--effort|high|' ]] || fail "claude read flags: $out"
 expect 0 env PATH="$root/fakebin:$PATH" "$ad/claude.sh" --access full
-[[ $out == *--dangerously-skip-permissions* && $out != *--tools* ]] || fail "claude full flags: $out"
+[[ $out == *--dangerously-skip-permissions* && $out != *--tools* && $out != *--restricted* ]] || fail "claude full flags: $out"
 [[ $out == *'|--strict-mcp-config|'* ]] || fail "claude full must ignore the user's MCP servers: $out"
 # what the worker may add for one job; the other adapters refuse it
 cl() { env PATH="$root/fakebin:$PATH" CLAUDE_CONFIG_DIR="$root/cc" "$ad/claude.sh" "$@"; }
 id=01234567-89ab-4cde-8f01-23456789abcd
 expect 0 cl --mcp-config '{"mcpServers":{"b":{},"a":{}}}' --session-id "$id"
-[[ $out == *"|--session-id|$id|--mcp-config|{"*"|--tools||--allowedTools|mcp__a,mcp__b|" && $out != *no-session* ]] || fail "claude tools and session: $out"
+[[ $out == *"|--session-id|$id|--mcp-config|{"*"|--restricted|--tools||--allowedTools|mcp__a,mcp__b|" && $out != *no-session* ]] || fail "claude tools and session: $out"
 expect 2 cl --mcp-config '{}'
 expect 2 cl --mcp-config /etc/passwd
 expect 2 cl --session-id ../x
@@ -63,11 +63,39 @@ echo '{}' >"$root/cc/projects/x/$id.jsonl"
 expect 0 cl --resume "$id" --check
 [[ -z $out ]] || fail "--check must start nothing: $out"
 expect 0 cl --resume "$id"
-[[ $out == *"|--resume|$id|"* && $out != *no-session* ]] || fail "claude resume: $out"
+[[ $out == *"|--resume|$id|--restricted|--tools||"* && $out != *no-session* ]] || fail "claude resume: $out"
 expect 2 "$ad/echo.sh" --resume "$id"
 expect 2 "$ad/codex.sh" --mcp-config '{"mcpServers":{"a":{}}}'
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/ollama.sh" --access full --model m
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/gemini.sh" --effort high
+# look: reading tools only, for the web or for listed folders; nothing else of the program is open
+outside=$(realpath "$(mktemp -d)")
+trap 'rm -rf "$root" "$outside"' EXIT
+look="$outside/look dir"
+mkdir -p "$look" && ln -s "$look" "$root/looklink"
+strict='-p|--strict-mcp-config|--no-session-persistence|--restricted|--permission-mode|dontAsk|--disable-slash-commands'
+expect 0 cl --access look --web --model sonnet
+[[ $out == "$strict|--allowedTools|WebSearch,WebFetch|--tools|WebSearch,WebFetch|--model|sonnet|" ]] || fail "claude look at the web: $out"
+expect 0 cl --access look --folder "$look"
+[[ $out == "$strict|--add-dir|$look|--tools|Read,Grep,Glob|" ]] || fail "claude look at a folder: $out"
+expect 0 cl --access look --folder "$look" --web --session-id "$id"
+[[ $out == *"|--session-id|$id|--restricted|"*"|--tools|Read,Grep,Glob,WebSearch,WebFetch|" ]] || fail "claude look at both: $out"
+expect 2 cl --access look
+expect 2 cl --access look --folder relative
+expect 2 cl --access look --folder "$root/looklink"
+expect 2 cl --access look --folder "$look/gone"
+expect 2 cl --access look --web --mcp-config '{"mcpServers":{"a":{}}}'
+expect 2 cl --access read --folder "$look"
+expect 2 cl --access full --web
+expect 2 "$ad/codex.sh" --access look --web
+expect 2 env PATH="$root/fakebin:$PATH" "$ad/gemini.sh" --access look --web
+# a script that starts a Windows program gets the folders' Windows names
+mkdir -p "$root/winbin"
+printf '#!/bin/sh\n# /x/claude.exe\nprintf "%%s|" "$@"\n' >"$root/winbin/claude"
+printf '#!/bin/sh\n[ "$1" = -w ] && echo "W:$2"\n' >"$root/winbin/wslpath"
+chmod 755 "$root/winbin/claude" "$root/winbin/wslpath"
+expect 0 env PATH="$root/winbin:$PATH" "$ad/claude.sh" --access look --folder "$look"
+[[ $out == *"|--add-dir|W:$look|--tools|"* ]] || fail "a Windows claude: $out"
 
 # ---- standalone ----------------------------------------------------------------------
 (cd "$here" && CGO_ENABLED=0 go build -o "$root/fl" ./src/cli)
@@ -89,6 +117,9 @@ expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "access": "full", "t
 expect 5 bad '{"agents": [{"name": "x", "driver": "ollama", "model": "m", "access": "full", "tier": "exec"}]}'
 expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "command": ["cat"], "tier": "read"}]}'
 expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "model": "--evil", "tier": "read"}]}'
+expect 5 bad '{"agents": [{"name": "x", "driver": "codex", "access": "look", "tier": "read"}]}'
+expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "access": "read", "tier": "read", "read_dirs": ["/srv/x"]}]}'
+expect 5 bad '{"agents": [{"name": "x", "driver": "claude", "access": "look", "tier": "read", "web": false}]}'
 expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "pass_env": ["OPENAI_API_KEY"]}]}'
 expect 5 bad '{"agents": [{"name": "x", "command": ["cat"], "tier": "read", "shares_prompts": "true"}]}'
 expect 5 bad '{"discover": {"ollama_url": "http://127.0.0.1:1@evil.example/"}}'
@@ -100,6 +131,17 @@ expect 5 bad '{"meter": {"usage": ["claude=/x"], "reserve": ["claude=100/15"]}}'
 expect 5 bad '{"meter": {"usage_max_age_minutes": 0}}'
 expect 0 cfl '{"agents": [{"name": "gone", "command": ["no-such-program-x"], "tier": "read"}]}' --json agents --all
 [[ $(jq -r '.agents[0].found' <<<"$out") == false && $(jq -r '.agents[0].missing' <<<"$out") == *no-such-program-x* ]] || fail "missing program: $out"
+
+# a look agent: the folders of the human's list, the web only without them; a wide folder or a link stops it
+lookat() { PATH="$root/fakebin:$PATH" cfl "{\"agents\": [{\"name\": \"x\", \"driver\": \"claude\", \"access\": \"look\", \"tier\": \"read\"$1}]}" --json show x; }
+expect 0 lookat ''
+[[ $(jq -r '"\(.found) \(.command[1:] | join(" "))"' <<<"$out") == "true --access look --web" ]] || fail "look at the web: $out"
+expect 0 lookat ", \"read_dirs\": [\"$look\"]"
+[[ $(jq -r '"\(.found) \(.command[1:] | join(" "))"' <<<"$out") == "true --access look --folder $look" ]] || fail "look at a folder: $out"
+for d in / /mnt/c "$HOME" "$(realpath "$root")/modules" "$root/looklink" "$look/gone"; do
+  expect 0 lookat ", \"read_dirs\": [\"$d\"]"
+  [[ $(jq -r '"\(.found) \(.missing)"' <<<"$out") == "false read_dirs: "* ]] || fail "look at $d: $out"
+done
 
 # scan: fake harnesses on PATH, no Ollama
 scan() { (cd "$here" && PATH="$root/fakebin:$PATH" KOMBINAT_DATA="$root/sa" KOMBINAT_CONFIG='{"discover": {"ollama_url": ""}}' "$root/fl" "$@"); }

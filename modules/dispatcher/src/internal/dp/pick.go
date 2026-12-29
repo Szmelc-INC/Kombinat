@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -188,6 +189,66 @@ type FleetPool struct {
 	Why      string   `json:"why"`
 	Day      int      `json:"day"`
 	Headroom *float64 `json:"headroom"`
+	// Until when a pool that is out rests, as far as the fleet knows, and the
+	// models that are out by a limit of their own.
+	CooldownUntil *time.Time           `json:"cooldown_until"`
+	ModelsOut     map[string]time.Time `json:"models_out"`
+	Usage         []struct {
+		Blocks bool       `json:"blocks"`
+		Resets *time.Time `json:"resets_at"`
+	} `json:"usage"`
+}
+
+// until is when a pool that is out can be used again; zero = not known, for
+// example when a cap on jobs is reached.
+func (p *FleetPool) until() time.Time {
+	var t time.Time
+	if p.CooldownUntil != nil {
+		t = *p.CooldownUntil
+	}
+	for _, w := range p.Usage {
+		if w.Blocks && w.Resets != nil && w.Resets.After(t) {
+			t = *w.Resets
+		}
+	}
+	return t
+}
+
+// Limit is a usage limit this very work ran into. The dispatcher knows it
+// before the fleet's meter has read the job's event.
+type Limit struct {
+	Pool  string
+	Model string // "" = everything of the pool
+	Until time.Time
+}
+
+// limited says which usage limit keeps an agent with these params from work,
+// and until when.
+func limited(a FleetAgent, pool *FleetPool, params map[string]string, limits []Limit) (string, time.Time) {
+	if pool.State == "out" {
+		return fmt.Sprintf("pool %s: %s", pool.Pool, pool.Why), pool.until()
+	}
+	model := strings.ToLower(a.Model)
+	if m := params["model"]; m != "" {
+		model = strings.ToLower(m)
+	}
+	// An agent without a model runs the default of its program, which may be the one that is out.
+	hits := func(limit string) bool { return model == "" || strings.Contains(model, limit) }
+	for _, m := range sortedKeys(pool.ModelsOut) {
+		if hits(m) {
+			return fmt.Sprintf("pool %s: the usage limit of %s is reached until %s", pool.Pool, m, stamp(pool.ModelsOut[m])), pool.ModelsOut[m]
+		}
+	}
+	for _, l := range limits {
+		switch {
+		case l.Pool != pool.Pool:
+		case l.Model == "":
+			return fmt.Sprintf("pool %s: this work hit its usage limit, until %s", pool.Pool, stamp(l.Until)), l.Until
+		case hits(l.Model):
+			return fmt.Sprintf("pool %s: this work hit the usage limit of %s, until %s", pool.Pool, l.Model, stamp(l.Until)), l.Until
+		}
+	}
+	return "", time.Time{}
 }
 
 // FleetBusy is one agent of `fleet --json now`.
@@ -293,6 +354,19 @@ func matchAny(globs []string, name string) bool {
 	return false
 }
 
+// reach is what an agent can really touch. The fleet's access "read" says only
+// that the agent changes nothing: codex and gemini still read files then,
+// Claude Code gets no tools at all, and nobody knows about a plain command.
+func (a FleetAgent) reach() string {
+	switch {
+	case a.Access == "full":
+		return "full"
+	case a.Access == "look", a.Driver == "codex", a.Driver == "gemini":
+		return "read"
+	}
+	return "none"
+}
+
 // autoEntry is an entry for an agent the catalog does not know, guessed from its kind.
 func (c Config) autoEntry(a FleetAgent) Entry {
 	e := Entry{ID: "auto-" + a.Name, Agent: a.Name, Source: "auto"}
@@ -326,14 +400,18 @@ func (c Config) autoEntry(a FleetAgent) Entry {
 		e.GoodAt = []string{"chat", "summarize", "write", "translate"}
 		e.Note = "auto: a model behind an API"
 	default: // harness, test
-		if a.Access == "full" {
-			e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 4, 4, 1, "full", "cloud"
+		e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 3, 3, 2, a.reach(), "cloud"
+		switch e.Tools {
+		case "full":
+			e.Tier, e.Cost, e.Speed = 4, 4, 1
 			e.GoodAt = []string{"code"}
 			e.Note = "auto: a harness with full access"
-		} else {
-			e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 3, 3, 2, "read", "cloud"
+		case "read":
 			e.GoodAt = []string{"research", "review", "code", "write", "summarize"}
 			e.Note = "auto: a harness that reads"
+		default:
+			e.GoodAt = []string{"write", "review", "plan", "summarize", "chat"}
+			e.Note = "auto: a harness without tools"
 		}
 	}
 	if t, ok := c.Tiers[a.Name]; ok {
@@ -358,6 +436,10 @@ func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 	for _, e := range c.Catalog {
 		if a, ok := agents[e.Agent]; ok {
 			e.Source = "catalog"
+			// A driver without tools at this access has none, whatever the entry says.
+			if e.Tools == "read" && slices.Contains(toolless, a.Driver) && a.reach() == "none" {
+				e.Tools = "none"
+			}
 			out = append(out, e)
 			// Only an entry the agent can take covers it: an agent whose entries all need
 			// params its fleet lists lack still gets an automatic entry without params.
@@ -405,9 +487,14 @@ var (
 	sessionDrivers = []string{"claude"}
 )
 
+// toolless are the drivers whose agents have no tools at the access read.
+var toolless = []string{"claude", "ollama", "echo"}
+
 // driverProblem says why the agent's driver cannot give this work what it asks for ("" = it can).
 func driverProblem(a FleetAgent, o PickOpts) string {
 	switch {
+	case o.Tools && a.Access == "look":
+		return "it only looks (access look) and takes no set of tools"
 	case o.Tools && !slices.Contains(mcpDrivers, a.Driver):
 		return "it cannot take a set of tools (drivers that can: " + strings.Join(mcpDrivers, ", ") + ")"
 	case o.Keep && !slices.Contains(sessionDrivers, a.Driver):
@@ -426,6 +513,10 @@ type PickOpts struct {
 	Entry   string
 	Forced  string
 	Exclude []string
+	// Tried is the strongest tier at which an agent already failed this work;
+	// only a stronger entry of that agent may try again.
+	Tried   map[string]int
+	Limits  []Limit
 	Attempt int
 	Params  map[string]string
 }
@@ -451,6 +542,8 @@ type Candidate struct {
 	cost    int
 	under   bool
 	lacks   bool // refused only for a capability the work names
+	// until is set when only a usage limit refuses the entry: when it resets.
+	until time.Time
 }
 
 // Pick is the chosen agent and why.
@@ -470,7 +563,10 @@ type Pick struct {
 
 // NobodyError says that no agent can take the work now, with every candidate's reason.
 type NobodyError struct {
-	Msg        string
+	Msg string
+	// Until is when the first usage limit that alone keeps an agent from the
+	// work resets; zero = no agent waits only for that.
+	Until      time.Time
 	Candidates []Candidate
 }
 
@@ -566,6 +662,8 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			why = "excluded in config (exclude)"
 		case slices.Contains(o.Exclude, e.Agent) || slices.Contains(o.Exclude, e.ID):
 			why = "already failed this work"
+		case o.Tried[e.Agent] >= e.Tier:
+			why = fmt.Sprintf("already failed this work at tier %d", o.Tried[e.Agent])
 		default:
 			why = paramsProblem(a, params)
 		}
@@ -575,12 +673,18 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		if why == "" {
 			why = c.refusal(e, a, n, rules, lo, hi)
 		}
+		// Files and the web stay closed for work that asks for neither, unless the caller chose the agent.
+		if why == "" && a.Access == "look" && n.Needs == "none" && o.Forced == "" {
+			why = "it reads files or the web, the work does not need it"
+		}
 		if why == "" {
-			switch {
-			case e.Source == "auto" && matchAny(c.Untrusted, a.Name) && slices.Contains(JudgmentRoles, n.Role) && c.Tiers[a.Name] == 0:
+			if e.Source == "auto" && matchAny(c.Untrusted, a.Name) && slices.Contains(JudgmentRoles, n.Role) && c.Tiers[a.Name] == 0 {
 				why = fmt.Sprintf("untrusted for %s (give it a tier in config tiers)", n.Role)
-			case pool.State == "out":
-				why = fmt.Sprintf("pool %s: %s", pool.Pool, pool.Why)
+			} else if text, until := limited(a, pool, params, o.Limits); text != "" {
+				why = text
+				if snap.lacks(e.Agent, n.Can) == "" {
+					cd.until = until
+				}
 			}
 		}
 		if why == "" {
@@ -732,7 +836,13 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		} else {
 			msg += ": the fleet lists no agent"
 		}
-		return Pick{Candidates: cands}, &NobodyError{Msg: msg, Candidates: cands}
+		nobody := &NobodyError{Msg: msg, Candidates: cands}
+		for _, cd := range cands {
+			if !cd.until.IsZero() && (nobody.Until.IsZero() || cd.until.Before(nobody.Until)) {
+				nobody.Until = cd.until
+			}
+		}
+		return Pick{Candidates: cands}, nobody
 	}
 	win := cands[0]
 	keys := sortedKeys(win.Parts)

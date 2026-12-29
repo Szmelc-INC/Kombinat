@@ -60,6 +60,17 @@ func (f *Fleet) resolve(s Spec, source string) Agent {
 	}
 	script := filepath.Join(f.adaptersDir(), s.Driver+".sh")
 	a.Command = []string{script, "--access", s.Access}
+	if s.Access == "look" {
+		if s.looksAtWeb() {
+			a.Command = append(a.Command, "--web")
+		}
+		for _, d := range s.ReadDirs {
+			a.Command = append(a.Command, "--folder", d)
+			if why := readDirProblem(d); why != "" && a.Found {
+				a.Found, a.Missing = false, why
+			}
+		}
+	}
 	if s.Model != "" {
 		a.Command = append(a.Command, "--model", s.Model)
 	}
@@ -138,6 +149,9 @@ func (f *Fleet) moduleAgents(m string) ([]Spec, error) {
 	for i := range specs {
 		if specs[i].Access == "full" {
 			return nil, fmt.Errorf("%s: a module may not ship a full-access agent", specs[i].Name)
+		}
+		if len(specs[i].ReadDirs) > 0 {
+			return nil, fmt.Errorf("%s: a module may not open folders to an agent (read_dirs)", specs[i].Name)
 		}
 		if err := specs[i].normalize(); err != nil {
 			return nil, err
@@ -242,7 +256,7 @@ func (f *Fleet) readDiscovered() ([]Spec, error) {
 	}
 	kept := specs[:0]
 	for _, s := range specs {
-		if s.normalize() == nil {
+		if len(s.ReadDirs) == 0 && s.normalize() == nil {
 			s.defaultSharing()
 			kept = append(kept, s)
 		}

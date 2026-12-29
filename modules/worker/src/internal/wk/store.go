@@ -53,6 +53,15 @@ type Job struct {
 	Truncated   bool   `json:"output_truncated,omitempty"`
 	Error       string `json:"error,omitempty"`
 	StderrTail  string `json:"stderr_tail,omitempty"`
+	// Limit says that a usage limit of the agent's service ended the last run:
+	// LimitUntil is when it resets and LimitModel the one model it is for, when
+	// the program said so. NotBefore holds a queued job back until then, and
+	// LimitTries counts how often that happened.
+	Limit      bool   `json:"limit,omitempty"`
+	LimitUntil string `json:"limit_until,omitempty"`
+	LimitModel string `json:"limit_model,omitempty"`
+	LimitTries int    `json:"limit_tries,omitempty"`
+	NotBefore  string `json:"not_before,omitempty"`
 	// CancelBy is set while a running job waits for its worker to stop it.
 	CancelBy     string   `json:"cancel_requested_by,omitempty"`
 	CancelReason string   `json:"cancel_reason,omitempty"`

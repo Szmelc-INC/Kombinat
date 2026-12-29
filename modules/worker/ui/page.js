@@ -29,6 +29,7 @@ export default async function mount(root, ctx) {
   let seq = 0;
   let filter = 'all';
   let limit = PAGE;
+  let talks = false; // whether the turns of conversations are listed too
   let reg = null; // the agents and directories a job may name
   let answer = { of: '', text: null }; // the last answer read, by job and hash
   let draft = { agent: '', prompt: '', title: '' }; // survives a closed dialog
@@ -63,14 +64,15 @@ export default async function mount(root, ctx) {
     const mine = ++seq;
     const args = ['list', '--limit', limit];
     if (filter !== 'all') args.push('--state', filter);
+    if (!talks) args.push('--no-talks');
     const [st, jobs, doc] = await Promise.all([cli(['status']), cli(args), open === null ? null : cli(['show', open]).catch(() => null)]);
     const text = doc ? await read(doc) : null;
     if (!alive || mine !== seq) return;
     if (!doc) open = null;
     const wait = st.waiting.find((x) => x.id === open)?.code;
-    put(tabs, [st.jobs, filter], () => drawTabs(st.jobs));
+    put(tabs, [st.jobs, st.talks, filter, talks], () => drawTabs(st));
     put(notes, [st.jobs.pending_approval, st.jobs.queued > 0 && st.workers.length === 0], () => drawNotes(st));
-    put(list, [jobs, filter, limit, open], () => drawList(jobs));
+    put(list, [jobs, filter, limit, open, talks], () => drawList(jobs));
     put(agents, [reg, st.running, st.waiting], () => drawAgents(st));
     put(details, [doc, text, wait], () => drawJob(doc, text, wait));
     tick();
@@ -140,14 +142,22 @@ export default async function mount(root, ctx) {
 
   // --- Top and left: filters, what needs the human, jobs, agents.
 
-  function drawTabs(counts) {
-    const all = STATES.reduce((n, s) => n + counts[s], 0);
-    return ['all', ...STATES].map((s) => h('button.btn.wk-tab', { type: 'button', 'data-k': s, 'aria-pressed': String(s === filter),
+  function drawTabs(st) {
+    const sum = (counts) => STATES.reduce((n, s) => n + counts[s], 0);
+    const counts = Object.fromEntries(STATES.map((s) => [s, st.jobs[s] - (talks ? 0 : st.talks[s])]));
+    const all = sum(counts);
+    const also = (talks || sum(st.talks) > 0) && h('button.btn.wk-tab', { type: 'button', 'data-k': 'talks', 'aria-pressed': String(talks),
+      onclick: () => {
+        talks = !talks;
+        limit = PAGE;
+        load().catch((err) => toast(err.message, true));
+      } }, t('ui.talks'), h('span.mute', {}, String(sum(st.talks))));
+    return [...['all', ...STATES].map((s) => h('button.btn.wk-tab', { type: 'button', 'data-k': s, 'aria-pressed': String(s === filter),
       onclick: () => {
         filter = s;
         limit = PAGE;
         load().catch((err) => toast(err.message, true));
-      } }, t('ui.state.' + s), h('span.mute', {}, String(s === 'all' ? all : counts[s]))));
+      } }, t('ui.state.' + s), h('span.mute', {}, String(s === 'all' ? all : counts[s])))), also];
   }
 
   const toApprovals = () => h('a.btn', { href: '#/m/approvals', 'data-k': 'approvals' }, t('ui.approvals'));
@@ -163,7 +173,7 @@ export default async function mount(root, ctx) {
   function drawList(jobs) {
     const more = jobs.length >= limit;
     return panel(`${t('ui.jobs')}: ${jobs.length}${more ? '+' : ''}`, jobs.length === 0
-      ? h('p.empty', {}, t(filter === 'all' ? 'ui.empty.all' : 'ui.empty'))
+      ? h('p.empty', {}, t(filter === 'all' && talks ? 'ui.empty.all' : 'ui.empty'))
       : h('ul.rows', {}, jobs.map((j) => h('li', {},
         h('button.btn.ghost.wk-row', { type: 'button', 'data-k': 'job' + j.id, 'aria-current': j.id === open ? 'true' : null, onclick: pick(j.id) }, j.title || `#${j.id}`),
         h('div.inline.wk-meta', {}, status(MARKS[j.state] ?? 'idle', t('ui.state.' + j.state)), h('span.act', {}, j.agent),
@@ -193,7 +203,8 @@ export default async function mount(root, ctx) {
   }
 
   // power says what an agent can do: its tier, full access, and whether each job waits.
-  const power = (a) => [t(a.access === 'full' ? 'ui.access.full' : 'ui.tier.' + a.tier), a.gated && t('ui.gated')].filter(Boolean).join(', ');
+  const ACCESS = { full: 'ui.access.full', look: 'ui.access.look' };
+  const power = (a) => [t(ACCESS[a.access] ?? 'ui.tier.' + a.tier), a.gated && t('ui.gated')].filter(Boolean).join(', ');
 
   // --- Right: one job.
 
@@ -232,12 +243,17 @@ export default async function mount(root, ctx) {
   function explain(j, wait) {
     const p = (...kids) => h('p', {}, ...kids);
     if (j.state === 'pending_approval') return h('div.well.wk-note', {}, p(t('ui.now.approval', { n: j.approval ?? '–' })), toApprovals());
+    if (j.state === 'queued' && wait === 'usage') return p(t('ui.now.usage', { time: short(j.not_before) }));
     if (j.state === 'queued') return p(t('ui.now.' + (wait ?? 'next')));
     if (j.state === 'running') {
       if (j.cancel_requested_by) return p(t('ui.now.stopping'));
       return p(t('ui.now.running'), ' ', clock(j.started_at), j.timeout_seconds > 0 && `. ${t('ui.now.limit', { time: span(j.timeout_seconds * 1000) })}`);
     }
     if (!j.error) return null;
+    if (j.limit) {
+      return h('div.well.wk-note', {}, p(t('ui.error.limit')), j.limit_until && p(t('ui.limit.until', { time: short(j.limit_until) })),
+        p(t(j.requested_by === 'module:dispatcher' ? 'ui.limit.dispatcher' : 'ui.limit.retry')), h('p.small.mute.wk-text', {}, j.error));
+    }
     const plain = ERRORS.find(([re]) => re.test(j.error))?.[1];
     return h('div.well.wk-note', {}, plain && p(t('ui.error.' + plain)), h('p.small.mute.wk-text', {}, j.error));
   }
@@ -300,6 +316,7 @@ export default async function mount(root, ctx) {
     // where offers the directories the worker named, or says why there are none.
     function where(a) {
       const note = (key) => h('p.small.mute', {}, t(key));
+      if (a.access === 'look') return [note('ui.dir.look')];
       if (a.access !== 'full') return [note('ui.dir.read')];
       const w = reg.workdir;
       if (w.roots.length === 0) return [note('ui.dir.none')];

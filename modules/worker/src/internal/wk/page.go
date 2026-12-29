@@ -31,6 +31,9 @@ type offeredAgent struct {
 	SharesPrompts *bool `json:"shares_prompts,omitempty"`
 }
 
+// talk reports whether a job is a turn of a conversation, by who asked for it.
+func (w *Worker) talk(j *Job) bool { return slices.Contains(w.Cfg.Page.Talks, j.RequestedBy) }
+
 type offeredDirs struct {
 	Roots   []string `json:"roots"`
 	Allowed bool     `json:"allowed"` // this caller may choose one (workdir.actors)

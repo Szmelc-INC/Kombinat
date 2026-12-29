@@ -444,6 +444,9 @@ func countRunning(d *storeDoc) counts {
 // waitReason says why a queued job cannot start now, as a code and a
 // sentence; an empty code means it can.
 func (w *Worker) waitReason(j *Job, c counts) (code, reason string) {
+	if j.heldBack(time.Now()) {
+		return "usage", j.heldReason()
+	}
 	l := w.Cfg.Limits
 	if c.total >= l.MaxParallel {
 		return "slots", fmt.Sprintf("all %d slots are busy (limits.max_parallel)", l.MaxParallel)
@@ -496,6 +499,7 @@ func (w *Worker) claim() (*claimed, error) {
 				continue
 			}
 			j.State, j.Worker, j.Started = StateRunning, w.Name, now()
+			j.Limit, j.LimitUntil, j.LimitModel, j.NotBefore, j.Error = false, "", "", "", ""
 			c = &claimed{job: *j}
 			a, ok := j.snapshot(), true
 			if len(j.Command) == 0 { // queued before snapshots: the worker's own list
@@ -550,6 +554,7 @@ type result struct {
 	stderr    string
 	err       string
 	cancelled string
+	limit     *limitHit // a usage limit ended the run
 }
 
 // finish records a result; a job this worker no longer owns (failed as
@@ -570,10 +575,13 @@ func (w *Worker) finish(id int64, r result) {
 			x.State, x.Error = StateCancelled, r.cancelled
 		case r.err != "":
 			x.State, x.Error = StateFailed, r.err
+			if r.limit != nil {
+				w.limited(x, r.limit, time.Now())
+			}
 		default:
 			x.State = StateDone
 		}
-		if r.output != "" {
+		if r.output != "" && r.limit == nil { // a limit's line is the error, not an answer
 			out := w.Cfg.Scrub(r.output)
 			if err := os.WriteFile(w.Store.outFile(id), []byte(out), 0o600); err != nil {
 				x.State, x.Error = StateFailed, "storing the answer: "+err.Error()
@@ -602,7 +610,19 @@ func (w *Worker) finish(id int64, r result) {
 		extra["output_sha256"] = j.OutputSHA
 		extra["output_truncated"] = j.Truncated
 	}
+	if j.Limit {
+		extra["limit"] = true
+		for k, v := range map[string]string{"limit_until": j.LimitUntil, "limit_model": j.LimitModel, "not_before": j.NotBefore} {
+			if v != "" {
+				extra[k] = v
+			}
+		}
+	}
 	switch j.State {
+	case StateQueued:
+		extra["error"] = j.Error
+		w.emit("limited", &j, fmt.Sprintf("job %d: a usage limit stopped agent %s, it starts again after %s: %s", j.ID, j.Agent, j.NotBefore, j.Error), extra)
+		w.syncTask(&j, StateQueued)
 	case StateDone:
 		w.emit("done", &j, fmt.Sprintf("job %d: agent %s answered (%d bytes, %d ms)", j.ID, j.Agent, j.OutputBytes, j.WallMS), extra)
 		w.syncTask(&j, StateDone)
@@ -613,7 +633,11 @@ func (w *Worker) finish(id int64, r result) {
 	default:
 		extra["error"] = j.Error
 		w.emit("failed", &j, fmt.Sprintf("job %d: agent %s failed: %s", j.ID, j.Agent, j.Error), extra)
-		w.syncTask(&j, StateFailed)
+		if j.Limit && j.RequestedBy == "module:dispatcher" {
+			w.syncTask(&j, "planned") // the dispatcher sends it again
+		} else {
+			w.syncTask(&j, StateFailed)
+		}
 	}
 }
 
