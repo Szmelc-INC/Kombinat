@@ -10,6 +10,7 @@ fail() {
   exit 1
 }
 keys() { jq -r 'keys[]' "$here/locales/$1.json"; }
+polish=$(keys pl) # not "keys pl | grep -q": grep leaves at the first match, and with pipefail a jq still writing fails the line
 diff <(keys en) <(keys pl) >/dev/null || fail "en.json and pl.json hold different keys"
 # whole keys in the page, then the ones it builds from a value
 want=$(
@@ -20,7 +21,7 @@ want=$(
 )
 [[ $(wc -l <<<"$want") -gt 50 ]] || fail "no texts found in the page"
 while read -r k; do
-  keys pl | grep -qxF "module.proposals.$k" || fail "no text for $k"
+  grep -qxF "module.proposals.$k" <<<"$polish" || fail "no text for $k"
 done <<<"$want"
 # and no text that nothing asks for
 while read -r k; do
@@ -28,7 +29,7 @@ while read -r k; do
 done < <(keys en | grep -F '.ui.')
 # every category of the default config has a name in both languages, and the page knows it
 while read -r c; do
-  keys pl | grep -qxF "module.proposals.category.$c" || fail "no text for the category $c"
+  grep -qxF "module.proposals.category.$c" <<<"$polish" || fail "no text for the category $c"
   grep -E '^const CATEGORIES' "$page" | grep -qF "'$c'" || fail "the page does not know the category $c"
 done < <(sed -n '/^\[\[categories\]\]/,/^name/s/^name = "\(.*\)"/\1/p' "$here/config.default.toml")
 if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write' "$page"; then fail "the page writes HTML"; fi
