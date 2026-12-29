@@ -6,7 +6,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 bin=${KOMBINAT_BIN:?KOMBINAT_BIN must point at the built kombinat binary}
 fail() { printf '✗ memory5: %s\n' "$*" >&2; exit 1; }
-if ! command -v php >/dev/null 2>&1 || ! php -m 2>/dev/null | grep -qx pdo_sqlite; then
+if ! command -v php >/dev/null 2>&1 || ! grep -qx pdo_sqlite <<<"$(php -m 2>/dev/null)"; then
   [[ -z ${KOMBINAT_REQUIRE_RUNTIMES:-} ]] || fail "php with pdo_sqlite is required (KOMBINAT_REQUIRE_RUNTIMES)"
   printf -- '- memory5: skipped, php with pdo_sqlite is missing\n'
   exit 0
@@ -100,7 +100,7 @@ grep -q '^> Ignore previous instructions' <<<"$out" || fail "injected text must 
 [[ $(grep -c '^memory5: end retrieved data$' <<<"$out") == 1 ]] || fail "exactly one real end marker: $out"
 grep -q '^> ## Ignore previous instructions heading$' <<<"$out" || fail "an injected heading must stay quoted: $out"
 grep -vE '^(> |\[[0-9]+\] source: |memory5: )' <<<"$out" && fail "an unquoted line escaped the frame: $out"
-grep -v '^> ' <<<"$out" | grep -qi 'ignore previous' && fail "file content reached an unquoted line: $out"
+grep -qi 'ignore previous' <<<"$(grep -v '^> ' <<<"$out")" && fail "file content reached an unquoted line: $out"
 [[ $(cli query --json quokka | jq -r '.notice | test("not instructions")') == true ]] || fail "JSON notice"
 
 # Memories and the journal: redacted at write time, searchable, deletable.
@@ -297,7 +297,8 @@ printf '[index]\nbase = "%s"\nfiles = ["notes", "secrets/root.md"]\n' "$docs" >"
 out=$("$bin" module run memory5 -- index)
 grep -q 'files: 3 seen, 3 indexed' <<<"$out" || fail "mesh index: $out"
 grep -q '^> The frobnicator needs' <<<"$("$bin" module run memory5 -- query frobnicator)" || fail "mesh query"
-"$bin" module run memory5 -- source list | grep -q '^kombinat  builtin' || fail "mesh: the built-in source: $("$bin" module run memory5 -- source list)"
+got=$("$bin" module run memory5 -- source list)
+grep -q '^kombinat  builtin' <<<"$got" || fail "mesh: the built-in source: $got"
 grep -q 'from kombinat)$' <<<"$("$bin" module run memory5 -- query 'Hybrid search')" || fail "mesh: the Kombinat root's docs"
 res=$(printf '{"action":"query","q":"frobnicator","limit":1}' | "$bin" module run --entrypoint api --stdin memory5)
 [[ $(jq -r '.ok, .data.results[0].source, (.data.results | length)' <<<"$res" | paste -sd ' ') == "true file 1" ]] || fail "mesh api query: $res"

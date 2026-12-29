@@ -106,7 +106,8 @@ serve
 approvals request exec "Old one" "echo old"
 quiet 0
 [[ ! -e $wlog ]] || fail "without the worker grant nothing may run"
-"$bin" module run notifications status | grep -qxF 'following: off (not granted: worker, events.read)' || fail "status without grants"
+got=$("$bin" module run notifications status)
+grep -qxF 'following: off (not granted: worker, events.read)' <<<"$got" || fail "status without grants"
 unserve
 
 # First start with the grants: nothing old.
@@ -114,7 +115,8 @@ core '"notifications:*"'
 serve
 following
 quiet 0
-"$bin" module run notifications status | grep -qxF 'following: approvals.request' || fail "status with grants"
+got=$("$bin" module run notifications status)
+grep -qxF 'following: approvals.request' <<<"$got" || fail "status with grants"
 
 # One waiting request, one message; the title and the detail stay in the log. A read request is approved by policy.
 approvals request read "Policy SECRET" "cat SECRET"
@@ -194,6 +196,7 @@ if toast 2>/dev/null || toast --bad x 2>/dev/null; then fail "usage errors must 
 [[ ! -e $root/pwned ]] || fail "a text ran as a command"
 # As the notifier in config the wrapper needs no full path.
 printf '[module.notifier]\ncommand = "sh src/toast-wsl.sh"\n' >"$root/config/notifications.local.toml"
-"$bin" module run notifications send "done" "From config" "body" | grep -qxF 'desktop: sent' || fail "the wrapper as notifier"
+got=$("$bin" module run notifications send "done" "From config" "body")
+grep -qxF 'desktop: sent' <<<"$got" || fail "the wrapper as notifier"
 [[ $(cat "$stubs/ps.stdin") == $'silent|\nKombinat: From config|\nbody|' ]] || fail "the wrapper got: $(cat "$stubs/ps.stdin")"
 printf '✓ notifications: following the log and the toast wrapper passed\n'
