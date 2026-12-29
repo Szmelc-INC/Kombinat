@@ -1,0 +1,32 @@
+# Work files — exhaustive defaults.
+# Every key the code reads appears here (`AGENTS.md`: no hidden state); runtime values come from the core config store.
+enabled = false
+
+[sweep]
+# integer 1-3650, default 7 — files below a marker older than this many days are deleted; a marker's own
+# line days=N wins for its directory.
+days = 7
+# boolean, default false — true: every sweep, the scheduled one too, only lists what is due and deletes nothing.
+dry_run = false
+
+[scan]
+# array of clean absolute paths, default [] — directories searched for markers on every sweep and list, besides
+# the directories `mark` remembered. A git repository, a protected path, a directory named .git or secrets and
+# a symbolic link are not entered.
+roots = []
+# integer 1-20, default 6 — how deep below each root a marker is looked for.
+max_depth = 6
+# string, default ".kombinat-workfiles" — the file name that marks a directory as work files (a hidden name).
+marker = ".kombinat-workfiles"
+
+[protect]
+# array of clean absolute paths, default [] — never marked, never entered, never swept; case is ignored.
+# The home directory, the Kombinat root and every git repository are refused without being listed here.
+paths = []
+# array of file name patterns, default [] — files never deleted, on top of *.blend and *.blend[0-9]*, which
+# are always kept.
+patterns = []
+
+[log]
+# integer 100-1000000, default 20000 — lines kept in the removal log (KOMBINAT_DATA/removed.log).
+keep_lines = 20000

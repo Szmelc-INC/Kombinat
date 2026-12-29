@@ -46,6 +46,7 @@
 - `tasks.sync` (boolean, default `true`) — move a job's task in the tasks module.
 - `redact.patterns` (array of RE2 patterns, default `[]`) — extra text redacted from answers.
 - `fleet.module` (string, default `fleet`) — the module asked for an agent when a job is queued; `""` = only the `agents` list.
+- `prompt.rules` (string, default `""`) — text added after the prompt of every job of a write or exec agent, except a turn that continues a job, under the line `--- rules of this computer ---`; the approval shows it. At most 4000 bytes, and the prompt with it must fit `queue.prompt_max_bytes`. Use it for the computer's standing rules, for example where agents keep work files (the `workfiles` module).
 - `sessions.module` (string, default `sessions`) — the module asked whether a conversation is open before `--resume` and before such a job starts; no answer refuses; `""` = nobody is asked.
 - `workdir.roots` (array of clean absolute paths, default `[]`, which turns `--dir` off) — directories under which a full-access agent may work.
 - `workdir.actors` (array of actor names, default `["cli", "web", "tui"]`) — the actors that may choose a directory; a run by hand without the core counts as the human.

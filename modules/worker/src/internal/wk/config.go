@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Tiers in order of power.
@@ -79,6 +80,9 @@ type Config struct {
 	Sessions struct {
 		Module string `json:"module"`
 	} `json:"sessions"`
+	Prompt struct {
+		Rules string `json:"rules"`
+	} `json:"prompt"`
 	Workdir struct {
 		Roots  []string `json:"roots"`
 		Actors []string `json:"actors"`
@@ -180,6 +184,9 @@ func (c *Config) check() error {
 	}
 	if c.Fleet.Module != "" && !nameRe.MatchString(c.Fleet.Module) {
 		return bad("fleet.module", "%q must be a module name or \"\"", c.Fleet.Module)
+	}
+	if len(c.Prompt.Rules) > 4000 || !utf8.ValidString(c.Prompt.Rules) || strings.ContainsRune(c.Prompt.Rules, 0) {
+		return bad("prompt.rules", "must be UTF-8 text without NUL bytes of at most 4000 bytes")
 	}
 	if c.Sessions.Module != "" && !nameRe.MatchString(c.Sessions.Module) {
 		return bad("sessions.module", "%q must be a module name or \"\"", c.Sessions.Module)

@@ -56,6 +56,22 @@ expect 4 sa retry 2
 expect 3 sa retry 9
 expect 0 sa --json status
 [[ $(jq -c '[.waiting[] | [.id, .code]]' <<<"$out") == '[[2,"nobody"]]' ]] || fail "why a job waits: $out"
+# the computer's rules follow the prompt of an agent that can write, not of one that only reads
+mkdir -p "$root/sr"
+ruled='{"agents": [{"name": "echo", "command": ["cat"], "tier": "read"}, {"name": "scribe", "command": ["cat"], "tier": "write"}], "prompt": {"rules": "Keep work files in _work."}, "queue": {"prompt_max_bytes": 80}}'
+sr() { KOMBINAT_DATA="$root/sr" KOMBINAT_CONFIG=$ruled "$root/wk" "$@"; }
+expect 0 sr enqueue scribe --prompt 'draw it'
+expect 0 sr enqueue echo --prompt 'draw it'
+expect 2 sr enqueue scribe --prompt "$(printf 'x%.0s' {1..60})"
+[[ $err == *"prompt.rules"* ]] || fail "a prompt too long with the rules must say so: $err"
+expect 0 sr run --once
+expect 0 sr output 1
+[[ $out == $'draw it\n\n--- rules of this computer ---\nKeep work files in _work.' ]] || fail "rules for a writer: $out"
+expect 0 sr --json show 1
+[[ $(jq -r .title <<<"$out") == "draw it" ]] || fail "the rules must not change the title: $out"
+expect 0 sr output 2
+[[ $out == "draw it" ]] || fail "no rules for a reader: $out"
+expect 5 env KOMBINAT_CONFIG="{\"prompt\": {\"rules\": \"$(printf 'r%.0s' {1..4001})\"}}" KOMBINAT_DATA="$root/sr" "$root/wk" list
 expect 0 sa run --once
 expect 0 sa output 2
 [[ $out == "hello api_key=[redacted]" ]] || fail "retried answer: $out"
@@ -69,7 +85,7 @@ expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$r
 mkdir -p "$root/modules" "$root/config"
 for m in worker tasks approvals; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show worker)
-for k in limits run queue gate tasks redact fleet workdir tools agents; do
+for k in limits run queue gate tasks redact fleet sessions prompt workdir tools agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/wk" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 cat >"$root/config/worker.toml" <<'EOF'

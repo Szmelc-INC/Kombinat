@@ -1,0 +1,4 @@
+{
+  "module.workfiles.title": "Work files",
+  "module.workfiles.description": "Deletes agents' screenshots, previews and debug dumps after some days, only in directories they marked."
+}
