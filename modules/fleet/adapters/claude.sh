@@ -69,7 +69,9 @@ elif [[ $access == look ]]; then
   fi
   args+=(--tools "$(IFS=, && printf '%s' "${tools[*]}")")
 else
-  args+=(--tools "")
+  # Without tools, @file in a prompt would still attach any file of the disk:
+  # --restricted closes that too.
+  args+=(--restricted --tools "")
   if [[ -n $mcp ]]; then
     # Print mode has nobody to ask: without this every call is refused.
     need jq
