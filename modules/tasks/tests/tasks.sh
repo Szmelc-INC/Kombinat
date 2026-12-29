@@ -248,6 +248,7 @@ while read -r k; do
 done < <(grep -oE "[^a-zA-Z.]t\('[a-z.]+[a-z]'" "$here/ui/page.js" | sed "s/.*t('//; s/'$//" | sort -u)
 [[ $(grep -c 'ctx\.call(' "$here/ui/page.js") == 1 ]] || fail "the page calls another module in one place"
 grep -qF "ctx.call('dispatcher', '--json', ...args)" "$here/ui/page.js" || fail "the page calls the dispatcher only"
+grep -qF "'--hint', web.checked ? 'research' : 'write'" "$here/ui/page.js" || fail "only the box lets an agent search"
 
 # Disabled: the route answers 404, the CLI refuses, the data stays.
 api POST /api/modules/tasks/disable '{}'

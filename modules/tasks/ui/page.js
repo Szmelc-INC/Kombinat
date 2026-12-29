@@ -155,11 +155,12 @@ export default async function mount(root, ctx) {
     }
     const was = dirty;
     const text = h('textarea', { required: true, rows: 10, value: order(task), 'aria-label': t('give.text') });
+    const web = h('input', { type: 'checkbox' });
     const close = () => { slot.replaceChildren(); give.hidden = false; dirty = was; };
     dirty = true; // a live reload must not take the text away
     give.hidden = true;
     slot.replaceChildren(h('form.form.well', { onsubmit: guarded(async () => {
-      const made = await dispatcher('enqueue', 'auto', '--stdin', '--title', clip(task.title, 200), '--task', String(task.id), { stdin: text.value });
+      const made = await dispatcher('enqueue', 'auto', '--stdin', '--title', clip(task.title, 200), '--task', String(task.id), '--hint', web.checked ? 'research' : 'write', { stdin: text.value });
       dirty = false;
       if (made.status === 'failed') throw new Error(made.reason || t('status.failed'));
       if (made.job) {
@@ -168,7 +169,7 @@ export default async function mount(root, ctx) {
       }
       await load();
       toast(t('give.waits', { why: made.reason ?? '' }));
-    }) }, h('label', {}, t('give.text'), text), h('p.small.mute', {}, t('give.help')),
+    }) }, h('label', {}, t('give.text'), text), h('div.inline', {}, h('label.inline', {}, web, t('give.web'))), h('p.small.mute', {}, t('give.help')),
     h('div.inline', {}, h('button.btn.primary', { type: 'submit' }, t('give.send')), h('button.btn', { type: 'button', onclick: close }, t('give.cancel')))));
     text.focus();
     text.setSelectionRange(0, 0);
