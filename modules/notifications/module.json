@@ -1,7 +1,7 @@
 {
   "name": "notifications",
   "display_name": "Notifications",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Tells the human what happened: desktop notifications at five levels, at most one sound per interval, a mute switch, optional speech, a sound pack fetcher and a follower of the event log for what waits for a stamp; every notification is an event.",
   "depends": [],
   "provides": {

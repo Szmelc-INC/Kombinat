@@ -1,5 +1,5 @@
 # Web interface
-> The Kombinat panel in a browser: what waits for the human and what works now, every module with its lifecycle and a run form, the live event log, the merged config, and the pages modules bring. Version 0.7.0; entrypoints: cli, ui.
+> The Kombinat panel in a browser: what waits for the human and what works now, every module with its lifecycle and a run form, the live event log, the merged config, and the pages modules bring. Version 0.7.1; entrypoints: cli, ui.
 
 ## How it works
 - One Go process (`src/ui/main.go`, standard library only) serves embedded static files on `127.0.0.1:server.port` and talks to the core only through its HTTP API. It needs `KOMBINAT_ROOT`; on every call it reads the core's live port from `var/run/api.json` and its token from `secrets/token-web`, else `secrets/api_token`. With `token-web` the event log names the actor `web`.

@@ -1,5 +1,5 @@
 # Approvals
-> Work that wants to read, write or run something asks here; the human approves or rejects it with a reason, every stamp is kept, and one approval is good for one piece of work. Version 0.2.0; entrypoints: api, cli.
+> Work that wants to read, write or run something asks here; the human approves or rejects it with a reason, every stamp is kept, and one approval is good for one piece of work. Version 0.2.1; entrypoints: api, cli.
 
 ## How it works
 - Model: a request has `id`, `tier` (`read`, `write` or `exec`), `title` (one line), `detail` (the exact command, prompt or diff to approve), `subject` (an optional reference such as `task/12`), `requester`, `digest`, `state`, `valid_until`, `created_at` and `updated_at`. A stamp has `verdict`, `by`, `actor`, `user`, `reason` and `created_at`: `by` is a label, `actor` is who the core says ran it (`local` for a run by hand without the core, empty for stamps from before 0.2.0), `user` is the end user a module stamped for, such as a Discord user id (empty when none was given; the module in `actor` vouches for it).

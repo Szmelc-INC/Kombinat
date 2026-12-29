@@ -1,5 +1,5 @@
 # Notifications
-> Tells the human what happened: a desktop notification at one of five levels, at most one sound (or spoken line) per interval, a mute switch, a sound pack fetcher, and one event for every notification, whichever channels are available. With two more grants it also follows the event log and says when a request waits for a stamp. Version 0.3.0; entrypoints: cli, worker.
+> Tells the human what happened: a desktop notification at one of five levels, at most one sound (or spoken line) per interval, a mute switch, a sound pack fetcher, and one event for every notification, whichever channels are available. With two more grants it also follows the event log and says when a request waits for a stamp. Version 0.3.1; entrypoints: cli, worker.
 
 ## How it works
 - Input: `send LEVEL TITLE [BODY]` on the CLI entrypoint `src/cli.sh` (POSIX shell). Levels: `info` (the log only), `attention` (the human must decide something), `done` (long work completed), `error` (work hit a failure or a blocker), `elevated` (the next step runs a command with raised privileges; the body carries that exact command). `BODY` `-` reads the body from stdin. Titles become one line without control characters, at most 200 bytes; bodies keep newlines and tabs, at most 2000 bytes.

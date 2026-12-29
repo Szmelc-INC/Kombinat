@@ -42,7 +42,7 @@ export function waiting(got, since, opened = []) {
   const old = (key) => opened.includes(key);
   const cards = [
     rows('approvals').map((r) => ({ kind: 'approval', key: `approval:${r.id}`, title: r.title, note: r.requester, at: r.created_at, href: page('approvals') })),
-    rows('assistant').filter((c) => c.waiting > 0).map((c) => ({ kind: 'action', key: `talk:${c.conversation}`, title: c.last, note: t('home.actions', { n: c.waiting }), at: c.updated_at, href: page('assistant') })),
+    rows('assistant').filter((c) => c.waiting > 0).map((c) => ({ kind: 'action', key: `talk:${c.conversation}`, title: c.last, note: t('home.actions', { n: c.waiting }), at: c.updated_at, href: page('assistant', encodeURIComponent(c.conversation)) })),
     // A step that waits for a stamp stands among the approvals already.
     rows('workflows').flatMap((r) => (r.waits ?? []).filter((w) => w.what !== 'draft' && !(w.what === 'stamp' && got.approvals))
       .map((w) => ({ kind: 'step', key: `run:${r.id}:${w.step ?? ''}`, title: w.title || r.title, note: w.title ? r.title : '', at: r.changed_at, href: page('workflows') }))),
@@ -69,7 +69,7 @@ export function working(got) {
   return [
     ...rows('workflows').filter((r) => r.status === 'running' && !(r.waits ?? []).length)
       .map((r) => ({ key: `run:${r.id}`, state: 'working', kind: 'step', title: r.title, note: t('home.steps', { done: r.done, total: r.total }), at: r.started_at, href: page('workflows') })),
-    ...rows('assistant').filter((c) => c.pending).map((c) => ({ key: `talk:${c.conversation}`, state: 'working', kind: 'assistant', title: c.last, note: '', at: c.updated_at, href: page('assistant') })),
+    ...rows('assistant').filter((c) => c.pending).map((c) => ({ key: `talk:${c.conversation}`, state: 'working', kind: 'assistant', title: c.last, note: '', at: c.updated_at, href: page('assistant', encodeURIComponent(c.conversation)) })),
     ...rows('worker').filter((j) => ['running', 'queued'].includes(j.state) && !told.includes(j.requested_by))
       .map((j) => ({ key: `job:${j.id}`, state: j.state === 'running' ? 'working' : 'idle', kind: j.state === 'running' ? 'job' : 'queued', title: j.title, note: j.agent, at: j.started_at ?? j.created_at, href: page('worker', j.id) })),
     ...rows('dispatcher').filter((d) => d.status === 'waiting').map((d) => ({ key: `dispatch:${d.id}`, state: 'idle', kind: 'noagent', title: d.title, note: d.reason, at: d.created_at, href: page('worker') })),
