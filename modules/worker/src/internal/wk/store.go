@@ -40,6 +40,11 @@ type Job struct {
 	RequestedBy string `json:"requested_by"`
 	Approval    int64  `json:"approval,omitempty"`
 	Digest      string `json:"digest,omitempty"`
+	// CoveredBy is the approval of an earlier job of the same conversation this
+	// job runs under; StampUntil is until when that approval covers more of
+	// them (gate.conversation_minutes).
+	CoveredBy   int64  `json:"covered_by,omitempty"`
+	StampUntil  string `json:"stamp_until,omitempty"`
 	PromptBytes int    `json:"prompt_bytes"`
 	Worker      string `json:"worker,omitempty"`
 	Created     string `json:"created_at"`
@@ -96,6 +101,9 @@ func (j *Job) snapshotPayload(p map[string]any) map[string]any {
 	}
 	if j.Continues != 0 {
 		p["continues"] = j.Continues
+	}
+	if j.CoveredBy != 0 {
+		p["covered_by"] = j.CoveredBy
 	}
 	return p
 }

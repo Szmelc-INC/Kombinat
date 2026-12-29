@@ -462,6 +462,10 @@ func (c *cli) show(args []string) error {
 		if j.Approval != 0 {
 			line("approval", strconv.FormatInt(j.Approval, 10))
 		}
+		if j.CoveredBy != 0 {
+			line("covered by", fmt.Sprintf("approval %d of this conversation", j.CoveredBy))
+		}
+		line("stamp until", j.StampUntil)
 		line("requested by", j.RequestedBy)
 		line("priority", strconv.Itoa(j.Priority))
 		line("worker", j.Worker)

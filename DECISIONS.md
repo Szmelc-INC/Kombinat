@@ -415,3 +415,8 @@ Every deviation from `AGENTS.md`, `docs/CONVENTIONS.md` or a `PROMPTS/` brief â€
 - Context: as Home (82) the space made a day with one or two plain works look more complicated than it was, and the human asked for the stage of solids back there.
 - Decision: Home and the page of a plain work are again those of 81. A work with several steps or several agents opens as the space, now with its steps as islands. A step that waits names the steps before it; for one that has begun the order is read from the hours, as the workflows module does not list it.
 - Consequence: the canvas of the space exists only while such a page is open. How it is drawn stays as in 82.
+
+## 85. One stamp may cover a conversation the human writes in
+- Context: a message in the panel to a full-access agent waited for a stamp each time, so the human pressed Send and then approved their own words. Stamps given by habit protect nothing.
+- Decision: `gate.conversation_minutes` in the worker, 0 by default. Above 0, an approval that was claimed for a turn covers the human's own next turns of the same conversation, with the same agent and directory, for that time. It counts from the stamp and is not prolonged by use. Jobs of modules and agents, new conversations and jobs with tools ask each time.
+- Consequence: within that time the agent acts on a message without a second look, in every folder it can reach; who wants that look keeps 0. `covered_by` on the job and its event names the stamp.
