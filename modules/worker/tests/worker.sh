@@ -393,7 +393,7 @@ expect 0 run --json enqueue reader --prompt hi
 rid=$(jq -r .id <<<"$out")
 [[ $(jq -r '"\(.state):\(.tier):\(.tools):\(.session)"' <<<"$out") == queued:read:null:null ]] || fail "plain job: $out"
 ran "$rid"
-[[ $out == *'|-p|--strict-mcp-config|--no-session-persistence|--tools||' ]] || fail "plain job ran as: $out"
+[[ $out == *'|-p|--strict-mcp-config|--no-session-persistence|--restricted|--tools||' ]] || fail "plain job ran as: $out"
 expect 2 run enqueue reader --prompt x --tools nope
 [[ $err == *"configured: cad"* ]] || fail "unknown set: $err"
 expect 2 run enqueue plain --prompt x --tools cad
