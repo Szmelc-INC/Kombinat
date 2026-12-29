@@ -19,6 +19,9 @@ session_hours = 168
 locale = "en"
 # string — theme before the human picks one: "dark", "light" or "signal".
 theme = "dark"
+# string — where the places stand before the human picks: "top" (a row) or "side" (a column on the left, with the pages
+# of first_pages in sight and the rest folded; on a window under 900 px the row).
+nav = "top"
 # integer, 1 to 3600 — seconds between two looks at the event log.
 pulse_seconds = 3
 # integer, 10 to 1000 — events the page keeps and shows.
