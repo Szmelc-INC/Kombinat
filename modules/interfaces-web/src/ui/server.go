@@ -40,6 +40,10 @@ type uiConfig struct {
 		Control      string `json:"control_module"`
 		// First names the module pages whose tabs come first; the rest keep the core's order.
 		First []string `json:"first_pages"`
+		// Advanced names the places kept in the "Advanced" menu: module pages, "modules", "log" and "config".
+		Advanced []string `json:"advanced_pages"`
+		// FailedHours is how long Home shows failed work.
+		FailedHours int `json:"failed_hours"`
 	} `json:"ui"`
 }
 
@@ -263,22 +267,29 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// resumeExport finds the declared export by which a page asks to take up its work when the
+// panel opens; every other page stays unloaded until the human opens it.
+var resumeExport = regexp.MustCompile(`(?m)^export\s+(?:(?:async\s+)?function|const)\s+resume\b`)
+
 // boot answers what the page needs before its first paint: the UI config, the
-// names of modules that ship a page, and what every installed module calls
+// names of modules that ship a page and of those whose page exports resume, and what every installed module calls
 // itself, running or not.
 func (s *server) boot(w http.ResponseWriter, r *http.Request) {
-	pages := []string{}
+	pages, resumes := []string{}, []string{}
 	names := map[string]map[string]string{"en": {}, "pl": {}}
 	entries, _ := os.ReadDir(s.modules)
 	for _, e := range entries {
-		if _, ok := s.inModule(e.Name(), "ui/page.js"); ok {
+		if path, ok := s.inModule(e.Name(), "ui/page.js"); ok {
 			pages = append(pages, e.Name())
+			if b, err := os.ReadFile(path); err == nil && resumeExport.Match(b) {
+				resumes = append(resumes, e.Name())
+			}
 		}
 		for locale, texts := range names {
 			s.nameTexts(e.Name(), locale, texts)
 		}
 	}
-	answer(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"ui": s.cfg.UI, "pages": pages, "names": names}})
+	answer(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"ui": s.cfg.UI, "pages": pages, "resumes": resumes, "names": names}})
 }
 
 // nameTexts adds a module's own title and description in one language; a pack

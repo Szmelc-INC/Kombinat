@@ -31,6 +31,10 @@ mkdir -p "$root/modules/hello" "$root/config"
 cp -R "$here" "$root/modules/interfaces-web"
 cp -R "$here/../hello/." "$root/modules/hello"
 mkdir -p "$root/modules/hello/ui"
+# Every text the panel asks for by a literal key is in both packs.
+while read -r k; do
+  for l in en pl; do jq -e --arg k "module.interfaces-web.$k" 'has($k)' "$here/locales/$l.json" >/dev/null || fail "no text $k in $l"; done
+done < <(grep -ohE "[^a-zA-Z.]t\('[a-z.]+[a-z]'" "$here"/src/ui/static/*.js | sed "s/.*t('//; s/'$//" | sort -u)
 printf 'export default () => {};\n' >"$root/modules/hello/ui/page.js"
 printf '[api]\nport = 0\n' >"$root/config/core.local.toml"
 printf '[server]\nport = 0\n[ui]\nfirst_pages = ["late", "hello"]\n' >"$root/config/interfaces-web.local.toml"
@@ -50,9 +54,9 @@ url=$(jq -r .url "$data/ui.json")
 [[ $url == http://127.0.0.1:* ]] || fail "url: $url"
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [[ $(code "$url/") == 200 ]] || fail "index"
-for f in app.js lib.js szmelc.css panel.css signal.css signal-sans-latin.woff2 signal-mono-latin-ext.woff2 icon.svg; do [[ $(code "$url/static/$f") == 200 ]] || fail "static/$f"; done
+for f in app.js home.js lib.js szmelc.css panel.css signal.css signal-sans-latin.woff2 signal-mono-latin-ext.woff2 icon.svg; do [[ $(code "$url/static/$f") == 200 ]] || fail "static/$f"; done
 # A page reaches another module only through the run route the form uses (DECISIONS.md 74).
-[[ $(curl -s "$url/static/lib.js") == *"call('POST', \`/api/modules/\${other}/run\`, { entrypoint: 'cli', args })"* ]] || fail "ctx.call"
+[[ $(curl -s "$url/static/lib.js") == *"call('POST', \`/api/modules/\${other}/run\`, { entrypoint: 'cli', args, stdin })"* ]] || fail "ctx.call"
 [[ $(curl -sI "$url/static/signal-sans-latin.woff2") == *'font/woff2'* ]] || fail "font type"
 [[ $(code -H 'Host: evil.example' "$url/") == 403 ]] || fail "foreign Host"
 [[ $(code -H 'Origin: http://evil.example' "$url/") == 403 ]] || fail "foreign Origin"
@@ -70,6 +74,7 @@ if grep -rq "$session" "$data"; then fail "the session is stored in plain text";
 [[ $(curl -s "${auth[@]}" "$url/api/modules" | jq '.data|length') == 2 ]] || fail "proxied modules"
 [[ $(curl -s "${auth[@]}" "$url/boot" | jq -c '.data.pages') == '["hello"]' ]] || fail "boot pages"
 [[ $(curl -s "${auth[@]}" "$url/boot" | jq -c '.data.ui.first_pages') == '["late","hello"]' ]] || fail "first pages"
+[[ $(curl -s "${auth[@]}" "$url/boot" | jq -c '[.data.ui.failed_hours, (.data.ui.advanced_pages | index("log") != null), .data.resumes]') == '[24,true,[]]' ]] || fail "advanced pages, failed hours and resumes"
 [[ $(curl -s "${auth[@]}" "$url/boot" | jq -r '.data.names.pl["module.interfaces-web.title"]') == 'Interfejs WWW' ]] || fail "names in Polish"
 [[ $(code "$url/doc/hello") == 401 ]] || fail "documentation needs a session"
 [[ $(curl -s "${auth[@]}" "$url/doc/hello" | jq -r .data.text) == "# Hello"* ]] || fail "documentation"

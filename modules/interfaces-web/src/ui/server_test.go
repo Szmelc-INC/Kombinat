@@ -289,3 +289,30 @@ func TestTexts(t *testing.T) {
 		}
 	}
 }
+
+// Only a declared export asks to be called when the panel opens.
+func TestBootResumes(t *testing.T) {
+	f := newFixture(t)
+	for name, code := range map[string]string{
+		"async": "export async function resume(ctx) {}",
+		"plain": "let x = 1;\nexport function resume() {}",
+		"arrow": "export const resume = () => {};",
+		"local": "function resume() {}\nexport default () => resume();",
+		"other": "export function resumed() {}",
+		"noted": "// export function resume() {}",
+	} {
+		f.write("modules/"+name+"/ui/page.js", code)
+	}
+	w := f.want(200, "GET", "/boot", "", map[string]string{"Authorization": "Bearer " + f.session()})
+	var doc struct {
+		Data struct {
+			Resumes []string `json:"resumes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(doc.Data.Resumes, " "); got != "arrow async plain" {
+		t.Errorf("resumes: %q", got)
+	}
+}
