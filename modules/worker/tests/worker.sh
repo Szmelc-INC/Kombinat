@@ -158,7 +158,8 @@ expect 0 run output 2
 if grep -Eq '^KOMBINAT_(CONFIG|BUS|DATA|EVENTS|ACTOR)=' <<<"$out"; then fail "core variables reached the adapter: $out"; fi
 wd=$(grep '^KOMBINAT_WORKDIR=' <<<"$out" | cut -d= -f2-)
 [[ ! -e $wd ]] || fail "work dir $wd must be removed"
-if "$bin" --json log --tail 100 | grep -q 'KOMBINAT_WORKDIR='; then fail "a printed answer reached the log (log_stdout)"; fi
+got=$("$bin" --json log --tail 100)
+if grep -q 'KOMBINAT_WORKDIR=' <<<"$got"; then fail "a printed answer reached the log (log_stdout)"; fi
 
 # failure: exit code, redacted stderr tail
 expect 0 run enqueue broken --prompt x

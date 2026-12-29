@@ -86,7 +86,8 @@ if grep -rq "$session" "$data"; then fail "the session is stored in plain text";
 [[ $(curl -s "${auth[@]}" "$url/doc/hello" | jq -r .data.text) == "# Hello"* ]] || fail "documentation"
 for bad in nope ..%2fhello Hello; do [[ $(code "${auth[@]}" "$url/doc/$bad") == 404 ]] || fail "doc/$bad"; done
 for path in / /boot /doc/hello /api/modules /api/config /api/events; do
-  if curl -s "${auth[@]}" "$url$path" | grep -qF "$(cat "$root/secrets/api_token")"; then fail "the core token leaked in $path"; fi
+  got=$(curl -s "${auth[@]}" "$url$path")
+  if grep -qF "$(cat "$root/secrets/api_token")" <<<"$got"; then fail "the core token leaked in $path"; fi
 done
 
 # Lifecycle and runs through the panel, and module pages of running modules only.

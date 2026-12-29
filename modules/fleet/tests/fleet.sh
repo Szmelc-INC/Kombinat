@@ -293,7 +293,8 @@ expect 0 run --json probes
 expect 3 run probe nobody
 log=$("$bin" --json log --action fleet)
 [[ $(jq -r '[.[].action] | join(",")' <<<"$log") == "fleet.probe.requested,fleet.probe.checked" ]] || fail "fleet events: $log"
-if "$bin" --json log --action fleet | grep -q 'READY'; then fail "a probe answer reached an event"; fi
+got=$("$bin" --json log --action fleet)
+if grep -q 'READY' <<<"$got"; then fail "a probe answer reached an event"; fi
 [[ $("$bin" --json log --action worker.enqueued | jq -r '.[0].payload.requested_by') == module:fleet ]] || fail "probe requester"
 
 expect 0 run --json stats

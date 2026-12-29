@@ -265,6 +265,7 @@ for t in MARKERSMALL EVILMARK "$raw"; do
   if grep -q "$t" <<<"$log"; then fail "the wiki's events hold $t"; fi
   if grep -q "$t" "$state"; then fail "the state holds $t"; fi
 done
-if "$bin" --json log --tail 1000 | grep -q -e MARKERSMALL -e EVILMARK; then fail "a pack or an answer reached the log"; fi
+got=$("$bin" --json log --tail 1000)
+if grep -q -e MARKERSMALL -e EVILMARK <<<"$got"; then fail "a pack or an answer reached the log"; fi
 if grep -q STDERRMARK "$state" || grep -q STDERRMARK <<<"$log"; then fail "the adapter's text travelled"; fi
 printf -- '- wiki run: ok\n'

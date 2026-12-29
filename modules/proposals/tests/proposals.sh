@@ -204,7 +204,8 @@ log=$("$bin" --json log --action proposals)
 [[ $(jq -r '[.[].action] | join(",")' <<<"$log") == "proposals.added,proposals.run.started,proposals.added,proposals.added,proposals.run.done,proposals.run.started,proposals.run.failed,proposals.rejected,proposals.approved,proposals.edited,proposals.purged" ]] ||
   fail "events: $(jq -r '[.[].action] | join(",")' <<<"$log")"
 [[ $(jq -r '[.[] | select(.action == "proposals.rejected")][0].payload.reason' <<<"$log") == "music is not my thing" ]] || fail "reject payload"
-if "$bin" --json log | grep -q -e '<<<DATA' -e 'I have no ideas today' -e 'Map actions to notes'; then fail "a pack or an answer reached the log"; fi
+got=$("$bin" --json log)
+if grep -q -e '<<<DATA' -e 'I have no ideas today' -e 'Map actions to notes' <<<"$got"; then fail "a pack or an answer reached the log"; fi
 
 # the worker's caps: its prompt cap bounds the pack, a stamped tier is refused
 printf '[queue]\nprompt_max_bytes = 4000\n' >"$root/config/worker.toml"

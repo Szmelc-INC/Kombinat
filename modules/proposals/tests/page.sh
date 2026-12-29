@@ -30,7 +30,7 @@ done < <(keys en | grep -F '.ui.')
 # every category of the default config has a name in both languages, and the page knows it
 while read -r c; do
   grep -qxF "module.proposals.category.$c" <<<"$polish" || fail "no text for the category $c"
-  grep -E '^const CATEGORIES' "$page" | grep -qF "'$c'" || fail "the page does not know the category $c"
+  grep -qF "'$c'" <<<"$(grep -E '^const CATEGORIES' "$page")" || fail "the page does not know the category $c"
 done < <(sed -n '/^\[\[categories\]\]/,/^name/s/^name = "\(.*\)"/\1/p' "$here/config.default.toml")
 if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write' "$page"; then fail "the page writes HTML"; fi
 echo "✓ proposals page"

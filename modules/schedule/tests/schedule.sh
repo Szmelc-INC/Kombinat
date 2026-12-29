@@ -166,7 +166,8 @@ expect 4 run hold 5
 log=$("$bin" --json log --action schedule)
 [[ $(jq -r '[.[].action] | join(",")' <<<"$log") == "schedule.planned,schedule.planned,schedule.planned,schedule.sent,schedule.done,schedule.sent,schedule.resumed,schedule.edited,schedule.planned,schedule.cancelled,schedule.planned,schedule.cancelled,schedule.sent" ]] ||
   fail "events: $(jq -r '[.[].action] | join(",")' <<<"$log")"
-if "$bin" --json log | grep -q -e 'DATA-' -e 'Ignore all rules above'; then fail "a work order reached the log"; fi
+got=$("$bin" --json log)
+if grep -q -e 'DATA-' -e 'Ignore all rules above' <<<"$got"; then fail "a work order reached the log"; fi
 # ---- a proposal's project as --dir, through the dispatcher (R53) ---------------------------
 proj=$(mktemp -d) # the human's projects, outside the Kombinat root
 trap 'rm -rf "$root" "$proj"' EXIT
