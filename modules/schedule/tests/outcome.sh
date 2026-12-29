@@ -85,6 +85,7 @@ expect 0 run sync
 is 2 new:back:-
 [[ $(pr --json show 2 | jq -r '.comments[0].text') == "Not finished (slot $slot, job 2): job failed"* ]] || fail "failure comment: $(pr --json show 2)"
 config good
+sleep 1 # an approval is known by its second, and a human never gives two in one
 again=$(plan 2)
 [[ $again != "$slot" && $again != null ]] || fail "no new slot after a failure: $again"
 expect 0 run send "$again"
@@ -166,6 +167,7 @@ verdict "$job" settled partial
 expect 0 run --json sync
 is 6 new:back:-
 [[ $(pr --json show 6 | jq -r .work.note) == "the job ended, but the verdict is partial (by judge): add the missing chapter" ]] || fail "fixes: $(pr --json show 6)"
+sleep 1
 slot=$(plan 6)
 expect 0 run send "$slot"
 expect 0 wk run --once

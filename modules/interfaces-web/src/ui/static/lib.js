@@ -15,6 +15,18 @@ export function h(tag, props = {}, ...kids) {
   return el;
 }
 
+// s makes an SVG element, which h cannot: SVG has a namespace of its own and its properties are attributes.
+export function s(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false));
+  return el;
+}
+
 // Per-viewer conveniences only; a browser that blocks storage still works until reload.
 const memory = new Map();
 export const store = {

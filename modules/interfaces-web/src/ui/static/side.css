@@ -1,5 +1,6 @@
 /* The places in a column on the left (ui.nav = "side"), in every theme. Below 900 px the bar stays at the top.
    This file comes after the themes, whose rules for the top bar are as specific as these. */
+.ico{display:none;flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 @media (min-width:900px){
   :root[data-nav="side"]{
     --side:236px;
@@ -15,10 +16,12 @@
     & .top nav details+details{margin-top:0}
     & .top nav summary::after{content:"\25B8";margin:0 0 0 auto}
     & .top nav details[open]>summary::after{content:"\25BE"}
+    & .top nav a .ico{display:block;margin-right:12px}
+    & .top nav .menu-more a .ico{width:17px;height:17px}
     & .top nav .menu-more{position:static;min-width:0;max-height:none;overflow:visible;background:none;border:0;padding:0 0 8px}
-    & .top nav .menu-more a{min-height:34px;padding:5px 18px 5px 30px;font-size:13px;border-left:3px solid transparent}
+    & .top nav .menu-more a{min-height:34px;padding:5px 18px;font-size:13px;border-left:3px solid transparent}
     & .top nav .menu-more a[aria-current]{border-color:var(--edge)}
-    & .top nav .menu-more .btn{padding:6px 18px 6px 33px;font-size:12.5px}
+    & .top nav .menu-more .btn{padding:6px 18px 6px 50px;font-size:12.5px}
     & .top .push{flex:none;margin:0;padding:14px 18px;flex-direction:column;align-items:stretch;border-top:var(--bw) solid var(--line)}
     & .top .push .btn{justify-content:space-between}
   }

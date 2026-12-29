@@ -1,7 +1,7 @@
 // Schedule page of the web interface: why it sends or not, the slots on day lines, one slot.
 // Everything goes through this module's cli with --json; titles, notes and reasons are text only.
 const STATES = ['planned', 'held', 'sending', 'sent', 'done', 'failed', 'cancelled'];
-const MARKS = { planned: 'idle', held: 'needs', sending: 'working', sent: 'working', done: 'done', failed: 'failed', cancelled: 'done' };
+const MARKS = { planned: 'idle', held: 'needs', sending: 'working', sent: 'working', done: 'done', failed: 'failed', cancelled: 'idle' };
 const DAYS = 7; // the most day lines
 const STEP = 5; // minutes a dragged slot snaps to
 const LANE = 60; // minutes two markers in one lane keep apart, so they never overlap

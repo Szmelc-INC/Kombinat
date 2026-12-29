@@ -17,7 +17,7 @@ session_hours = 168
 [ui]
 # string — language before the human picks one: "en" or "pl".
 locale = "en"
-# string — theme before the human picks one: "dark", "light" or "signal".
+# string — theme before the human picks one: "dark", "light", "signal" or "studio".
 theme = "dark"
 # string — where the places stand before the human picks: "top" (a row) or "side" (a column on the left, with the pages
 # of first_pages in sight and the rest folded; on a window under 900 px the row).

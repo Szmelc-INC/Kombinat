@@ -1,10 +1,13 @@
 // The panel: places, one pulse for the whole page, command palette, keys.
 import { home } from '/static/home.js';
+import { icon } from '/static/icons.js';
+import { studio } from '/static/studio.js';
+import { reader } from '/static/work.js';
 import { ApiError, call, copyBox, fold, guarded, h, lang, loadTexts, moduleText, pageContext, panel, placeToasts, status, store, t, toast, when } from '/static/lib.js';
 
 const $ = (id) => document.getElementById(id);
 const LANGS = ['en', 'pl'];
-const THEMES = ['dark', 'light', 'signal'];
+const THEMES = ['dark', 'light', 'signal', 'studio'];
 const state = { ui: null, pages: [], names: {}, modules: [], events: [], lastID: 0, online: true, timer: 0, cleanup: null, view: 0, revs: {}, resumes: [] };
 const resumed = new Set(); // modules asked to take up their work since this login
 
@@ -12,6 +15,7 @@ const resumed = new Set(); // modules asked to take up their work since this log
 
 async function start() {
   clearTimeout(state.timer);
+  stopReader();
   document.documentElement.dataset.theme = THEMES.includes(store.get('theme')) ? store.get('theme') : 'dark';
   const code = /^#login=([0-9a-f]{64})$/.exec(location.hash)?.[1];
   if (code) {
@@ -208,7 +212,7 @@ function places() {
 function chrome() {
   $('top').hidden = $('statusbar').hidden = false;
   $('skip').textContent = t('skip');
-  const link = (p) => h('a', { href: p.hash }, p.name);
+  const link = (p) => h('a', { href: p.hash }, icon(p.id || 'home'), h('span', {}, p.name));
   // Opening one menu closes the other; a choice closes its own. In the column they are folds and stay as they are.
   const menu = (cls, props, summary, ...kids) => h('details.' + cls, { ...props, ontoggle: (e) => {
     if (e.currentTarget.open && !column()) for (const m of menus()) if (m !== e.currentTarget) m.open = false;
@@ -219,11 +223,52 @@ function chrome() {
       menu('adv', {}, t('nav.advanced'), places().filter((p) => p.advanced).map(link),
         h('button.btn.ghost', { type: 'button', onclick: () => settingsPanel(true) }, t('nav.arrange')))),
     h('div.push', {},
+      isStudio() && h('button.btn.still', { type: 'button', onclick: () => stillness(true) }, t(store.get('still') === '1' ? 'studio.move' : 'studio.still')),
       h('button.btn', { type: 'button', onclick: palette }, t('palette.open'), h('kbd', {}, bound('palette'))),
       h('button.btn', { type: 'button', onclick: guarded(logout) }, t('logout'))));
   fitPlaces();
   markPlace();
   statusbar();
+  useReader();
+}
+
+// The theme "studio" knows on every page what waits for the human, so one reader of the modules' lists serves the
+// numbers beside the places and its Home. Other themes ask only on Home, as before.
+const isStudio = () => document.documentElement.dataset.theme === 'studio';
+const about = {
+  running: () => state.modules.filter((m) => m.status === 'running').map((m) => m.name),
+  invalid: () => state.modules.filter((m) => m.status === 'invalid').map((m) => m.name),
+  title: (name) => title(state.modules.find((m) => m.name === name) ?? { name }),
+};
+function useReader() {
+  if (!isStudio()) return stopReader();
+  state.reader ??= reader({ ...about, onEvents, failedHours: state.ui.failed_hours ?? 24 }, () => { counts(); state.scene?.update(); });
+  counts();
+}
+function stopReader() {
+  state.reader?.stop();
+  state.reader = null;
+  for (const b of $('top').querySelectorAll('.count')) b.remove();
+}
+function counts() {
+  const n = state.reader?.counts() ?? {};
+  for (const a of $('top').querySelectorAll('nav a')) {
+    const count = n[a.getAttribute('href').split('/')[2]] ?? 0;
+    const old = a.querySelector('.count');
+    if (count && old?.textContent === String(count)) continue;
+    old?.remove();
+    if (count) a.append(h('b.count', { title: t('studio.counts', { n: count }) }, String(count)));
+  }
+}
+
+// Movement of the theme "studio" stops with one button, for good in this browser.
+function stillness(change = false) {
+  const on = change ? store.get('still') !== '1' : store.get('still') === '1';
+  if (change) store.set('still', on ? '1' : '0');
+  document.documentElement.toggleAttribute('data-still', on && isStudio());
+  state.scene?.still(on);
+  const b = $('top').querySelector('.still');
+  if (b) b.textContent = t(on ? 'studio.move' : 'studio.still');
 }
 
 const menus = () => [...$('top').querySelectorAll('nav details')];
@@ -237,7 +282,7 @@ function markPlace() {
   const here = location.hash || '#/';
   for (const a of $('top').querySelectorAll('nav a')) {
     const hash = a.getAttribute('href');
-    if (here === hash || (hash !== '#/' && here.startsWith(hash + '/'))) a.setAttribute('aria-current', 'page');
+    if (here === hash || (hash === '#/' && here.startsWith('#/work/')) || (hash !== '#/' && here.startsWith(hash + '/'))) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   if (column()) for (const m of menus()) if (m.querySelector('[aria-current]')) m.open = true;
@@ -265,9 +310,12 @@ function switchTheme() {
 }
 
 function setTheme(name) {
+  const was = isStudio();
   store.set('theme', name);
   document.documentElement.dataset.theme = name;
-  fitPlaces();
+  chrome();
+  // Home of this theme is another page.
+  if (was !== isStudio() && /^(#\/?|#\/work\/.*|)$/.test(location.hash)) route().catch((err) => toast(err.message, true));
 }
 
 // Tabs that do not fit in one row go into a menu behind them, the last ones first. In the column the pages put first
@@ -330,6 +378,12 @@ function leave() {
 
 async function route() {
   if (!state.ui || $('top').hidden) return;
+  // Between Home and one work the scene stays and moves by itself.
+  const work = /^#\/work\/(.+)$/.exec(location.hash)?.[1];
+  if (isStudio() && state.scene?.root.isConnected && (work || ['', '#', '#/'].includes(location.hash))) {
+    markPlace();
+    try { return state.scene.go(work ? decodeURIComponent(work) : ''); } catch { return state.scene.go(''); }
+  }
   leave();
   const view = state.view;
   markPlace();
@@ -337,7 +391,7 @@ async function route() {
   const root = h('div');
   $('main').replaceChildren(root);
   document.title = 'Kombinat';
-  const views = { '': homeView, modules: parts[1] ? moduleView : modulesView, log: logView, config: configView, m: pageView };
+  const views = { '': homeView, modules: parts[1] ? moduleView : modulesView, log: logView, config: configView, m: pageView, work: (el, key) => (isStudio() ? studioView(el, key) : homeView(el)) };
   try {
     const undo = await (views[parts[0]] ?? notFound)(root, parts[1] ?? '');
     if (view === state.view) state.cleanup = undo ?? null;
@@ -414,10 +468,15 @@ function homeDetails() {
   ];
 }
 
-const homeView = (root) => home(root, {
-  running: () => state.modules.filter((m) => m.status === 'running').map((m) => m.name),
-  invalid: () => state.modules.filter((m) => m.status === 'invalid').map((m) => m.name),
-  title: (name) => title(state.modules.find((m) => m.name === name) ?? { name }),
+function studioView(root, key = '') {
+  state.scene = studio(root, { ...about, reader: state.reader, runs: (n) => runningPages().includes(n), confirm: confirmDialog, guarded, refresh, details: homeDetails });
+  state.scene.go(key);
+  stillness();
+  return () => { state.scene?.stop(); state.scene = null; };
+}
+
+const homeView = (root) => isStudio() ? studioView(root) : home(root, {
+  ...about,
   failedHours: state.ui.failed_hours ?? 24,
   onEvents, keepFocus, details: homeDetails,
 });
@@ -818,7 +877,7 @@ function settingsPanel(arrange = false) {
   h('details.first', { open: arrange }, h('summary', {}, t('settings.first')), h('p.small.mute', {}, t('settings.first.help')), list),
   h('p.small.mute', {}, t('settings.help')),
   h('div.inline', {}, go('#/config', t('nav.config')), go('#/modules', t('nav.modules')), h('button.btn', { type: 'button', onclick: keysPanel }, t('key.keys')),
-    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'nav', 'lang', 'start', 'pulse', 'binds', 'first', 'advanced', 'seen', 'home.more']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
+    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'nav', 'lang', 'start', 'pulse', 'binds', 'first', 'advanced', 'seen', 'home.more', 'still', 'studio.view', 'studio.hours']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
   $('dialog').dataset.panel = 'settings';
   if (arrange) list.querySelector('button')?.focus();
 }
