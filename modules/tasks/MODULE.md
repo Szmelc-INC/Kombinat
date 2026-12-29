@@ -1,5 +1,5 @@
 # Tasks
-> Keeps tasks, ideas and plans as one type that moves through seven states, with threaded comments, and lets people and agents create, read, update and delete them from the API and the CLI. Version 0.3.1; entrypoints: api, cli.
+> Keeps tasks, ideas and plans as one type that moves through seven states, with threaded comments, and lets people and agents create, read, update and delete them from the API and the CLI. Version 0.3.2; entrypoints: api, cli.
 
 ## How it works
 - Model: a task has `id`, `title` (one line), `status`, `priority` (integer, higher first), `owner` (a lowercase name or empty), `parent` (another task's id or `null`), `body` (a JSON object for anything else, such as a prompt or a working directory), `created_at` and `updated_at`. An idea is a task in `idea`, a plan is a task in `planned`; there is no second type.
