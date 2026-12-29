@@ -85,7 +85,7 @@ expect 5 env KOMBINAT_CONFIG='{"limits": {"max_parallel": 0}}' KOMBINAT_DATA="$r
 mkdir -p "$root/modules" "$root/config"
 for m in worker tasks approvals; do cp -R "$mods/$m" "$root/modules/$m"; done
 core_cfg=$("$bin" --json config show worker)
-for k in limits run queue gate tasks redact fleet sessions page prompt workdir tools agents; do
+for k in limits run queue gate tasks redact fleet sessions projects page prompt workdir tools agents; do
   diff <(jq -S ".$k" <<<"$core_cfg") <("$root/wk" config | jq -S ".$k") >/dev/null || fail "config.default.toml and the Go defaults disagree on $k"
 done
 cat >"$root/config/worker.toml" <<'EOF'
@@ -604,4 +604,68 @@ expect 0 run --json enqueue coder --prompt asks --continue "$late"
 [[ $(jq -r .state <<<"$out") == pending_approval ]] || fail "without the setting every message asks: $out"
 expect 0 run cancel "$(jq -r .id <<<"$out")"
 
-printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue, resume and one-stamp tests passed\n'
+# ---- the card of a project --------------------------------------------------------------
+mkdir -p "$root/modules/cards/src" "$proj/game/art/locked" "$proj/off/deep"
+cat >"$root/modules/cards/module.json" <<'EOF'
+{"name": "cards", "display_name": "Cards", "version": "0.1.0", "description": "A stand-in for the projects module.", "depends": [],
+ "provides": {"api": [], "events": [], "capabilities": [], "config": ["enabled"]},
+ "entrypoints": {"api": true, "cli": false, "ui": false, "worker": false}, "locales": ["en", "pl"]}
+EOF
+mkdir -p "$root/modules/cards/locales"
+for f in MODULE SKILL ASSERTIONS; do echo "# Cards" >"$root/modules/cards/$f.md"; done
+printf -- '---\nname: cards\ndescription: A stand-in for the projects module.\n---\n# Cards\n' >"$root/modules/cards/SKILL.md"
+for l in en pl; do echo '{}' >"$root/modules/cards/locales/$l.json"; done
+echo 'enabled = true' >"$root/modules/cards/config.default.toml"
+cat >"$root/modules/cards/src/api.sh" <<'EOF'
+#!/bin/sh
+dir=$(jq -r .dir)
+[ ! -e "@ROOT@/cards.broken" ] || exit 1
+out=false
+case $dir in */locked) out=true ;; esac
+[ ! -e "@ROOT@/cards.locked" ] || out=true
+case $dir in
+  */game*) jq -nc --arg d "$dir" --argjson out "$out" '{ok: true, op: "rules", data: {project: "game", title: "Game", excluded: $out, excluded_by: $d, text: "Never run git here."}}' ;;
+  *) echo '{"ok": true, "op": "rules", "data": {"project": "", "excluded": false, "text": ""}}' ;;
+esac
+EOF
+sed -i "s|@ROOT@|$root|" "$root/modules/cards/src/api.sh"
+chmod +x "$root/modules/cards/src/api.sh"
+"$bin" module enable cards >/dev/null 2>&1 || fail "enable cards: $("$bin" module check 2>&1)"
+printf '[workdir]\nroots = ["%s"]\nexclude = ["%s/off"]\n[projects]\nmodule = "cards"\n' "$proj" "$proj" >"$root/config/worker.local.toml"
+expect 5 run enqueue coder --prompt x --dir "$proj/off/deep"
+[[ $err == *"workdir.exclude"* ]] || fail "an excluded directory: $err"
+expect 0 run --json enqueue coder --prompt 'paint it' --dir "$proj/game/art" --keep-session
+one=$(jq -r .id <<<"$out")
+[[ $(jq -r '"\(.project):\(.title)"' <<<"$out") == "game:paint it" ]] || fail "the project of a job: $out"
+[[ $(run --json show "$one" | jq -r .prompt) == $'paint it\n\n--- rules of this project ---\nNever run git here.' ]] || fail "the rules of the project: $(run --json show "$one")"
+detail=$("$bin" module run approvals -- --json show "$(jq -r .approval <<<"$out")" | jq -r .data.request.detail)
+[[ $detail == *"Never run git here."* ]] || fail "the stamp must show the project's rules: $detail"
+approve "$(jq -r .approval <<<"$out")"
+ran "$one"
+# later turns and retries do not repeat the rules
+expect 0 run --json enqueue coder --prompt more --continue "$one"
+[[ $(run --json show "$(jq -r .id <<<"$out")" | jq -r .prompt) == more ]] || fail "the rules go once per conversation: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+expect 0 run --json enqueue coder --prompt again --dir "$proj/game"
+two=$(jq -r .id <<<"$out")
+ap=$(jq -r .approval <<<"$out")
+expect 5 run enqueue coder --prompt x --dir "$proj/game/art/locked"
+[[ $err == *"the project game excludes"* ]] || fail "a directory the card excludes: $err"
+# excluded after the stamp: the job does not run; its retry has the rules once
+touch "$root/cards.locked"
+approve "$ap"
+expect 0 run run --once
+[[ $(job "$two" state) == failed && $(job "$two" error) == *"excludes"* ]] || fail "excluded after the stamp: $(run --json show "$two")"
+rm "$root/cards.locked"
+expect 0 run --json retry "$two"
+[[ $(run --json show "$(jq -r .id <<<"$out")" | jq -r .prompt | grep -c 'rules of this project') == 1 ]] || fail "a retry must not double the rules"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+# a module that cannot answer lets no job into a directory; jobs without one go on
+touch "$root/cards.broken"
+expect 5 run enqueue coder --prompt x --dir "$proj/game"
+[[ $err == *"cannot be read"* ]] || fail "unreadable rules must refuse: $err"
+expect 0 run --json enqueue plain --prompt fine
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+printf '[workdir]\nroots = ["%s"]\n[gate]\ntiers = []\n' "$proj" >"$root/config/worker.local.toml"
+
+printf '✓ worker: standalone, gate, tasks, limits, cancel, abandoned, supervised loop, fleet, tools, continue, resume, one-stamp and project tests passed\n'

@@ -46,6 +46,8 @@ type Job struct {
 	CoveredBy   int64  `json:"covered_by,omitempty"`
 	StampUntil  string `json:"stamp_until,omitempty"`
 	PromptBytes int    `json:"prompt_bytes"`
+	// AskedBytes is how much of the prompt the requester wrote; rules follow it.
+	AskedBytes  int    `json:"asked_bytes,omitempty"`
 	Worker      string `json:"worker,omitempty"`
 	Created     string `json:"created_at"`
 	Started     string `json:"started_at,omitempty"`
@@ -79,6 +81,7 @@ type Job struct {
 	PassEnv        []string `json:"pass_env,omitempty"`
 	Source         string   `json:"source,omitempty"`
 	Dir            string   `json:"dir,omitempty"`
+	Project        string   `json:"project,omitempty"` // whose directory Dir is
 	Model          string   `json:"model,omitempty"`
 	Effort         string   `json:"effort,omitempty"`
 	// Tools names the set of MCP servers the command carries.
@@ -94,7 +97,7 @@ type Job struct {
 
 // snapshotPayload adds what the job froze to an event's payload.
 func (j *Job) snapshotPayload(p map[string]any) map[string]any {
-	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "model": j.Model, "effort": j.Effort, "tools": j.Tools, "resumes": j.Resumes} {
+	for k, v := range map[string]string{"source": j.Source, "dir": j.Dir, "project": j.Project, "model": j.Model, "effort": j.Effort, "tools": j.Tools, "resumes": j.Resumes} {
 		if v != "" {
 			p[k] = v
 		}

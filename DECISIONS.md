@@ -420,3 +420,8 @@ Every deviation from `AGENTS.md`, `docs/CONVENTIONS.md` or a `PROMPTS/` brief â€
 - Context: a message in the panel to a full-access agent waited for a stamp each time, so the human pressed Send and then approved their own words. Stamps given by habit protect nothing.
 - Decision: `gate.conversation_minutes` in the worker, 0 by default. Above 0, an approval that was claimed for a turn covers the human's own next turns of the same conversation, with the same agent and directory, for that time. It counts from the stamp and is not prolonged by use. Jobs of modules and agents, new conversations and jobs with tools ask each time.
 - Consequence: within that time the agent acts on a message without a second look, in every folder it can reach; who wants that look keeps 0. `covered_by` on the job and its event names the stamp.
+
+## 86. The worker reads a project's rules, a module keeps them
+- Context: for the core a project was a path. What agents may not do in one lay in notes and in one text for the whole computer (`prompt.rules`), and a directory agents must stay out of could only be named in words.
+- Decision: the worker asks a module named in `projects.module` for the card of a job's directory, puts its text into the prompt and refuses what it excludes; `workdir.exclude` does the same without a module. The module is a plugin, not part of the core. Off by default. When it is on and cannot answer, jobs with a directory wait for it to be repaired instead of running without their rules.
+- Consequence: one more call per job with a directory, at the queue and before the start. It stops a job from being started in a directory, not an agent from reaching into it from above; that needs a sandbox.

@@ -240,6 +240,11 @@ func (w *Worker) CheckDir(p string) (string, error) {
 	if !in {
 		return "", fail(exitConfig, "--dir %s is not inside workdir.roots (%s)", real, strings.Join(w.Cfg.Workdir.Roots, ", "))
 	}
+	for _, x := range w.Cfg.Workdir.Exclude {
+		if within(real, realPath(x)) {
+			return "", fail(exitConfig, "--dir %s lies in %s, where no agent works (workdir.exclude)", real, x)
+		}
+	}
 	for _, g := range w.guarded() {
 		if within(real, g) || within(g, real) {
 			return "", fail(exitConfig, "--dir %s holds or lies inside %s, which an agent never works in", real, g)

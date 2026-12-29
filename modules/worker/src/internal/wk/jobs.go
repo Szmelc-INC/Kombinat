@@ -165,6 +165,9 @@ func cleanLine(s string, max int) string {
 // rulesHeading opens the text of prompt.rules at the end of a prompt.
 const rulesHeading = "--- rules of this computer ---"
 
+// projectHeading opens the rules of the project the job works in.
+const projectHeading = "--- rules of this project ---"
+
 // TaskPrompt turns a task into the prompt an agent gets: body.prompt
 // verbatim, else the title and body.summary in a fixed frame. Both are data
 // written by humans or agents.
@@ -244,6 +247,10 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			return nil, err
 		}
 	}
+	about, err := w.cardOf(dir)
+	if err != nil {
+		return nil, err
+	}
 	if r.Resume != "" {
 		// Checked after --dir, so only a human reaches the agent's files.
 		if err := w.savedSession(a, r.Resume); err != nil {
@@ -279,6 +286,14 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	asked := len(prompt)
+	// The project's rules, which the human confirmed, follow the prompt once per conversation.
+	if about.Text != "" && r.Continue == 0 {
+		prompt += "\n\n" + projectHeading + "\n" + strings.TrimSpace(about.Text)
+		if len(prompt) > w.Cfg.Queue.PromptMaxBytes {
+			return nil, fail(exitUsage, "the prompt with the rules of project %s is %d bytes; queue.prompt_max_bytes is %d", about.Project, len(prompt), w.Cfg.Queue.PromptMaxBytes)
+		}
+	}
 	// The computer's rules go to every agent that can change something, once
 	// per conversation, after the prompt, so the stamp shows them.
 	if rules := strings.TrimSpace(w.Cfg.Prompt.Rules); rules != "" && a.Tier != "read" && r.Continue == 0 {
@@ -291,9 +306,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		title = cleanLine(w.Cfg.Scrub(strings.SplitN(prompt, "\n", 2)[0]), 80)
 	}
 	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, OwnPrompt: r.Task != 0 && !r.TaskText, Title: title, Priority: r.Priority,
-		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), Created: now(),
+		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), AskedBytes: asked, Created: now(),
 		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
-		Source: a.Source, Dir: dir, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue, Resumes: resumes}
+		Source: a.Source, Dir: dir, Project: about.Project, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue, Resumes: resumes}
 	if len(servers) > 0 {
 		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
 	}
