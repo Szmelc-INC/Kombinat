@@ -473,6 +473,8 @@ func (c *cli) show(args []string) error {
 			line("answer", fmt.Sprintf("%d bytes, sha256 %s (worker output %d)", j.OutputBytes, j.OutputSHA[:12], j.ID))
 		}
 		line("error", j.Error)
+		line("limit until", j.LimitUntil)
+		line("starts after", j.NotBefore)
 		if j.CancelBy != "" {
 			line("cancelling", "asked by "+j.CancelBy)
 		}

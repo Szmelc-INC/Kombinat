@@ -48,6 +48,26 @@ type Attempt struct {
 	Tier     string             `json:"job_tier,omitempty"`
 	Error    string             `json:"error,omitempty"`
 	At       string             `json:"at"`
+	// A usage limit stopped the job (JobState limited): when it resets, whether
+	// that is only a guess, and the one model it is for ("" = the whole pool).
+	// Such an attempt counts for nothing and rules nobody out.
+	LimitUntil string `json:"limit_until,omitempty"`
+	LimitGuess bool   `json:"limit_guess,omitempty"`
+	LimitModel string `json:"limit_model,omitempty"`
+}
+
+// jobLimited is the JobState of an attempt that a usage limit stopped.
+const jobLimited = "limited"
+
+// tries counts the attempts that failed or were refused.
+func (d *Dispatch) tries() int {
+	n := 0
+	for _, a := range d.Attempts {
+		if a.JobState != jobLimited {
+			n++
+		}
+	}
+	return n
 }
 
 // Turn is the attempt a continuing dispatch goes on from: the worker's job

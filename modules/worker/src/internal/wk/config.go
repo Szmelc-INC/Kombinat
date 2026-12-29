@@ -56,6 +56,10 @@ type Config struct {
 		PollMS         int `json:"poll_ms"`
 		AliveSeconds   int `json:"alive_seconds"`
 		SweepSeconds   int `json:"sweep_seconds"`
+		// What a usage limit looks like, and whose jobs wait for its reset.
+		LimitPattern     string   `json:"limit_pattern"`
+		LimitWaitMinutes int      `json:"limit_wait_minutes"`
+		LimitWaitActors  []string `json:"limit_wait_actors"`
 	} `json:"run"`
 	Queue struct {
 		PromptMaxBytes int `json:"prompt_max_bytes"`
@@ -90,6 +94,7 @@ type Config struct {
 	Agents []Agent `json:"agents"`
 
 	redact     []*regexp.Regexp
+	limitRe    *regexp.Regexp
 	agents     map[string]Agent
 	perAdapter map[string]int
 	toolSets   map[string][]ToolServer
@@ -101,6 +106,8 @@ func Defaults() Config {
 	c.Limits.MaxParallel, c.Limits.PerAgent, c.Limits.PerAdapter = 4, 1, []string{}
 	c.Run.TimeoutSeconds, c.Run.OutputMaxBytes, c.Run.PollMS = 900, 262144, 500
 	c.Run.AliveSeconds, c.Run.SweepSeconds = 15, 30
+	c.Run.LimitPattern = `(?i)(\byou['’]?ve (?:hit|reached) (?:your|the|a) (?:[\w'’-]+ ){0,5}?(?:limit|budget)\b|\b(?:usage|session|weekly|5-hour|spend) limit reached|\bout of (?:extra usage|usage credits)|\bcredit balance is too low|rate.?limit|temporarily limiting requests|too many requests|\bquota\b|\b429\b)`
+	c.Run.LimitWaitMinutes, c.Run.LimitWaitActors = 30, []string{"cli", "web", "tui"}
 	c.Queue.PromptMaxBytes, c.Queue.MaxActive, c.Queue.KeepFinished = 12000, 100, 500
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
 	c.Tasks.Sync = true
@@ -140,6 +147,7 @@ func (c *Config) check() error {
 		{"run.poll_ms", c.Run.PollMS, 100, 10000},
 		{"run.alive_seconds", c.Run.AliveSeconds, 5, 600},
 		{"run.sweep_seconds", c.Run.SweepSeconds, 5, 3600},
+		{"run.limit_wait_minutes", c.Run.LimitWaitMinutes, 1, 1440},
 		{"queue.prompt_max_bytes", c.Queue.PromptMaxBytes, 1, 60000},
 		{"queue.max_active", c.Queue.MaxActive, 1, 10000},
 		{"queue.keep_finished", c.Queue.KeepFinished, 0, 100000},
@@ -169,6 +177,16 @@ func (c *Config) check() error {
 	}
 	if !nameRe.MatchString(c.Gate.Requester) {
 		return bad("gate.requester", "%q must be a lowercase name", c.Gate.Requester)
+	}
+	re, err := regexp.Compile(c.Run.LimitPattern)
+	if err != nil || c.Run.LimitPattern == "" {
+		return bad("run.limit_pattern", "is not a non-empty RE2 pattern")
+	}
+	c.limitRe = re
+	for _, a := range c.Run.LimitWaitActors {
+		if a == "" || strings.ContainsAny(a, " \t\n") {
+			return bad("run.limit_wait_actors", "%q is not an actor name", a)
+		}
 	}
 	c.redact = nil
 	for _, p := range c.Redact.Patterns {

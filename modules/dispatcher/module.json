@@ -1,7 +1,7 @@
 {
   "name": "dispatcher",
   "display_name": "Dispatcher",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Picks the agent for each job with a score shown part by part, skips agents the fleet cannot run, pools out of allowance or cooling down and agents the router's rules refuse, queues the work at the worker (in a project directory for work that changes files), and retries a failed job on another agent.",
   "depends": [],
   "provides": {

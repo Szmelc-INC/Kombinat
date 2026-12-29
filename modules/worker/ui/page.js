@@ -232,12 +232,17 @@ export default async function mount(root, ctx) {
   function explain(j, wait) {
     const p = (...kids) => h('p', {}, ...kids);
     if (j.state === 'pending_approval') return h('div.well.wk-note', {}, p(t('ui.now.approval', { n: j.approval ?? '–' })), toApprovals());
+    if (j.state === 'queued' && wait === 'usage') return p(t('ui.now.usage', { time: short(j.not_before) }));
     if (j.state === 'queued') return p(t('ui.now.' + (wait ?? 'next')));
     if (j.state === 'running') {
       if (j.cancel_requested_by) return p(t('ui.now.stopping'));
       return p(t('ui.now.running'), ' ', clock(j.started_at), j.timeout_seconds > 0 && `. ${t('ui.now.limit', { time: span(j.timeout_seconds * 1000) })}`);
     }
     if (!j.error) return null;
+    if (j.limit) {
+      return h('div.well.wk-note', {}, p(t('ui.error.limit')), j.limit_until && p(t('ui.limit.until', { time: short(j.limit_until) })),
+        p(t(j.requested_by === 'module:dispatcher' ? 'ui.limit.dispatcher' : 'ui.limit.retry')), h('p.small.mute.wk-text', {}, j.error));
+    }
     const plain = ERRORS.find(([re]) => re.test(j.error))?.[1];
     return h('div.well.wk-note', {}, plain && p(t('ui.error.' + plain)), h('p.small.mute.wk-text', {}, j.error));
   }

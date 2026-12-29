@@ -138,7 +138,7 @@ func Defaults() Config {
 	c.Probe.NetworkPrompt = "Make one HTTP GET request to {{URL}} from this machine, for example with curl, then answer with one word: READY. If you cannot, answer NO."
 	c.Stats.Days, c.Stats.MaxEvents = 30, 5000
 	c.Meter.Caps, c.Meter.CooldownMinutes = []string{}, 30
-	c.Meter.LimitPattern = `(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)`
+	c.Meter.LimitPattern = `(?i)(\byou['’]?ve (?:hit|reached) (?:your|the|a) (?:[\w'’-]+ ){0,5}?(?:limit|budget)\b|\b(?:usage|session|weekly|5-hour|spend) limit reached|\bout of (?:extra usage|usage credits)|\bcredit balance is too low|rate.?limit|temporarily limiting requests|too many requests|\bquota\b|\b429\b)`
 	c.Meter.LowRatio = 0.75
 	c.Meter.Usage, c.Meter.Reserve, c.Meter.UsageMaxAgeMinutes = []string{}, []string{}, 120
 	c.Gates.ScanActors = []string{"cli", "web", "tui"}

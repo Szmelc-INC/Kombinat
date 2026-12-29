@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -188,6 +189,66 @@ type FleetPool struct {
 	Why      string   `json:"why"`
 	Day      int      `json:"day"`
 	Headroom *float64 `json:"headroom"`
+	// Until when a pool that is out rests, as far as the fleet knows, and the
+	// models that are out by a limit of their own.
+	CooldownUntil *time.Time           `json:"cooldown_until"`
+	ModelsOut     map[string]time.Time `json:"models_out"`
+	Usage         []struct {
+		Blocks bool       `json:"blocks"`
+		Resets *time.Time `json:"resets_at"`
+	} `json:"usage"`
+}
+
+// until is when a pool that is out can be used again; zero = not known, for
+// example when a cap on jobs is reached.
+func (p *FleetPool) until() time.Time {
+	var t time.Time
+	if p.CooldownUntil != nil {
+		t = *p.CooldownUntil
+	}
+	for _, w := range p.Usage {
+		if w.Blocks && w.Resets != nil && w.Resets.After(t) {
+			t = *w.Resets
+		}
+	}
+	return t
+}
+
+// Limit is a usage limit this very work ran into. The dispatcher knows it
+// before the fleet's meter has read the job's event.
+type Limit struct {
+	Pool  string
+	Model string // "" = everything of the pool
+	Until time.Time
+}
+
+// limited says which usage limit keeps an agent with these params from work,
+// and until when.
+func limited(a FleetAgent, pool *FleetPool, params map[string]string, limits []Limit) (string, time.Time) {
+	if pool.State == "out" {
+		return fmt.Sprintf("pool %s: %s", pool.Pool, pool.Why), pool.until()
+	}
+	model := strings.ToLower(a.Model)
+	if m := params["model"]; m != "" {
+		model = strings.ToLower(m)
+	}
+	// An agent without a model runs the default of its program, which may be the one that is out.
+	hits := func(limit string) bool { return model == "" || strings.Contains(model, limit) }
+	for _, m := range sortedKeys(pool.ModelsOut) {
+		if hits(m) {
+			return fmt.Sprintf("pool %s: the usage limit of %s is reached until %s", pool.Pool, m, stamp(pool.ModelsOut[m])), pool.ModelsOut[m]
+		}
+	}
+	for _, l := range limits {
+		switch {
+		case l.Pool != pool.Pool:
+		case l.Model == "":
+			return fmt.Sprintf("pool %s: this work hit its usage limit, until %s", pool.Pool, stamp(l.Until)), l.Until
+		case hits(l.Model):
+			return fmt.Sprintf("pool %s: this work hit the usage limit of %s, until %s", pool.Pool, l.Model, stamp(l.Until)), l.Until
+		}
+	}
+	return "", time.Time{}
 }
 
 // FleetBusy is one agent of `fleet --json now`.
@@ -426,6 +487,7 @@ type PickOpts struct {
 	Entry   string
 	Forced  string
 	Exclude []string
+	Limits  []Limit
 	Attempt int
 	Params  map[string]string
 }
@@ -451,6 +513,8 @@ type Candidate struct {
 	cost    int
 	under   bool
 	lacks   bool // refused only for a capability the work names
+	// until is set when only a usage limit refuses the entry: when it resets.
+	until time.Time
 }
 
 // Pick is the chosen agent and why.
@@ -470,7 +534,10 @@ type Pick struct {
 
 // NobodyError says that no agent can take the work now, with every candidate's reason.
 type NobodyError struct {
-	Msg        string
+	Msg string
+	// Until is when the first usage limit that alone keeps an agent from the
+	// work resets; zero = no agent waits only for that.
+	Until      time.Time
 	Candidates []Candidate
 }
 
@@ -576,11 +643,13 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 			why = c.refusal(e, a, n, rules, lo, hi)
 		}
 		if why == "" {
-			switch {
-			case e.Source == "auto" && matchAny(c.Untrusted, a.Name) && slices.Contains(JudgmentRoles, n.Role) && c.Tiers[a.Name] == 0:
+			if e.Source == "auto" && matchAny(c.Untrusted, a.Name) && slices.Contains(JudgmentRoles, n.Role) && c.Tiers[a.Name] == 0 {
 				why = fmt.Sprintf("untrusted for %s (give it a tier in config tiers)", n.Role)
-			case pool.State == "out":
-				why = fmt.Sprintf("pool %s: %s", pool.Pool, pool.Why)
+			} else if text, until := limited(a, pool, params, o.Limits); text != "" {
+				why = text
+				if snap.lacks(e.Agent, n.Can) == "" {
+					cd.until = until
+				}
 			}
 		}
 		if why == "" {
@@ -732,7 +801,13 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		} else {
 			msg += ": the fleet lists no agent"
 		}
-		return Pick{Candidates: cands}, &NobodyError{Msg: msg, Candidates: cands}
+		nobody := &NobodyError{Msg: msg, Candidates: cands}
+		for _, cd := range cands {
+			if !cd.until.IsZero() && (nobody.Until.IsZero() || cd.until.Before(nobody.Until)) {
+				nobody.Until = cd.until
+			}
+		}
+		return Pick{Candidates: cands}, nobody
 	}
 	win := cands[0]
 	keys := sortedKeys(win.Parts)

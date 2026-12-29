@@ -509,4 +509,91 @@ expect 0 run --json enqueue good --prompt "My own words" --task "$tid"
 [[ $(jq -r .status <<<"$out") == sent ]] || fail "work with a task: $out"
 [[ $(wk --json show "$(jq -r .job <<<"$out")" | jq -r '"\(.task):\(.prompt)"') == "$tid:My own words" ]] || fail "the job of work with a task: $out"
 [[ $("$bin" module run tasks -- --json show "$tid" | jq -r .data.task.status) == queued ]] || fail "the task of dispatched work must be queued"
+
+# ---- a usage limit is no failure ------------------------------------------------------
+# A fake claude: over a limit it says so on stdout and exits 1, as the real one does in print mode.
+cat >"$root/fakebin/claude" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+. "$(dirname "$0")/claude.mode"
+EOF
+mode() { printf '%s\n' "$1" >"$root/fakebin/claude.mode"; }
+pool() { # POOL: the one agent of the fleet; a pool nobody used before is a fresh allowance
+  printf '[[agents]]\nname = "claude"\ndriver = "claude"\ntier = "read"\npool = "%s"\nmodels = ["sonnet", "opus"]\nefforts = ["low", "medium", "high", "xhigh"]\n' "$1" >"$root/config/fleet.toml"
+}
+reset=$(($(date +%s) + 7200))
+reset=$((reset - reset % 60))
+utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+over="echo \"You've hit your session limit · resets $(LC_ALL=C date -u -d "@$reset" '+%-I:%M%P') (UTC)\"; exit 1"
+due() { # ID: the dispatch may be tried again now
+  jq --argjson id "$1" '(.dispatches[] | select(.id == $id)).next_try = "2020-01-01T00:00:00Z"' "$state/dispatcher.json" >"$root/due.json"
+  cat "$root/due.json" >"$state/dispatcher.json"
+}
+printf '[retry]\nmax_attempts = 1\nmax_postpones = 0\n' >"$root/config/dispatcher.toml"
+pool lim-a
+mode "$over"
+expect 0 run --json enqueue auto --prompt "Write it"
+id=$(jq -r .id <<<"$out")
+job=$(jq -r .job <<<"$out")
+expect 0 wk run --once
+[[ $(wk --json show "$job" | jq -r '"\(.state):\(.limit):\(.limit_until)"') == "failed:true:$(utc "$reset")" ]] || fail "a job over the limit: $(wk --json show "$job")"
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.state):\(.postpones):\(.next_try):\(.attempts | length):\(.attempts[0].job_state)"' <<<"$out") == "waiting:queued:0:$(utc $((reset + 60))):1:limited" ]] || fail "work over the limit waits for the reset: $out"
+[[ $(jq -r .error <<<"$out") == *"hit your session limit"* ]] || fail "the reason: $out"
+expect 0 "$bin" module run fleet -- --json meter
+[[ $(jq -r '.pools[] | select(.pool == "lim-a") | "\(.state):\(.cooldown_until)"' <<<"$out") == "out:$(utc "$reset")" ]] || fail "the pool rests until the reset: $out"
+expect 0 "$bin" module run fleet -- --json stats
+[[ $(jq -r '.agents[] | select(.agent == "claude") | "\(.failed):\(.limited)"' <<<"$out") == 0:1 ]] || fail "a limit is no failure of the agent: $out"
+# other work waits for the same reset, and a look too early changes nothing
+expect 0 run --json enqueue auto --prompt "Write this too"
+[[ $(jq -r '"\(.status):\(.postpones):\(.next_try)"' <<<"$out") == "waiting:0:$(utc $((reset + 60)))" ]] || fail "new work waits for the reset: $out"
+expect 0 run cancel "$(jq -r .id <<<"$out")"
+due "$id"
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.postpones):\(.attempts | length)"' <<<"$out") == waiting:0:1 ]] || fail "still over the limit: $out"
+# after the reset the same agent does it, with its one try unused
+pool lim-b
+mode 'echo written'
+due "$id"
+expect 0 run tick
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.agent):\(.attempts | length)"' <<<"$out") == "done:claude:2" ]] || fail "after the reset: $out"
+[[ $("$bin" --json log --action dispatcher.sent --tail 1 | jq -r '.[0].payload.attempt') == 1 ]] || fail "the limit used up a try"
+# an agent the caller named waits too, and a limit without a reset time does not wait for ever
+mode 'echo "Credit balance is too low"; exit 1'
+expect 0 run --json enqueue claude --prompt "By name"
+id=$(jq -r .id <<<"$out")
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.reason | startswith("blocked: a usage limit"))"' <<<"$out") == failed:true ]] || fail "no reset time and no waits allowed: $out"
+printf '[retry]\nmax_attempts = 1\nmax_postpones = 3\n' >"$root/config/dispatcher.toml"
+pool lim-c
+expect 0 run --json enqueue claude --prompt "By name"
+id=$(jq -r .id <<<"$out")
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.attempts[0].job_state):\(.attempts[0].limit_guess)"' <<<"$out") == waiting:limited:true ]] || fail "a named agent waits: $out"
+expect 0 run cancel "$id"
+# a limit of one model leaves the others: the work goes on with another model at once
+pool lim-d
+mode "case \"\$*\" in *sonnet*) echo \"You've hit your Sonnet limit · resets $(LC_ALL=C date -u -d "@$reset" '+%-I:%M%P') (UTC)\"; exit 1 ;; esac; echo written"
+expect 0 run --json enqueue auto --prompt "Write it"
+id=$(jq -r .id <<<"$out")
+[[ $(jq -r '.attempts[0].entry' <<<"$out") == claude-sonnet-* ]] || fail "the first pick is a Sonnet: $out"
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r '"\(.status):\(.attempts[-1].params.model)"' <<<"$out") == sent:opus ]] || fail "Opus goes on while Sonnet is out: $out"
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r .status <<<"$out") == "done" ]] || fail "done by Opus: $out"
+# an answer that speaks of limits is an answer
+pool lim-e
+mode "echo \"You've hit your session limit · resets 3pm\"; exit 0"
+expect 0 run --json enqueue auto --prompt "What does it say?"
+id=$(jq -r .id <<<"$out")
+expect 0 wk run --once
+expect 0 run --json show "$id"
+[[ $(jq -r .status <<<"$out") == "done" ]] || fail "an answer about limits: $out"
+
 echo "✓ dispatcher (capabilities: $([[ $who == gifts ]] && echo "a stand-in" || echo "the real module"))"

@@ -189,6 +189,12 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 			if l := lastLine(res.stderr); l != "" {
 				res.err += ": " + w.Cfg.Scrub(l)
 			}
+			if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() {
+				if res.limit = w.Cfg.readLimit(res.output, res.stderr, time.Now()); res.limit != nil {
+					// The program's own word for it, not the agent's answer.
+					res.err = fmt.Sprintf("the adapter exited with code %d: %s", code, res.limit.line)
+				}
+			}
 		case res.output == "":
 			res.err = "the agent returned no answer"
 		}

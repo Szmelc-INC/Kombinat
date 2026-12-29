@@ -113,12 +113,14 @@ curated = 1
 quality = 1
 
 [retry]
-# integer 1-1440, default 30 — how long work waits when no agent can take it now (limits, cooldown, busy).
+# integer 1-1440, default 30 — how long work waits when no agent can take it now. When only a usage limit with a
+# known reset time is in the way, it waits for that instead, and the wait does not count below.
 postpone_minutes = 30
 # integer 0-1000, default 16 — after this many waits in a row the dispatch fails as blocked.
 max_postpones = 16
 # integer 1-10, default 2 — attempts at most: a failed job (or one the worker refused) goes to another agent
 # that has not tried it, one tier stronger, until this many tried.
+# A job that a usage limit stopped is no attempt.
 max_attempts = 2
 
 [modules]

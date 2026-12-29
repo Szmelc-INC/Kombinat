@@ -114,5 +114,10 @@
   "module.worker.ui.tools": "Tools",
   "module.worker.ui.truncated": "There is too much text to show at once.",
   "module.worker.ui.waiting": "Jobs that wait for your approval: {n}",
-  "module.worker.ui.worker": "Worker process"
+  "module.worker.ui.worker": "Worker process",
+  "module.worker.ui.error.limit": "The usage limit of this agent's service ran out before the work was finished.",
+  "module.worker.ui.limit.until": "The limit resets: {time}.",
+  "module.worker.ui.limit.dispatcher": "The dispatcher sends this work again by itself.",
+  "module.worker.ui.limit.retry": "Try again once the limit has reset.",
+  "module.worker.ui.now.usage": "The usage limit of the service ran out. This job starts again by itself after {time}."
 }

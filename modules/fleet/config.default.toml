@@ -43,10 +43,11 @@ max_events = 5000
 [meter]
 # array of "POOL=PER_HOUR/PER_DAY" (0 = no cap), default [] — jobs queued per pool before the meter says out.
 caps = []
-# integer 0-10080, default 30 — how long a pool rests after a job failed on a rate limit; 0 = never.
+# integer 0-10080, default 30 — how long a pool rests after a job hit a limit that named no reset time; 0 = never.
+# A limit whose reset time is known rests the pool until then.
 cooldown_minutes = 30
-# RE2 pattern — a failed job's error that counts as a rate limit.
-limit_pattern = '(?i)(rate.?limit|quota|too many requests|usage limit|\b429\b)'
+# RE2 pattern — a failed job's error that counts as a usage or rate limit, for a worker that does not say so itself.
+limit_pattern = '''(?i)(\byou['’]?ve (?:hit|reached) (?:your|the|a) (?:[\w'’-]+ ){0,5}?(?:limit|budget)\b|\b(?:usage|session|weekly|5-hour|spend) limit reached|\bout of (?:extra usage|usage credits)|\bcredit balance is too low|rate.?limit|temporarily limiting requests|too many requests|\bquota\b|\b429\b)'''
 # number (0, 1], default 0.75 — the share of a cap used at which a pool is low.
 low_ratio = 0.75
 # array of "POOL=/absolute/file", default [] — a file with the shares used of the pool's subscription, written by a

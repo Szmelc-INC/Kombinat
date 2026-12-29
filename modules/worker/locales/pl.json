@@ -114,5 +114,10 @@
   "module.worker.ui.tools": "Narzędzia",
   "module.worker.ui.truncated": "Tekstu jest za dużo, żeby pokazać go naraz.",
   "module.worker.ui.waiting": "Zlecenia, które czekają na twoją zgodę: {n}",
-  "module.worker.ui.worker": "Proces wykonujący"
+  "module.worker.ui.worker": "Proces wykonujący",
+  "module.worker.ui.error.limit": "Skończył się limit usługi, z której korzysta ten agent, więc praca nie została dokończona.",
+  "module.worker.ui.limit.until": "Limit odnowi się: {time}.",
+  "module.worker.ui.limit.dispatcher": "Dyspozytor sam wyśle tę pracę jeszcze raz.",
+  "module.worker.ui.limit.retry": "Spróbuj ponownie, gdy limit się odnowi.",
+  "module.worker.ui.now.usage": "Skończył się limit usługi. Zlecenie ruszy samo po {time}."
 }

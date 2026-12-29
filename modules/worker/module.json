@@ -12,6 +12,7 @@
       "worker.started",
       "worker.done",
       "worker.failed",
+      "worker.limited",
       "worker.cancelled"
     ],
     "capabilities": [],
@@ -25,6 +26,9 @@
       "run.poll_ms",
       "run.alive_seconds",
       "run.sweep_seconds",
+      "run.limit_pattern",
+      "run.limit_wait_minutes",
+      "run.limit_wait_actors",
       "queue.prompt_max_bytes",
       "queue.max_active",
       "queue.keep_finished",

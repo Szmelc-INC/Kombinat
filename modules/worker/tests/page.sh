@@ -15,7 +15,7 @@ diff <(keys en) <(keys pl) >/dev/null || fail "en.json and pl.json hold differen
 want=$(
   grep -oE "'ui\.[a-z_.]*[a-z]'" "$page" | tr -d "'"
   printf 'ui.%s\n' state.{all,pending_approval,queued,running,"done",failed,cancelled} tier.{read,write,exec} \
-    now.{slots,agent,adapter,dir,next,nobody} error.{time,empty,exit,gone,rejected,expired,stopped,dir}
+    now.{slots,agent,adapter,dir,next,nobody,usage} error.{time,empty,exit,gone,rejected,expired,stopped,dir}
 )
 [[ $(wc -l <<<"$want") -gt 80 ]] || fail "no texts found in the page"
 while read -r k; do
