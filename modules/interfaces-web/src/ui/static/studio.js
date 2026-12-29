@@ -1,15 +1,16 @@
-// Home and one work in the theme "studio": a field for what waits for the human, a stage where each work is a solid that
-// could not be built, a map, and the tape of the day. work.js says what is true, forms.js draws the solids, flow.js the
-// map and the way of one work; this file lays them out. The canvas stays while the human goes into a work and back, so
-// the solid flies there instead of being drawn anew.
-import { mini, stage } from '/static/forms.js';
+// Home and one work in the theme "studio": a space with the human in the middle and each work an island around, panels of
+// what waits and what passed between the agents, a map, and the tape of the day. work.js says what is true, space.js draws
+// the space, flow.js the map and the way of one work; this file lays them out. The space stays while the human goes into
+// a work and back, so that is a flight and not another page.
+import { mini } from '/static/forms.js';
 import { map, path } from '/static/flow.js';
+import { space } from '/static/space.js';
 import { h, pageContext, store, t } from '/static/lib.js';
 import { detail } from '/static/work.js';
 
 const ACTIVE = ['working', 'limit', 'queued'];
-const SCENE = 4; // works the stage has room for; more go to the map
-const LINGER = 9000; // ms a finished work stays on the stage, so that its end is seen
+const ISLES = 8; // works the space has room for; more go to the map
+const LINGER = 60000; // ms a finished work keeps its island, so that its end is seen
 const NEXT = 4; // rows under the question
 const HOUR = 3600e3;
 
@@ -63,11 +64,11 @@ function fill(el, sign, draw) {
 // app: reader, title(module), confirm(text), refresh(), details(), onEvents.
 export function studio(root, app) {
   const reader = app.reader;
-  const canvas = h('canvas.st-canvas', { 'aria-hidden': 'true' });
-  const view = h('div.st-view', {}, canvas);
+  const view = h('div.st-view');
   root.replaceChildren(view);
   const wish = matchMedia('(prefers-reduced-motion: reduce)');
-  const scene = stage(canvas, { reduced: wish.matches });
+  const scene = space(view, { reduced: wish.matches, over: (key) => { for (const el of view.querySelectorAll('[data-work]')) el.classList.toggle('sp-hot', el.dataset.work === key); },
+    open: (key) => { location.hash = key.startsWith('pick:') ? '#/m/' + Object.fromEntries(picks())[key.slice(5)] : '#/work/' + encodeURIComponent(key); } });
   const times = new Map(); // element: the moment it counts from, or to
   const before = new Map(); // work: its last state here
   const lately = new Map(); // work: when it ended before our eyes
@@ -125,42 +126,59 @@ export function studio(root, app) {
   }
   const model = (w) => ({ shape: w.shape, state: w.state, steps: w.steps });
 
-  // --- The solids: every .st-slot in sight is a place for one, measured in the layout and not on the screen, because
-  // the elements around it slide in.
+  // --- The space: who is in it, and where on the canvas the look goes.
 
-  function placeOf(el) {
-    const box = { x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight };
-    // While an ancestor is moving it is the offset parent, so the sum goes through all of them.
-    for (let e = el; e && e !== view; e = e.offsetParent) { box.x += e.offsetLeft; box.y += e.offsetTop; }
-    return box;
+  const plain = (w) => (['limit', 'queued', 'done', 'failed', 'stopped'].includes(w.state) || !w.steps?.total ? note(w) : t('studio.note.steps', { n: Math.min(w.steps.done + 1, w.steps.total), total: w.steps.total }));
+  const crewOf = (w) => w.attempts.map((a) => a.agent).filter((n, i, all) => n && n !== all[i - 1]).slice(-5);
+  const sender = (w) => (w.origin.kind === 'human' ? '' : w.origin.kind === 'module' ? w.origin.name || 'other' : w.origin.kind);
+  const senderName = (w) => (!sender(w) ? t('studio.kind.human') : w.origin.kind !== 'module' ? t('studio.from.' + w.origin.kind) : w.origin.name ? app.title(w.origin.name) : t('studio.from.module'));
+  const doer = (w) => (w.shape === 'talk' ? t('studio.kind.talk') : w.who || kind(w));
+  const picks = () => [['talk', 'sessions'], ['job', 'worker'], ['flow', 'workflows'], ['assistant', 'assistant']].filter(([, m]) => app.runs(m));
+  // cast says who gets an island: what waits and works first, then what ended here or in the last hour.
+  function cast(all, key) {
+    const live = all.filter((w) => w.state === 'needs' || ACTIVE.includes(w.state) || (w.state === 'failed' && w.once) || lately.has(w.key) || w.key === key);
+    const rest = live.length ? all.filter((w) => !live.includes(w) && w.state === 'done' && w.end > Date.now() - HOUR) : [];
+    const front = [...live.filter((w) => w.key === key), ...live.filter((w) => w.key !== key), ...rest];
+    return { shown: front.slice(0, ISLES), more: live.length - Math.min(live.length, ISLES) };
   }
-  let asked = 0;
-  function arrange() {
-    cancelAnimationFrame(asked);
-    asked = requestAnimationFrame(() => {
-      if (gone) return;
-      const items = [];
-      for (const el of view.querySelectorAll('.st-slot')) {
-        const item = el.solid;
-        if (item && el.offsetWidth > 20 && el.offsetHeight > 20) items.push({ size: 'big', ...item, box: placeOf(el) });
-      }
-      scene.set(items);
+  function people(all, key) {
+    const { shown } = cast(all, key);
+    if (!shown.length) {
+      scene.set(picks().map(([shape], i) => ({ key: 'pick:' + shape, shape, state: 'queued', steps: shape === 'flow' ? { done: 0, total: 8 } : null, title: t('studio.pick.' + shape), sub: t('studio.pick.' + shape + '.help'), from: '', crew: [], plain: true, order: i })), {}, { you: t('studio.kind.human'), quiet: true });
+      return;
+    }
+    scene.set(shown.map((w) => ({ key: w.key, ...model(w), title: name(w), sub: w.state === 'needs' ? t('studio.state.needs') : plain(w), from: sender(w), crew: crewOf(w), order: w.created ?? w.since ?? 0 })),
+      Object.fromEntries(shown.filter(sender).map((w) => [sender(w), senderName(w)])), { you: t('studio.kind.human') });
+  }
+  // passed lists what went from one to another, newest first; only what the modules' lists say.
+  function passed(all) {
+    const out = [];
+    for (const w of all) {
+      const say = (when, what, from, to) => { if (when) out.push({ at: when, what, from, to, w }); };
+      if (w.created && w.shape !== 'talk') say(w.created, 'order', senderName(w), w.attempts[0]?.agent || doer(w));
+      w.attempts.forEach((a, i) => { const b = w.attempts[i + 1]; if (b && a.agent && b.agent && a.agent !== b.agent) say(b.start ?? b.at, 'next', a.agent, b.agent); });
+      if (w.state === 'needs') say(w.since, 'question', doer(w), t('studio.kind.human'));
+      if (w.state === 'done' || w.state === 'failed') say(w.end, w.state === 'done' ? 'result' : 'failure', doer(w), senderName(w));
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
+  // room measures where the look goes and how tall the canvas is; the canvas covers the first part of the page only.
+  let measured = 0;
+  function measure() {
+    cancelAnimationFrame(measured);
+    measured = requestAnimationFrame(() => {
+      if (gone || !place) return;
+      const box = place.box();
+      if (!box) return;
+      view.style.setProperty('--room', box.h + 'px');
+      scene.avoid(place.panes?.() ?? []);
+      scene.aim({ x: box.x / Math.max(1, view.clientWidth), y: box.y / Math.max(1, box.h), fit: box.fit });
     });
   }
-  const slot = (item) => Object.assign(h('span.st-slot', { 'aria-hidden': 'true' }), { solid: item });
-  // The solid of an opened work can be turned by hand.
-  function turning(el, key) {
-    let x = null;
-    el.classList.add('st-turn');
-    el.addEventListener('pointerdown', (e) => { x = e.clientX; el.setPointerCapture(e.pointerId); });
-    el.addEventListener('pointermove', (e) => { if (x !== null) { scene.turn(key, e.clientX - x); x = e.clientX; } });
-    for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, () => { x = null; });
-    el.addEventListener('pointerenter', () => scene.hover(key));
-    el.addEventListener('pointerleave', () => scene.hover(null));
-    return el;
-  }
-  const sized = new ResizeObserver(arrange);
+  const sized = new ResizeObserver(measure);
   sized.observe(view);
+  const slot = (w) => h('span.st-slot', { 'aria-hidden': 'true' }, w && sign(model(w)));
 
   // --- Home.
 
@@ -171,10 +189,19 @@ export function studio(root, app) {
     const bar = h('header.st-bar');
     const heading = h('div');
     const views = h('div.st-switch', { role: 'group', 'aria-label': t('studio.view') });
-    const stageList = h('ul.st-stage');
+    const left = h('div.sp-side.sp-left');
+    const right = h('div.sp-side.sp-right');
+    const down = h('button.sp-down', { type: 'button', onclick: () => dayBox.scrollIntoView({ behavior: wish.matches || quiet ? 'auto' : 'smooth', block: 'end' }) }, t('studio.day.hours'));
+    const top = h('header.st-bar');
+    const room = h('section.sp-room', {}, top, left, right, down);
+    const card = h('section.sp-pane.sp-red', { 'aria-live': 'polite' });
+    const others = h('section.sp-pane');
+    const calm = h('section.sp-pane.sp-calm');
+    const passing = h('section.sp-pane');
+    const team = h('section.sp-pane');
+    sized.observe(room);
     const paper = h('div');
     const mapBox = h('div.st-map', {}, paper);
-    const empty = h('section.st-empty');
     const dayBox = h('section.st-day');
     const lost = h('section.st-more');
     let flow = null;
@@ -203,23 +230,24 @@ export function studio(root, app) {
       const running = active.filter((w) => w.state === 'working').length;
       const asking = reader.asking().length > 0 && !all.length;
       const chosen = store.get('studio.view');
-      const asMap = chosen ? chosen === 'map' : active.length > SCENE;
+      const asMap = chosen === 'map';
       const rows = [...needs.slice(1), ...broken];
       const idle = !needs.length && !broken.length && !active.length && !ended.length;
       view.dataset.light = night() ? 'night' : 'day';
 
       const first = needs[0];
-      if (first) {
+      if (first && asMap) {
         const q = question(first);
         fill(decision, [first.key, first.since, q, who(first), first.ask, model(first)], () => [
           h('div.st-words', {}, ago('p.st-lead', first.since, (time) => (time ? t('studio.waits', { time }) : t('studio.waits.now'))),
             h(q.length > 60 ? 'h1.long' : 'h1', { title: q }, q),
             h('a.st-act', { href: first.ask.href }, ask(first)), h('p.st-who', {}, who(first))),
-          slot({ key: first.key, ...model(first) })]);
+          slot(first)]);
       } else said.delete(decision);
 
-      keyed(next, rows.slice(0, NEXT), () => h('li'));
-      rows.slice(0, NEXT).forEach((w, i) => {
+      // The small solids can be drawn only in a part that is about to be on the page.
+      if (asMap) keyed(next, rows.slice(0, NEXT), () => h('li'));
+      if (asMap) rows.slice(0, NEXT).forEach((w, i) => {
         const li = next.children[i];
         li.dataset.state = w.state;
         fill(li, [w.state, w.since, w.ask, name(w), w.why], () => [sign(model(w)),
@@ -229,42 +257,67 @@ export function studio(root, app) {
       });
 
       const line = asking ? t('studio.asking') : active.length ? t(running ? 'studio.works' : 'studio.works.none', { n: running || active.length }) : t('studio.works.nobody');
-      fill(heading, [line, Boolean(first)], () => [h(first ? 'h2' : 'h1', {}, line)]);
-      fill(views, [asMap], () => ['scene', 'map'].map((v) => h('button', { type: 'button', 'aria-pressed': String((v === 'map') === asMap), onclick: () => { store.set('studio.view', v); redraw(); } }, t('studio.view.' + v))));
+      fill(heading, [line, Boolean(first), asMap, idle], () => [idle && !asMap ? null : h(first && asMap ? 'h2' : 'h1', {}, line)]);
+      fill(views, [asMap], () => ['space', 'map'].map((v) => h('button', { type: 'button', 'aria-pressed': String((v === 'map') === asMap), onclick: () => { store.set('studio.view', v); redraw(); } }, t('studio.view.' + v))));
 
-      const cast = [...active, ...ended].slice(0, SCENE);
-      if (!asMap) {
-        keyed(stageList, cast, () => h('li'));
-        cast.forEach((w, i) => {
-          const li = stageList.children[i];
-          const place = li.querySelector('.st-slot');
-          if (place) place.solid = { key: w.key, ...model(w) };
-          fill(li, [w.state, w.title, w.who, w.steps, w.start, w.until], () => {
-            const a = h('a.st-job', { href: link(w), onmouseenter: () => scene.hover(w.key), onmouseleave: () => scene.hover(null), onfocus: () => scene.hover(w.key), onblur: () => scene.hover(null) },
-              slot({ key: w.key, ...model(w) }), h('span.st-words', {}, h('b', {}, name(w)), h('span.st-note', {}, note(w)), timeOf(w)));
-            a.dataset.state = w.state;
-            return [a];
-          });
-        });
-      }
+      scene.show(!asMap);
+      if (!asMap) drawRoom({ all, first, rows, idle, asking });
+      // The heading and the switch stand over the space or over the map.
+      const over = asMap ? bar : top;
+      if (heading.parentNode !== over) over.append(heading, views);
       const onMap = all.filter((w) => !w.seen);
       if (asMap && !flow) (flow = map(paper, onMap, { t, name: app.title, open: (w) => { location.hash = link(w); } })).pause(quiet);
       else if (asMap) flow.update(onMap);
       else if (flow) { flow.destroy(); flow = null; paper.replaceChildren(); }
 
-      if (idle) {
-        const done = all.filter((w) => w.state === 'done').length;
-        fill(empty, [done, asking], () => [h('div.st-words', {}, h('h1', {}, asking ? t('studio.asking') : t('studio.calm')), h('p.st-sub', {}, asking ? '' : done ? t('studio.calm.done', { n: done }) : t('studio.calm.help'))),
-          h('ul.st-picks', {}, [['talk', 'sessions'], ['job', 'worker'], ['flow', 'workflows'], ['assistant', 'assistant']].filter(([, m]) => app.runs(m))
-            .map(([shape, m]) => h('li', {}, h('a.st-pick', { href: '#/m/' + m, onmouseenter: () => scene.hover('pick:' + shape), onmouseleave: () => scene.hover(null) }, slot({ key: 'pick:' + shape, shape, state: 'queued', steps: shape === 'flow' ? { done: 0, total: 8 } : null }), h('b', {}, t('studio.pick.' + shape)), h('span', {}, t('studio.pick.' + shape + '.help'))))))]);
-      }
       drawDay();
       const missing = reader.lost();
       fill(lost, [missing], () => [missing.length > 0 && h('p.small.mute', {}, t('home.lost', { names: missing.map(app.title).join(', ') }), ' ', h('button.btn.ghost', { type: 'button', onclick: () => reader.retry() }, t('retry'))), more]);
       const dayOn = dayBox.childElementCount > 0;
-      order(idle ? [empty, ...(asMap && onMap.length ? [mapBox] : []), dayOn && dayBox, lost].filter(Boolean)
-        : [first && decision, rows.length > 0 && next, bar, asMap ? mapBox : cast.length > 0 && stageList, dayOn && dayBox, lost].filter(Boolean));
-      arrange();
+      order(asMap ? [first && decision, rows.length > 0 && next, bar, mapBox, dayOn && dayBox, lost].filter(Boolean) : [room, dayOn && dayBox, lost].filter(Boolean));
+      down.hidden = !dayOn;
+      measure();
+    }
+
+    const line = (w, title, sub, more) => {
+      const a = h('a.sp-row', { href: link(w), onmouseenter: () => scene.hover(w.key), onmouseleave: () => scene.hover(null), onfocus: () => scene.hover(w.key), onblur: () => scene.hover(null) }, h('b', {}, title), h('span', {}, sub), more);
+      a.dataset.work = w.key;
+      a.dataset.state = w.state;
+      return h('li', {}, a);
+    };
+    function drawRoom({ all, first, rows, idle, asking }) {
+      const { shown, more: hidden } = cast(all, '');
+      people(all, '');
+      if (first) {
+        const q = question(first);
+        fill(card, [first.key, first.since, q, who(first), first.ask], () => [ago('p.sp-lead', first.since, (time) => (time ? t('studio.waits', { time }) : t('studio.waits.now'))),
+          h('h2', { title: q }, q), h('p.sp-lead', {}, who(first)), h('a.st-act', { href: first.ask.href }, ask(first))]);
+      }
+      fill(others, [rows.slice(0, NEXT).map((w) => [w.key, w.state, w.since, w.ask, name(w), w.why])], () => [h('h2', {}, t('studio.rows')), h('ul', {}, rows.slice(0, NEXT).map((w) => line(w, w.state === 'needs' ? question(w) : name(w),
+        w.state === 'needs' ? who(w) : [t('studio.note.failed'), w.why].filter(Boolean).join(': '), w.since && ago('time', w.since, (time) => time))))]);
+      const done = all.filter((w) => w.state === 'done').length;
+      fill(calm, [done, asking], () => [h('h1.sp-big', {}, asking ? t('studio.asking') : t('studio.calm')), h('p', {}, asking ? '' : done ? t('studio.calm.done', { n: done }) : t('studio.calm.help'))]);
+      const news = passed(all).slice(0, 5);
+      fill(passing, [news.map((p) => [p.w.key, p.at, p.what, p.from, p.to])], () => [h('h2', {}, t('studio.passed')), h('ol', {}, news.map((p) => line(p.w, name(p.w), [h('i', {}, t('studio.passed.' + p.what)), ` ${p.from} → ${p.to}`], h('time', {}, at(p.at)))))]);
+      if (idle) fill(team, ['idle', picks().length], () => [h('h2', {}, t('studio.begin')), h('ul', {}, picks().map(([shape, m]) => h('li', {}, h('a.sp-row', { href: '#/m/' + m, onmouseenter: () => scene.hover('pick:' + shape), onmouseleave: () => scene.hover(null), onfocus: () => scene.hover('pick:' + shape), onblur: () => scene.hover(null) }, h('b', {}, t('studio.pick.' + shape)), h('span', {}, t('studio.pick.' + shape + '.help'))))))]);
+      else {
+        const busy = shown.filter((w) => ACTIVE.includes(w.state));
+        fill(team, [busy.map((w) => [w.key, w.state, w.start, w.until, name(w), plain(w)]), hidden], () => [h('h2', {}, t('studio.team')), h('ul', {}, busy.map((w) => line(w, name(w), plain(w), w.state === 'working' && (w.start ?? w.since) ? ago('time', w.start ?? w.since, (time) => time) : null))),
+          hidden > 0 && h('button.btn', { type: 'button', onclick: () => { store.set('studio.view', 'map'); redraw(); } }, t('studio.hidden', { n: hidden }))]);
+        team.hidden = !busy.length;
+      }
+      if (idle) team.hidden = false;
+      const lay = (box, parts) => { for (const c of [...box.children]) if (!parts.includes(c)) c.remove(); parts.forEach((p, i) => { if (box.children[i] !== p) box.insertBefore(p, box.children[i] ?? null); }); };
+      lay(left, [first && card, idle && calm, rows.length > 0 && others].filter(Boolean));
+      lay(right, idle ? [team, news.length > 0 && passing].filter(Boolean) : [news.length > 0 && passing, team].filter(Boolean));
+    }
+    const panes = () => [...left.children, ...right.children].map((p) => { const b = p.parentNode; return [b.offsetLeft + p.offsetLeft, b.offsetTop + p.offsetTop, b.offsetLeft + p.offsetLeft + p.offsetWidth, b.offsetTop + p.offsetTop + p.offsetHeight]; });
+    // The look goes to the middle of what the panels leave free.
+    function box() {
+      if (!room.isConnected) return null;
+      const [w, tall] = [room.clientWidth, room.clientHeight];
+      const beside = left.offsetTop < tall * 0.5 && right.offsetWidth < w * 0.45;
+      return { x: beside ? ((left.childElementCount ? left.offsetWidth : 0) + w - right.offsetWidth) / 2 : w / 2, y: beside ? tall * 0.49 : Math.max(150, left.offsetTop * 0.55), h: tall, fit: beside ? w - right.offsetWidth - (left.childElementCount ? left.offsetWidth : 0) - 60 : w };
     }
 
     // The rest of the old Home: numbers, modules, events.
@@ -279,7 +332,7 @@ export function studio(root, app) {
       const to = Math.max(now + hours * HOUR * 0.08, Math.min(now + hours * HOUR * 0.35, ...works().filter((w) => w.state === 'limit' && w.until > now).map((w) => w.until + 6e4)));
       const x = (ms) => Math.min(1, Math.max(0, (ms - from) / (to - from)));
       const put = (el, a, b) => { el.style.setProperty('--a', x(a).toFixed(4)); if (b !== undefined) el.style.setProperty('--b', x(b).toFixed(4)); return el; };
-      const lanes = d.lanes.map((l) => ({ ...l, last: Math.max(...l.bars.map((b) => b.to), ...l.marks.map((m) => m.at)) })).sort((a, b) => b.last - a.last).slice(0, reader.works().some((w) => w.state === 'needs') ? 4 : 6);
+      const lanes = d.lanes.map((l) => ({ ...l, last: Math.max(...l.bars.map((b) => b.to), ...l.marks.map((m) => m.at)) })).sort((a, b) => b.last - a.last).slice(0, 6);
       if (!lanes.length) { dayBox.replaceChildren(); said.delete(dayBox); return; }
       // A minute is as fine as the tape can be seen, so it is laid anew once a minute or on news.
       fill(dayBox, [Math.floor(now / 6e4), hours, lanes.map((l) => [l.key, l.name, l.bars.map((b) => [b.from, b.state, b.live]), l.marks.length])], () => {
@@ -302,8 +355,7 @@ export function studio(root, app) {
         }))];
       });
     }
-    bar.append(heading, views);
-    return { key: '', el, draw, still: () => flow?.pause(quiet), stop: () => flow?.destroy() };
+    return { key: '', el, draw, box, panes, still: () => flow?.pause(quiet), stop: () => flow?.destroy() };
   }
 
   // --- One work.
@@ -344,7 +396,7 @@ export function studio(root, app) {
         fill(top, ['none', reader.asking().length], () => [h('div.st-words', {}, h('a.st-back', { href: '#/' }, t('studio.back')), h('h1', {}, reader.asking().length ? t('studio.asking') : t('studio.gone')), h('p.st-note', {}, reader.asking().length ? '' : t('studio.gone.help'))), slot(null)]);
         for (const x of [steps, way, more]) x.remove();
         if (!top.isConnected) el.append(top);
-        return arrange();
+        return measure();
       }
       if (w.once) reader.see(w);
       read(w);
@@ -359,9 +411,8 @@ export function studio(root, app) {
           h('div.st-acts', {}, w.ask && h('a.st-act', { href: w.ask.href }, ask(w)),
             running && w.shape === 'job' && h('button.btn', { type: 'button', onclick: app.guarded(() => stop(w)) }, t('studio.stop')),
             h('a.btn', { href: w.href }, t('studio.open', { name: app.title(module) })))),
-        turning(slot({ key: w.key, ...model(w) }), w.key)]);
-      const at0 = top.querySelector('.st-slot');
-      if (at0) at0.solid = { key: w.key, ...model(w) };
+        slot(null)]);
+      people(works(), key);
 
       const list = info?.steps?.filter((s) => !s.depth) ?? [];
       if (list.length) {
@@ -387,12 +438,21 @@ export function studio(root, app) {
       const wanted = [top, list.length ? steps : w.shape !== 'flow' ? way : null, more.childElementCount ? more : null].filter(Boolean);
       for (const child of [...el.children]) if (!wanted.includes(child)) child.remove();
       wanted.forEach((part, i) => { if (el.children[i] !== part) el.insertBefore(part, el.children[i] ?? null); });
-      arrange();
+      measure();
     }
-    return { key, el, draw, still: () => flow?.pause(quiet), stop: () => flow?.destroy() };
+    // The place left free beside the words, or under them in a narrow window.
+    function box() {
+      const free = top.querySelector('.st-slot');
+      if (!free) return null;
+      let [x, y] = [0, 0];
+      for (let e = free; e && e !== view; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
+      return { x: x + free.offsetWidth / 2, y: y + free.offsetHeight * 0.41, h: top.offsetHeight, fit: Math.min(free.offsetWidth, free.offsetHeight) };
+    }
+    sized.observe(top);
+    return { key, el, draw, box, still: () => flow?.pause(quiet), stop: () => flow?.destroy() };
   }
 
-  // --- Going from one to the other: the words change, the canvas and the solids on it stay.
+  // --- Going from one to the other: the words change, the space stays and the camera flies.
 
   function redraw() {
     if (!gone) place?.draw();
@@ -404,7 +464,11 @@ export function studio(root, app) {
     place = key ? workPlace(key) : homePlace();
     document.title = 'Kombinat';
     if (old) { old.stop(); old.el.replaceWith(place.el); } else view.append(place.el);
+    scene.show(Boolean(key) || store.get('studio.view') !== 'map');
     place.draw();
+    const spot = place.box();
+    scene.focus(key, spot ? { x: spot.x / Math.max(1, view.clientWidth), y: spot.y / Math.max(1, spot.h), fit: spot.fit } : undefined);
+    if (!old) scene.jump();
     if (old) {
       document.getElementById('main').scrollTo?.(0, 0);
       scrollTo(0, 0);
