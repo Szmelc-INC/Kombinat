@@ -169,7 +169,7 @@ export default async function mount(root, ctx) {
       }
       await load();
       toast(t('give.waits', { why: made.reason ?? '' }));
-    }) }, h('label', {}, t('give.text'), text), h('div.inline', {}, h('label.inline', {}, web, t('give.web'))), h('p.small.mute', {}, t('give.help')),
+    }) }, h('label', {}, t('give.text'), text), h('label.inline', {}, web, t('give.web')), h('p.small.mute', {}, t('give.help')),
     h('div.inline', {}, h('button.btn.primary', { type: 'submit' }, t('give.send')), h('button.btn', { type: 'button', onclick: close }, t('give.cancel')))));
     text.focus();
     text.setSelectionRange(0, 0);
