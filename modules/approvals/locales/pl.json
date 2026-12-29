@@ -1,6 +1,6 @@
 {
-  "module.approvals.title": "Akceptacje",
-  "module.approvals.description": "Praca prosi o zgodę, a człowiek ją stempluje, raz na każdą pracę.",
+  "module.approvals.title": "Zgody",
+  "module.approvals.description": "Praca prosi o zgodę, a człowiek ją daje albo odmawia, raz na każdą pracę.",
   "module.approvals.state.pending": "Czeka",
   "module.approvals.state.approved": "Zatwierdzone",
   "module.approvals.state.rejected": "Odrzucone",
@@ -14,13 +14,13 @@
   "module.approvals.field.state": "Stan",
   "module.approvals.field.reason": "Powód (wymagany przy odrzuceniu)",
   "module.approvals.filter.all": "Wszystkie stany",
-  "module.approvals.waiting": "Czeka na stempel",
+  "module.approvals.waiting": "Czeka na zgodę",
   "module.approvals.empty": "Nic tu nie ma.",
   "module.approvals.valid": "Można wykorzystać do {time}",
   "module.approvals.approve": "Zatwierdź",
   "module.approvals.reject": "Odrzuć",
   "module.approvals.withdraw": "Wycofaj",
-  "module.approvals.stamps": "Stemple",
+  "module.approvals.stamps": "Decyzje",
   "module.approvals.user": "użytkownik {user}",
-  "module.approvals.stamps.empty": "Jeszcze bez stempli."
+  "module.approvals.stamps.empty": "Jeszcze bez decyzji."
 }
