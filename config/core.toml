@@ -16,4 +16,5 @@ grants = [
   "proposals:*",
   "schedule:*",
   "worker:*",
+  "workfiles:schedule",
 ]
