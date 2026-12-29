@@ -3,7 +3,7 @@
 @media (min-width:900px){
   :root[data-nav="side"]{
     --side:236px;
-    & body{padding-left:var(--side)}
+    & body:has(>.top:not([hidden])){padding-left:var(--side)}
     & .top{position:fixed;inset:0 auto 0 0;width:var(--side);min-height:0;flex-flow:column nowrap;align-items:stretch;gap:0;padding:0;border-bottom:0;border-right:var(--bw) solid var(--line);overflow:auto}
     & .top .brand{flex:none;padding:20px 18px 18px}
     & .top nav{flex:1 0 auto;flex-direction:column;align-self:auto}
@@ -23,4 +23,4 @@
     & .top .push .btn{justify-content:space-between}
   }
 }
-@media print{:root[data-nav="side"] body{padding-left:0}}
+@media print{:root[data-nav="side"] body:has(>.top){padding-left:0}}
