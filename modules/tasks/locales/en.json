@@ -23,5 +23,15 @@
   "module.tasks.delete.sure": "Delete for good?",
   "module.tasks.filter.all": "All states",
   "module.tasks.children": "Child tasks",
-  "module.tasks.comment": "Comment"
+  "module.tasks.comment": "Comment",
+  "module.tasks.give": "Give to an agent",
+  "module.tasks.give.text": "The agent gets exactly this text",
+  "module.tasks.give.help": "You may change it before sending. The dispatcher picks the agent. It sees only this text, not your files.",
+  "module.tasks.give.send": "Send to an agent",
+  "module.tasks.give.cancel": "Cancel",
+  "module.tasks.give.job": "Open job {id}",
+  "module.tasks.give.going": "An agent already has this task.",
+  "module.tasks.give.waits": "The task waits for a free agent. {why}",
+  "module.tasks.give.off": "The dispatcher module is off, so nobody can pick an agent. Enable it under Modules.",
+  "module.tasks.body.prompt": "Text for the agent"
 }

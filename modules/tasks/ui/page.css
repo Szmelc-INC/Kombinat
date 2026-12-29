@@ -2,3 +2,6 @@
 .prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .rows .btn.grow{justify-content:flex-start;text-align:left}
 .rows .btn[aria-current]{border-color:var(--edge)}
+.tk-note{margin:12px 0}
+.tk-note dd{white-space:pre-wrap}
+.form.well textarea{min-height:200px}

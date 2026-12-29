@@ -1,11 +1,42 @@
 // Tasks page of the web interface: list and filter on the left, one task on the right.
 const STATUSES = ['idea', 'planned', 'queued', 'running', 'done', 'failed', 'dropped'];
+const IDLE = ['idea', 'planned', 'failed']; // states in which an agent may be given the task
 const MARKS = { running: 'working', done: 'done', failed: 'failed' };
 
+// order is the text an agent gets for a task: body.prompt as it is, else the title and the
+// description in the frame the worker uses for a task (modules/worker, TaskPrompt).
+export function order(task) {
+  const { prompt, summary } = task.body ?? {};
+  if (typeof prompt === 'string' && prompt.trim()) return prompt;
+  return 'You are an agent in the Kombinat system. Do the task below and answer concisely, in the language of the task.\n\n# Task\n' + task.title + '\n'
+    + (typeof summary === 'string' && summary.trim() ? `\n# Description\n${summary}\n` : '');
+}
+
+// plain writes any value of a body as text, without JSON's marks.
+export function plain(v) {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(plain).join(v.some((x) => x && typeof x === 'object') ? '\n' : ', ');
+  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k}: ${plain(x)}`).join('\n');
+  return String(v);
+}
+
+// clip shortens a line to a number of bytes, whole characters only.
+function clip(text, max) {
+  const enc = new TextEncoder();
+  let out = '';
+  let n = 0;
+  for (const c of text) {
+    if ((n += enc.encode(c).length) > max) break;
+    out += c;
+  }
+  return out;
+}
+
 export default async function mount(root, ctx) {
-  const { h, t, api, status, panel, guarded, when, onEvents } = ctx;
+  const { h, t, api, status, panel, guarded, when, toast, onEvents } = ctx;
   let tasks = [];
-  let open = null;
+  // A link may name the task: #/m/tasks/12.
+  let open = Number(/^#\/m\/[^/]+\/(\d+)$/.exec(location.hash)?.[1]) || null;
   let seq = 0;
   let dirty = false; // unsaved typing in the details
   let shownID = null;
@@ -80,15 +111,67 @@ export default async function mount(root, ctx) {
       open = null;
       await load();
     }) }, t('delete'));
-    const body = task.body && Object.keys(task.body).length > 0 ? h('pre.out', {}, JSON.stringify(task.body, null, 2)) : '';
+    const slot = h('div');
+    const give = h('button.btn', { type: 'button', hidden: !IDLE.includes(task.status), onclick: guarded(async () => { await offer(task, slot, give); }) }, t('give'));
     details.replaceChildren(
       panel(`#${task.id}`, h('div.body', {}, h('form.form', { onsubmit: save },
         ...Object.entries(f).map(([k, el]) => h('label', {}, t('field.' + k), el)),
-        h('div.inline', {}, h('button.btn', { type: 'submit' }, t('save')), del)), body,
+        h('div.inline', {}, h('button.btn', { type: 'submit' }, t('save')), give, del)), slot, notes(task.body),
       h('p.small.mute', {}, when(task.updated_at)))),
       children.length ? panel(t('children'), h('ul.rows', {}, children.map((c) => h('li', {}, mark(c.status),
         h('button.btn.ghost.grow', { type: 'button', onclick: guarded(async () => { open = c.id; await load(); }) }, c.title))))) : '',
       panel(`${t('comments')}: ${count(comments)}`, h('div.body', {}, comments.map((c) => thread(task.id, c)), form(task.id, null))));
+  }
+
+  // notes shows the body: the description as text, the rest by name.
+  function notes(body) {
+    const { summary, ...rest } = body ?? {};
+    const more = Object.entries(rest).filter(([, v]) => plain(v) !== '');
+    return [typeof summary === 'string' ? summary.trim() && h('div.prose.tk-note', {}, summary) : summary !== undefined && h('div.prose.tk-note', {}, plain(summary)),
+      more.length > 0 && h('dl.facts.tk-note', {}, more.map(([k, v]) => [h('dt', {}, k === 'prompt' ? t('body.prompt') : k), h('dd.prose', {}, plain(v))]))];
+  }
+
+  // --- Give the task to an agent: the dispatcher picks one, the worker runs the job by its own rules and stamps.
+
+  async function dispatcher(...args) {
+    let r;
+    try {
+      r = await ctx.call('dispatcher', '--json', ...args);
+    } catch (err) {
+      throw err.status === 404 ? new Error(t('give.off')) : err;
+    }
+    if (r.status !== 'ok') throw new Error((r.stderr ?? '').trim().split('\n').at(-1).replace(/^dispatcher: /, '') || r.error || r.status);
+    return JSON.parse(r.stdout);
+  }
+
+  const job = (id) => h('a.btn', { href: '#/m/worker/' + id }, t('give.job', { id }));
+
+  // offer shows the exact text before anything is sent; nothing leaves without the second button.
+  async function offer(task, slot, give) {
+    const going = (await dispatcher('list', '--limit', '200')).find((d) => d.task === String(task.id));
+    if (going) {
+      slot.replaceChildren(h('div.well', {}, h('p', {}, t('give.going')), going.job ? job(going.job) : h('p.small.mute', {}, going.reason ?? '')));
+      return;
+    }
+    const was = dirty;
+    const text = h('textarea', { required: true, rows: 10, value: order(task), 'aria-label': t('give.text') });
+    const close = () => { slot.replaceChildren(); give.hidden = false; dirty = was; };
+    dirty = true; // a live reload must not take the text away
+    give.hidden = true;
+    slot.replaceChildren(h('form.form.well', { onsubmit: guarded(async () => {
+      const made = await dispatcher('enqueue', 'auto', '--stdin', '--title', clip(task.title, 200), '--task', String(task.id), { stdin: text.value });
+      dirty = false;
+      if (made.status === 'failed') throw new Error(made.reason || t('status.failed'));
+      if (made.job) {
+        location.hash = '#/m/worker/' + made.job;
+        return;
+      }
+      await load();
+      toast(t('give.waits', { why: made.reason ?? '' }));
+    }) }, h('label', {}, t('give.text'), text), h('p.small.mute', {}, t('give.help')),
+    h('div.inline', {}, h('button.btn.primary', { type: 'submit' }, t('give.send')), h('button.btn', { type: 'button', onclick: close }, t('give.cancel')))));
+    text.focus();
+    text.setSelectionRange(0, 0);
   }
 
   const count = (cs) => cs.reduce((n, c) => n + 1 + count(c.replies), 0);
