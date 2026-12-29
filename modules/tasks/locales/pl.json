@@ -23,5 +23,15 @@
   "module.tasks.delete.sure": "Usunąć na dobre?",
   "module.tasks.filter.all": "Wszystkie stany",
   "module.tasks.children": "Zadania podrzędne",
-  "module.tasks.comment": "Skomentuj"
+  "module.tasks.comment": "Skomentuj",
+  "module.tasks.give": "Daj agentowi",
+  "module.tasks.give.text": "Agent dostanie dokładnie ten tekst",
+  "module.tasks.give.help": "Możesz go zmienić przed wysłaniem. Agenta dobierze Kombinat. Agent widzi tylko ten tekst, nie widzi Twoich plików.",
+  "module.tasks.give.send": "Wyślij agentowi",
+  "module.tasks.give.cancel": "Anuluj",
+  "module.tasks.give.job": "Otwórz zlecenie {id}",
+  "module.tasks.give.going": "To zadanie ma już agent.",
+  "module.tasks.give.waits": "Zadanie czeka na wolnego agenta. {why}",
+  "module.tasks.give.off": "Moduł, który dobiera agentów (dispatcher), jest wyłączony. Włącz go w Modułach.",
+  "module.tasks.body.prompt": "Tekst dla agenta"
 }

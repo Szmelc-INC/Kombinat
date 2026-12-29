@@ -242,6 +242,13 @@ logged
 out=$(printf '{"op":"list"}' | "$bin" module run --entrypoint api --stdin tasks) || fail "cli api entrypoint"
 [[ $(jq -r '.data.tasks | length' <<<"$out") == 1 ]] || fail "cli api list: $out"
 
+# The page has all its texts, and gives a task to an agent only through the dispatcher.
+while read -r k; do
+  for l in en pl; do jq -e --arg k "module.tasks.$k" 'has($k)' "$here/locales/$l.json" >/dev/null || fail "no text $k in $l"; done
+done < <(grep -oE "[^a-zA-Z.]t\('[a-z.]+[a-z]'" "$here/ui/page.js" | sed "s/.*t('//; s/'$//" | sort -u)
+[[ $(grep -c 'ctx\.call(' "$here/ui/page.js") == 1 ]] || fail "the page calls another module in one place"
+grep -qF "ctx.call('dispatcher', '--json', ...args)" "$here/ui/page.js" || fail "the page calls the dispatcher only"
+
 # Disabled: the route answers 404, the CLI refuses, the data stays.
 api POST /api/modules/tasks/disable '{}'
 [[ $status == 200 ]] || fail "disable: $status $out"

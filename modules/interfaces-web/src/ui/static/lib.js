@@ -180,9 +180,11 @@ export function pageContext(module, grants = []) {
     cli: (...args) => run({ entrypoint: 'cli', args }),
     // call runs the cli entrypoint of another module, as the same actor the
     // panel is, and answers the whole run result; every gate of that module holds.
+    // A last argument {stdin} is a text for its standard input, for what is too long for an argument.
     call: (other, ...args) => {
       if (typeof other !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(other)) throw new Error('call: not a module name');
-      return call('POST', `/api/modules/${other}/run`, { entrypoint: 'cli', args });
+      const { stdin } = typeof args.at(-1) === 'object' ? args.pop() : {};
+      return call('POST', `/api/modules/${other}/run`, { entrypoint: 'cli', args, stdin });
     },
     // api sends one JSON request to the api entrypoint and answers its data.
     async api(request) {

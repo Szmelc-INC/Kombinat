@@ -1,10 +1,12 @@
 // The panel: places, one pulse for the whole page, command palette, keys.
+import { home } from '/static/home.js';
 import { ApiError, call, copyBox, fold, guarded, h, lang, loadTexts, moduleText, pageContext, panel, placeToasts, status, store, t, toast, when } from '/static/lib.js';
 
 const $ = (id) => document.getElementById(id);
 const LANGS = ['en', 'pl'];
 const THEMES = ['dark', 'light', 'signal'];
-const state = { ui: null, pages: [], names: {}, modules: [], events: [], lastID: 0, online: true, timer: 0, cleanup: null, view: 0, revs: {} };
+const state = { ui: null, pages: [], names: {}, modules: [], events: [], lastID: 0, online: true, timer: 0, cleanup: null, view: 0, revs: {}, resumes: [] };
+const resumed = new Set(); // modules asked to take up their work since this login
 
 // --- Start, session, errors.
 
@@ -26,6 +28,7 @@ async function start() {
     state.ui = boot.ui;
     state.pages = boot.pages;
     state.names = boot.names;
+    state.resumes = boot.resumes ?? [];
     const theme = store.get('theme') ?? boot.ui.theme;
     document.documentElement.dataset.theme = THEMES.includes(theme) ? theme : 'dark';
     await loadModules();
@@ -43,6 +46,7 @@ async function start() {
   if (['', '#', '#/'].includes(location.hash) && first && places().some((p) => p.hash === first)) history.replaceState(null, '', '/' + first);
   await route();
   schedule();
+  resumeAll();
 }
 
 function bare(...kids) {
@@ -67,6 +71,7 @@ function showError(err) {
 
 document.addEventListener('kombinat:logout', () => {
   store.del('session');
+  resumed.clear();
   showLogin();
 });
 
@@ -86,6 +91,17 @@ function firstPages() {
     if (Array.isArray(own)) return [...new Set(own)];
   } catch { /* damaged: the config */ }
   return [...new Set(state.ui.first_pages)];
+}
+
+// advancedPages names the places of the "Advanced" menu: the choice of this browser, else
+// ui.advanced_pages. A page the human put first is never among them.
+function advancedPages() {
+  let names = state.ui.advanced_pages ?? [];
+  try {
+    const own = JSON.parse(store.get('advanced') ?? 'null');
+    if (Array.isArray(own)) names = own;
+  } catch { /* damaged: the config */ }
+  return [...new Set(names)].filter((n) => !firstPages().includes(n));
 }
 
 const nameText = (m, key, other) => {
@@ -149,12 +165,13 @@ async function refresh() {
     }
     const here = /^#\/m\/([^/]+)/.exec(location.hash)?.[1];
     const ran = runningPages().includes(here);
-    ({ pages: state.pages, names: state.names } = await call('GET', '/boot'));
+    ({ pages: state.pages, names: state.names, resumes: state.resumes = [] } = await call('GET', '/boot'));
     await loadModules();
     await loadTexts(lang, runningPages(), state.names);
     keepFocus($('top'), chrome);
     // A page whose module stopped or came back is drawn again.
     if (here && runningPages().includes(here) !== ran) await route();
+    resumeAll();
   }
   statusbar();
   document.dispatchEvent(new CustomEvent('kombinat:events', { detail: fresh }));
@@ -178,23 +195,28 @@ const failed = (e) => (e.action === 'core.module.run' && e.payload?.status && e.
 // --- Frame.
 
 function places() {
-  return [
-    { hash: '#/', name: t('nav.home'), kind: 'home' },
-    ...runningPages().map((n) => ({ hash: '#/m/' + n, name: title(state.modules.find((m) => m.name === n)), kind: 'page' })),
-    { hash: '#/modules', name: t('nav.modules'), kind: 'modules' },
-    { hash: '#/log', name: t('nav.log'), kind: 'log' },
-    { hash: '#/config', name: t('nav.config'), kind: 'config' },
-  ];
+  const advanced = advancedPages();
+  const all = [
+    { id: '', hash: '#/', name: t('nav.home'), kind: 'home' },
+    ...runningPages().map((n) => ({ id: n, hash: '#/m/' + n, name: title(state.modules.find((m) => m.name === n)), kind: 'page' })),
+    ...['modules', 'log', 'config'].map((n) => ({ id: n, hash: '#/' + n, name: t('nav.' + n), kind: n })),
+  ].map((p) => ({ ...p, advanced: advanced.includes(p.id) }));
+  return [...all.filter((p) => !p.advanced), ...all.filter((p) => p.advanced)];
 }
 
 function chrome() {
   $('top').hidden = $('statusbar').hidden = false;
   $('skip').textContent = t('skip');
+  const link = (p) => h('a', { href: p.hash }, p.name);
+  // Opening one menu closes the other; a choice closes its own.
+  const menu = (cls, props, summary, ...kids) => h('details.' + cls, { ...props, ontoggle: (e) => {
+    if (e.currentTarget.open) for (const m of menus()) if (m !== e.currentTarget) m.open = false;
+  } }, h('summary', {}, summary), h('div.menu-more', { onclick: (e) => { e.currentTarget.parentNode.open = false; } }, ...kids));
   $('top').replaceChildren(
     h('a.brand', { href: '#/' }, 'Kombinat'),
-    h('nav', { 'aria-label': t('nav.label') }, places().map((p) => h('a', { href: p.hash }, p.name)),
-      h('details', { hidden: true }, h('summary'), h('div.menu-more', { onclick: (e) => { e.currentTarget.parentNode.open = false; } },
-        h('button.btn.ghost', { type: 'button', onclick: () => settingsPanel(true) }, t('nav.arrange'))))),
+    h('nav', { 'aria-label': t('nav.label') }, places().filter((p) => !p.advanced).map(link), menu('over', { hidden: true }, ''),
+      menu('adv', {}, t('nav.advanced'), places().filter((p) => p.advanced).map(link),
+        h('button.btn.ghost', { type: 'button', onclick: () => settingsPanel(true) }, t('nav.arrange')))),
     h('div.push', {},
       h('button.btn', { type: 'button', onclick: palette }, t('palette.open'), h('kbd', {}, bound('palette'))),
       h('button.btn', { type: 'button', onclick: guarded(logout) }, t('logout'))));
@@ -202,6 +224,8 @@ function chrome() {
   markPlace();
   statusbar();
 }
+
+const menus = () => [...$('top').querySelectorAll('nav details')];
 
 function markPlace() {
   const here = location.hash || '#/';
@@ -239,16 +263,17 @@ function setTheme(name) {
   fitPlaces();
 }
 
-// Tabs that do not fit in one row go into a menu at the end of it, the last ones first.
+// Tabs that do not fit in one row go into a menu behind them, the last ones first.
 function fitPlaces() {
   const nav = $('top').querySelector('nav');
   if (!nav) return;
-  const more = nav.querySelector('details');
+  const more = nav.querySelector('details.over');
+  const advanced = nav.querySelector('details.adv');
   const menu = more.querySelector('div');
   more.before(...menu.querySelectorAll('a'));
   more.hidden = true;
   const tabs = [...nav.querySelectorAll(':scope > a')];
-  const wide = () => tabs.reduce((n, a) => n + (a.parentNode === nav ? a.offsetWidth : 0), more.offsetWidth) > nav.clientWidth;
+  const wide = () => tabs.reduce((n, a) => n + (a.parentNode === nav ? a.offsetWidth : 0), more.offsetWidth + advanced.offsetWidth) > nav.clientWidth;
   while (tabs.length > 1 && wide()) {
     more.hidden = false;
     menu.prepend(tabs.pop());
@@ -271,6 +296,7 @@ async function switchLang() {
 async function logout() {
   await call('POST', '/logout');
   store.del('session');
+  resumed.clear();
   showLogin();
 }
 
@@ -291,7 +317,7 @@ async function route() {
   const root = h('div');
   $('main').replaceChildren(root);
   document.title = 'Kombinat';
-  const views = { '': home, modules: parts[1] ? moduleView : modulesView, log: logView, config: configView, m: pageView };
+  const views = { '': homeView, modules: parts[1] ? moduleView : modulesView, log: logView, config: configView, m: pageView };
   try {
     const undo = await (views[parts[0]] ?? notFound)(root, parts[1] ?? '');
     if (view === state.view) state.cleanup = undo ?? null;
@@ -346,30 +372,35 @@ function closeDialog() {
 
 // --- Views.
 
-function home(root) {
-  const draw = () => {
-    const bad = state.events.filter(failed).slice(-10).reverse();
-    const invalid = state.modules.filter((m) => m.status === 'invalid');
-    const running = state.modules.filter((m) => m.status === 'running');
-    const kpi = (n, label, href) => h('a.kpi', { href }, h('b', {}, String(n)), h('span', {}, label));
-    root.replaceChildren(
-      h('h1', {}, t('nav.home')),
-      h('div.kpis', {}, kpi(running.length, t('home.running'), '#/modules'), kpi(state.modules.length, t('home.modules'), '#/modules'),
-        kpi(bad.length, t('home.failed'), '#/log'), kpi(state.lastID, t('home.events'), '#/log')),
-      h('div.grid2', {},
-        h('div', {},
-          panel(t('home.attention'), bad.length + invalid.length === 0
-            ? h('p.empty', {}, t('home.quiet'))
-            : h('ul.rows', {}, invalid.map((m) => h('li', {}, status('failed', t('module.invalid')), h('a.grow', { href: '#/modules/' + m.name }, m.name))), bad.map(eventRow))),
-          panel(t('home.running'), running.length === 0
-            ? h('p.empty', {}, t('home.none'))
-            : h('ul.rows', {}, running.map((m) => h('li', {}, status('working', t('module.running')),
-              h('a.grow', { href: runningPages().includes(m.name) ? '#/m/' + m.name : '#/modules/' + m.name }, title(m)), h('span.act', {}, m.manifest?.version ?? '')))))),
-        panel(t('home.recent'), h('ul.rows', {}, state.events.slice(-15).reverse().map(eventRow)))));
-  };
-  draw();
-  return onEvents(() => keepFocus(root, draw));
+// The numbers, the modules and the events, folded below the two answers of Home.
+function homeDetails() {
+  const bad = state.events.filter(failed).slice(-10).reverse();
+  const invalid = state.modules.filter((m) => m.status === 'invalid');
+  const running = state.modules.filter((m) => m.status === 'running');
+  const kpi = (n, label, href) => h('a.kpi', { href }, h('b', {}, String(n)), h('span', {}, label));
+  return [
+    h('div.kpis', {}, kpi(running.length, t('home.running'), '#/modules'), kpi(state.modules.length, t('home.modules'), '#/modules'),
+      kpi(bad.length, t('home.failed'), '#/log'), kpi(state.lastID, t('home.events'), '#/log')),
+    h('div.grid2', {},
+      h('div', {},
+        panel(t('home.attention'), bad.length + invalid.length === 0
+          ? h('p.empty', {}, t('home.quiet'))
+          : h('ul.rows', {}, invalid.map((m) => h('li', {}, status('failed', t('module.invalid')), h('a.grow', { href: '#/modules/' + m.name }, m.name))), bad.map(eventRow))),
+        panel(t('home.running'), running.length === 0
+          ? h('p.empty', {}, t('home.none'))
+          : h('ul.rows', {}, running.map((m) => h('li', {}, status('working', t('module.running')),
+            h('a.grow', { href: runningPages().includes(m.name) ? '#/m/' + m.name : '#/modules/' + m.name }, title(m)), h('span.act', {}, m.manifest?.version ?? '')))))),
+      panel(t('home.recent'), h('ul.rows', {}, state.events.slice(-15).reverse().map(eventRow)))),
+  ];
 }
+
+const homeView = (root) => home(root, {
+  running: () => state.modules.filter((m) => m.status === 'running').map((m) => m.name),
+  invalid: () => state.modules.filter((m) => m.status === 'invalid').map((m) => m.name),
+  title: (name) => title(state.modules.find((m) => m.name === name) ?? { name }),
+  failedHours: state.ui.failed_hours ?? 24,
+  onEvents, keepFocus, details: homeDetails,
+});
 
 const marks = { running: 'working', disabled: 'idle', stopped: 'idle', invalid: 'failed' };
 const mark = (m) => status(marks[m.status] ?? 'idle', t('module.' + m.status));
@@ -512,9 +543,8 @@ function offPage(m, name, again) {
 
 // mountPage fills an element with a module's page and answers how to take it away.
 async function mountPage(body, name) {
-  const rev = state.revs[name] ? '?v=' + state.revs[name] : '';
-  const css = h('link', { rel: 'stylesheet', href: `/m/${name}/page.css${rev}` });
-  const page = await import(`/m/${name}/page.js${rev}`);
+  const css = h('link', { rel: 'stylesheet', href: pageFile(name, 'page.css') });
+  const page = await import(pageFile(name));
   css.onerror = () => css.remove();
   document.head.append(css);
   const stops = [() => css.remove()];
@@ -522,13 +552,43 @@ async function mountPage(body, name) {
   let undo;
   try {
     undo = await page.default(body, { ...pageContext(name, grants), refresh,
-      onEvents: (fn) => stops.push(onEvents((es) => { if (es.some((e) => e.action.startsWith(name + '.'))) fn(); })) });
+      onEvents: (fn) => stops.push(onModuleEvents(name, fn)) });
   } catch (err) {
     stops.forEach((f) => f()); // a page that failed leaves nothing behind
     throw err;
   }
   return () => { stops.forEach((f) => f()); undo?.(); };
 }
+
+const RESUME_MS = 10000;
+
+// resumeAll lets the pages that export resume(ctx) take up work of theirs that runs without the
+// page, such as listening, once per login. Only pages that ask for it are loaded. The panel waits
+// for none of them, and one that fails or takes too long costs a message, never the panel.
+function resumeAll() {
+  for (const m of state.modules.filter((x) => x.status === 'running' && state.resumes.includes(x.name) && !resumed.has(x.name))) {
+    resumed.add(m.name);
+    resumeOne(m).catch((err) => toast(t('resume.failed', { name: title(m), why: err.message }), true));
+  }
+}
+
+async function resumeOne(m) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(t('resume.late'))), RESUME_MS); });
+  const work = async () => {
+    // The same address as the page's own, so both share the module's state.
+    const page = await import(pageFile(m.name));
+    if (typeof page.resume === 'function') await page.resume({ ...pageContext(m.name, m.grants ?? []), refresh, onEvents: (fn) => onModuleEvents(m.name, fn) });
+  };
+  try {
+    await Promise.race([work(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const pageFile = (name, file = 'page.js') => `/m/${name}/${file}` + (state.revs[name] ? '?v=' + state.revs[name] : '');
+const onModuleEvents = (name, fn) => onEvents((es) => { if (es.some((e) => e.action.startsWith(name + '.'))) fn(); });
 
 function notFound(root) {
   root.replaceChildren(h('h1', {}, t('notfound')), h('a', { href: '#/' }, t('nav.home')));
@@ -712,15 +772,21 @@ function settingsPanel(arrange = false) {
   const list = h('ul.rows');
   const drawFirst = () => {
     const first = firstPages();
-    list.replaceChildren(...runningPages().map((n) => {
-      const on = first.includes(n);
-      const name = title(state.modules.find((m) => m.name === n));
-      return h('li', {}, h('span.grow', {}, name), h('button.btn', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${t('settings.first.put')}: ${name}`, onclick: () => {
-        store.set('first', JSON.stringify(on ? first.filter((x) => x !== n) : [...first, n]));
+    const advanced = advancedPages();
+    const toggle = (what, p, names) => {
+      const on = names.includes(p.id);
+      return h('button.btn', { type: 'button', 'aria-pressed': String(on), 'aria-label': `${t('settings.' + what + '.put')}: ${p.name}`, onclick: () => {
+        // Put into one group, a page leaves the other.
+        const other = what === 'first' ? 'advanced' : 'first';
+        const rest = what === 'first' ? advanced : first;
+        store.set(what, JSON.stringify(on ? names.filter((x) => x !== p.id) : [...names, p.id]));
+        if (!on && rest.includes(p.id)) store.set(other, JSON.stringify(rest.filter((x) => x !== p.id)));
         keepFocus(list, drawFirst);
         chrome();
-      } }, on ? '✓ ' : '', t('settings.first.put')));
-    }));
+      } }, on ? '✓ ' : '', t('settings.' + what + '.put'));
+    };
+    list.replaceChildren(...places().filter((p) => p.id).map((p) =>
+      h('li', {}, h('span.grow', {}, p.name), p.kind === 'page' && toggle('first', p, first), toggle('advanced', p, advanced))));
   };
   drawFirst();
   showDialog(t('key.settings'), h('div.form', {},
@@ -731,7 +797,7 @@ function settingsPanel(arrange = false) {
   h('details.first', { open: arrange }, h('summary', {}, t('settings.first')), h('p.small.mute', {}, t('settings.first.help')), list),
   h('p.small.mute', {}, t('settings.help')),
   h('div.inline', {}, go('#/config', t('nav.config')), go('#/modules', t('nav.modules')), h('button.btn', { type: 'button', onclick: keysPanel }, t('key.keys')),
-    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds', 'first']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
+    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds', 'first', 'advanced', 'seen', 'home.more']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
   $('dialog').dataset.panel = 'settings';
   if (arrange) list.querySelector('button')?.focus();
 }
@@ -770,8 +836,8 @@ document.addEventListener('keydown', (e) => {
     return recording(e);
   }
   const key = keyName(e);
-  const menu = $('top').querySelector('nav details');
-  if (key === 'Escape' && menu?.open) {
+  const menu = menus().find((m) => m.open);
+  if (key === 'Escape' && menu) {
     menu.open = false;
     return menu.querySelector('summary').focus();
   }
@@ -796,5 +862,5 @@ window.addEventListener('hashchange', () => (location.hash.startsWith('#login=')
 // The row of tabs is measured again when the window or the fonts change; a click elsewhere closes its menu.
 addEventListener('resize', fitPlaces);
 document.fonts.addEventListener('loadingdone', fitPlaces);
-addEventListener('click', (e) => { const m = $('top').querySelector('nav details'); if (m && !m.contains(e.target)) m.open = false; });
+addEventListener('click', (e) => { for (const m of menus()) if (!m.contains(e.target)) m.open = false; });
 start().catch((err) => showError(err instanceof ApiError ? err : new ApiError(0, String(err.message ?? err))));

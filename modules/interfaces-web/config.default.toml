@@ -28,3 +28,9 @@ control_module = "control"
 # array of module names, default [] (all by module name) — the module pages whose tabs come first, in this order; the rest follow
 # by module name. The human may choose others in their browser (F3), and that choice wins there.
 first_pages = []
+# array of names — the places kept in the menu "Advanced" at the end of the top bar: module pages, and "modules", "log" and
+# "config" for the panel's own. A page of first_pages, or one the human put first, stays in the row; the human may choose
+# others in their browser (F3), and that choice wins there. A name without a running page is skipped.
+advanced_pages = ["modules", "log", "config", "control", "live-terminal", "workshop", "skill-workshop", "evaluations", "coop"]
+# integer, 1 to 8760 — hours for which Home shows work that failed; one that was opened from there is gone at once.
+failed_hours = 24
