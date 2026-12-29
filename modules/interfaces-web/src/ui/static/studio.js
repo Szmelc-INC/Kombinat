@@ -374,8 +374,10 @@ export function studio(root, app) {
         });
       }
       if (!list.length && w.shape !== 'flow') {
-        if (flow) flow.update(w, info);
-        else (flow = path(paper, w, info, { t, name: app.title })).pause(quiet);
+        // A conversation was open before it began to work; it never stood in a queue.
+        const shown = w.shape === 'talk' ? { ...w, created: w.start ?? w.since } : w;
+        if (flow) flow.update(shown, info);
+        else (flow = path(paper, shown, info, { t, name: app.title })).pause(quiet);
       }
       fill(more, [info && [info.answer, info.asked, info.missing, info.cut, info.approval?.detail]], () => (info ? [
         info.answer && h('details', { open: true }, h('summary', {}, t('studio.answer')), h('pre.out', {}, info.answer), info.cut && h('p.small.mute', {}, t('studio.cut'))),
