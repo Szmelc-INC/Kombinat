@@ -1,5 +1,5 @@
-// The space of the theme "studio": the human is the core in the middle, every work an island around it, and light runs
-// along what passes between them. One canvas and one camera serve Home and the page of one work, so going in is a flight.
+// The space of the theme "studio": the human is the core in the middle, every step of a work an island around it, and
+// light runs along what passes between them. A click on an island flies the camera there.
 // Everything drawn comes from set(); nothing here knows a module. The solids are those of forms.js, drawn by its stage
 // into a sheet out of sight and set into the space as pictures that always face the eye.
 import { stage } from '/static/forms.js';
@@ -23,23 +23,24 @@ const curve = (a, b, m) => (t) => [0, 1, 2].map((i) => (1 - t) ** 2 * a[i] + 2 *
 // seed gives a work its own rhythm, the same after a reload.
 const seed = (key) => { let n = 7; for (const c of key) n = (n * 31 + c.charCodeAt(0)) % 9973; return n / 9973; };
 
-// space draws into the parent. open(key) is called for a click on an island, over(key) when the pointer comes to one.
-export function space(parent, { reduced = false, open = () => {}, over = () => {} } = {}) {
+// space draws into the parent. open(key) is called for a click on an island (null: beside one), over(key) when the pointer comes to one.
+export function space(parent, { reduced = false, far = false, open = () => {}, over = () => {} } = {}) {
   const canvas = h('canvas.sp-canvas', { 'aria-hidden': 'true' });
   const sheet = h('canvas.sp-sheet', { 'aria-hidden': 'true' });
   parent.prepend(canvas, sheet);
   const g = canvas.getContext('2d');
   const solids = stage(sheet, { reduced });
-  const isles = new Map(); // key: {item, at, to, grow, leaving, crew}
+  const isles = new Map(); // key: {item, at, to, grow, leaving}
   const gates = new Map(); // sender's key: the same for the modules that send work
   const cam = { ...HOME, at: [...HOME.at] };
   const want = { ...HOME, at: [...HOME.at] };
+  if (far && !reduced) Object.assign(cam, { dist: 30, yaw: HOME.yaw - 0.7 }); // one flies in from afar
   const eye = { x: 0.5, y: 0.5 }; // where in the canvas the middle of the look is
   const eyeTo = { ...eye, fit: 300 };
   const pulses = []; // light that runs once, when something really happened
   let C = {};
   let [vw, vh, dpr, raf, last, time, due] = [1, 1, 1, 0, 0, 0, 0];
-  let [focused, hot, mouse, drag, moved, paused, dead, calm, warm] = [null, null, [0, 0], null, 0, false, false, true, 0];
+  let [focused, hot, mouse, drag, moved, paused, dead, warm] = [null, null, [0, 0], null, 0, false, false, 0];
   let [cy, sy, cp, sp, lens] = [1, 0, 1, 0, 1];
   const still = () => paused || reduced;
 
@@ -120,11 +121,11 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
   const short = (text, n) => (text.length > n ? text.slice(0, n - 1).trimEnd() + '…' : text);
 
   // wire is a line light runs along: alive for what works, broken for what stands.
-  function wire(way, color, { on = true, alive = true, n = 2, speed = 0.16, from = 0, thin = 1 }) {
+  function wire(way, color, { on = true, alive = true, whole = false, n = 2, speed = 0.16, from = 0, thin = 1 }) {
     const pts = Array.from({ length: 23 }, (_, i) => see(way(i / 22)));
     put(pts[11].d + 0.05, () => {
-      if (!alive) g.setLineDash([6, 7]);
-      line(pts, color, on ? (alive ? 0.5 : 0.3) : 0.08, 1.6 * thin);
+      if (!alive && !whole) g.setLineDash([6, 7]);
+      line(pts, color, on ? (alive || whole ? 0.5 : 0.3) : 0.08, 1.6 * thin);
       g.setLineDash([]);
       if (!alive || !on) return;
       for (let j = 0; j < n; j++) {
@@ -158,25 +159,24 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     }
   }
 
-  // set takes the works: {key, shape, state, steps, title, sub, from, crew, order} and the senders {id: name}.
-  // from is '' for the human. crew are the agents that had the work, in order.
-  function set(items, senders, { you = '', quiet = false } = {}) {
+  // set takes the works: {key, shape, state, steps, title, sub, from, after, human, out, order} and the
+  // senders {id: name}. from is '' for the human; after are the keys it goes on from; human: it asks the core; out: its
+  // result goes to the core.
+  function set(items, senders, { you = '' } = {}) {
     const first = !isles.size;
-    calm = quiet;
     names.you = you;
     const keys = new Set(items.map((i) => i.key));
     for (const item of items) {
       const o = isles.get(item.key);
       if (!o || o.leaving) {
-        isles.set(item.key, { key: item.key, item, at: null, to: null, grow: first || still() ? 1 : 0, leaving: false, seed: seed(item.key) });
-        if (!first && !still() && !quiet) pulses.push({ key: item.key, back: false, t: 0, color: item.state });
+        isles.set(item.key, { key: item.key, item, at: null, to: null, grow: still() ? 1 : 0, leaving: false, seed: seed(item.key) });
+        if (!first && !still()) pulses.push({ key: item.key, back: false, t: 0, color: item.state });
         continue;
       }
       const was = o.item;
       o.item = item;
       if (still()) continue;
-      if (was.state !== item.state) pulses.push({ key: item.key, back: item.state !== 'working', t: 0, color: item.state });
-      else if ((was.steps?.done ?? 0) < (item.steps?.done ?? 0) || was.crew.length < item.crew.length) pulses.push({ key: item.key, back: true, t: 0, color: 'done' });
+      if (was.state !== item.state) pulses.push({ key: item.key, back: !item.after.length && item.state !== 'working', t: 0, color: item.state });
     }
     for (const o of isles.values()) if (!keys.has(o.key)) o.leaving = true;
     const used = new Set(items.map((i) => i.from).filter(Boolean));
@@ -220,8 +220,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
   // --- One picture.
 
   const linked = (o) => (focused ? focused === o.key || hot === o.key : !hot || hot === o.key);
-  // Beside the one gone into the others are a far background, and where its words stand they are nearly gone.
-  const dim = (o, x) => (linked(o) ? 1 : !focused ? 0.35 : x < vw * (eye.x - 0.2) ? 0.07 : 0.3);
+  const dim = (o) => (linked(o) ? 1 : 0.32);
   function ground() {
     for (let i = -10; i <= 10; i++) {
       const a = 0.2 * (1 - abs(i) / 12);
@@ -232,7 +231,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
   const dust = Array.from({ length: 90 }, (_, i) => ({ a: i * 2.399, r: ((i * 37) % 100) / 100, y: ((i * 61) % 100) / 100, v: 0.05 + ((i * 17) % 10) / 90, s: ((i * 29) % 10) / 10 }));
   function core() {
     const busy = [...isles.values()].filter((o) => o.item.state === 'working').length;
-    const force = calm ? 0.35 : clamp(0.55 + busy * 0.12, 0.55, 1);
+    const force = clamp(0.55 + busy * 0.12, 0.55, 1);
     const [low, high] = [[0, FLOOR, 0], [0, TOP, 0]];
     const [a, b] = [see(low), see(high)];
     put(a.d + 1.4, () => {
@@ -257,7 +256,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
         g.beginPath(); g.moveTo(a.x - wa, a.y); g.lineTo(a.x + wa, a.y); g.lineTo(b.x + wb, b.y); g.lineTo(b.x - wb, b.y); g.fill();
       }
     });
-    for (const d of dust.slice(0, calm ? 30 : 90)) {
+    for (const d of dust) {
       const t = d.a + time * 0.25;
       const q = see([(0.1 + d.r * 0.55) * cos(t), FLOOR + ((d.y + time * d.v) % 1) * (TOP - FLOOR), (0.1 + d.r * 0.55) * sin(t)]);
       put(q.d, () => dot(q, C.glow, 0.02 + d.s * 0.04, 0.7));
@@ -289,7 +288,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     o.now = p;
     const color = tint(item.state);
     const q = see(p);
-    const alpha = grow * dim(o, q.x);
+    const alpha = grow * dim(o);
     disc(p, o.size * 1.28 * (0.6 + 0.4 * grow), color, alpha, item.steps?.total ? item.steps.done / item.steps.total : 0);
     const [foot, head] = [see([p[0], FLOOR, p[2]]), see([p[0], item.state === 'needs' ? 2.4 : 0.55, p[2]])];
     put(foot.d + 0.2, () => {
@@ -311,39 +310,26 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
       else if (sheet.width && q.d > 0.4) g.drawImage(sheet, o.cell * CELL * s, 0, CELL * s, CELL * s, q.x - 130 * u, q.y - 136 * u, CELL * u, CELL * u);
       g.globalCompositeOperation = 'lighter';
     });
-    if (!focused || (hot === o.key && focused !== o.key)) notes.push({ d: q.d, x: q.x, y: q.y, r, size: clamp(q.k * 0.155, C.rem * 0.98, C.rem * 1.35), title: short(item.title, 34), sub: short(item.sub ?? '', 40), state: item.state, alpha: grow * (on ? 1 : 0.25) * min(1, fog(q.d) + 0.5) });
-    crew(o, alpha, on);
-  }
-  // crew are small plates around an island: the agents that had this work, with light running from one to the next.
-  function crew(o, alpha, on) {
-    const team = o.item.crew;
-    if (team.length < 2) return;
-    const out = Math.atan2(o.at[2], o.at[0]);
-    const spots = team.map((_, i) => { const a = out + (i - (team.length - 1) / 2) * min(0.85, 2.6 / team.length); const r = o.size * 2.05; return [o.at[0] + r * cos(a), FLOOR + 0.02, o.at[2] + r * sin(a)]; });
-    team.forEach((who, i) => {
-      const p = spots[i];
-      const live = i === team.length - 1 && o.item.state === 'working';
-      const color = live ? C.glow : i === team.length - 1 ? tint(o.item.state) : C.done;
-      disc(p, 0.2, color, alpha);
-      const q = see([p[0], FLOOR + 0.1, p[2]]);
-      put(q.d, () => dot(q, color, live ? 0.2 : 0.13, 0.85 * alpha));
-      notes.push({ d: q.d + 20, x: q.x, y: q.y, r: q.k * 0.16, size: clamp(q.k * 0.11, C.rem * 0.88, C.rem * 1.1), title: short(who, 18), sub: '', alpha: alpha * 0.9, small: true });
-      if (i) { const from = spots[i - 1]; wire(curve([from[0], from[1] + 0.1, from[2]], [p[0], p[1] + 0.1, p[2]], [(from[0] + p[0]) / 2, 0.15, (from[2] + p[2]) / 2]), color, { on, alive: live, n: 2, speed: 0.4, from: i * 0.2, thin: 0.8 }); }
-    });
+    if (!focused || on) notes.push({ d: q.d, x: q.x, y: q.y, r, size: clamp(q.k * 0.155, C.rem * 0.98, C.rem * 1.35), title: short(item.title, 34), sub: short(item.sub ?? '', 40), state: item.state, alpha: grow * (on ? 1 : 0.4) * min(1, fog(q.d) + 0.5) });
   }
   const source = (o) => { const s = gates.get(o.item.from); return s?.at ? [s.at[0], FLOOR + 0.12, s.at[2]] : [o.now[0] * 0.3, -0.6, o.now[2] * 0.3]; };
+  // sources are where a step came from: the ones before it, else who sent the work. One out of sight has no line.
+  const sources = (o) => (o.item.after.length ? o.item.after.map((k) => isles.get(k)?.now).filter(Boolean) : [source(o)]);
   const arch = (a, b) => [(a[0] + b[0]) * 0.52, 0.55 + hypot(a[0] - b[0], a[2] - b[2]) * 0.22, (a[2] + b[2]) * 0.52];
   function links() {
     for (const o of isles.values()) {
-      if (o.item.plain) continue;
-      const [a, b, state] = [source(o), o.now, o.item.state];
-      const back = ['needs', 'done', 'failed', 'stopped'].includes(state);
-      const way = curve(a, b, arch(a, b));
-      wire(back ? (t) => way(1 - t) : way, tint(state), { on: linked(o) && (!focused || o.key === focused), alive: ['working', 'needs'].includes(state), n: state === 'needs' ? 1 : 2, from: o.seed });
+      const { state, human, out } = o.item;
+      const [color, on] = [tint(state), linked(o)];
+      const look = { on, alive: state === 'working', whole: state === 'done', from: o.seed };
+      for (const a of sources(o)) wire(curve(a, o.now, arch(a, o.now)), color, look);
+      // What the human decides runs to the core, and so does the result of the whole.
+      const core = [o.now[0] * 0.3, -0.6, o.now[2] * 0.3];
+      if (human && o.item.after.length) wire(curve(o.now, core, arch(core, o.now)), color, { ...look, alive: state === 'needs', n: 1 });
+      else if (out) wire(curve(o.now, core, arch(core, o.now)), C.done, { on, n: 1, speed: 0.1 });
     }
     for (const s of gates.values()) {
       const q = see([s.at[0], FLOOR + 0.1, s.at[2]]);
-      const alpha = focused && isles.get(focused)?.item.from !== s.key ? 0.12 : 0.9;
+      const alpha = focused ? 0.3 : 0.9;
       disc(s.at, 0.26 * s.grow, C.glow2, alpha);
       put(q.d, () => dot(q, C.glow, 0.2, alpha));
       if (!focused) notes.push({ d: q.d + 10, x: q.x, y: q.y, r: q.k * 0.2, size: clamp(q.k * 0.12, C.rem * 0.92, C.rem * 1.15), title: s.name, sub: '', alpha: 0.95, small: true });
@@ -351,7 +337,8 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     for (const p of pulses) {
       const o = isles.get(p.key);
       if (!o?.now) continue;
-      const a = source(o);
+      const a = sources(o)[0];
+      if (!a) continue;
       const way = curve(a, o.now, arch(a, o.now));
       const t = p.back ? 1 - p.t : p.t;
       const color = tint(p.color);
@@ -427,7 +414,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     const aim = o?.at ? [o.at[0], o.at[1] + 0.02, o.at[2]] : want.at;
     cam.yaw = go(cam.yaw, want.yaw + (still() || drag ? 0 : mouse[0] * 0.14));
     cam.pitch = go(cam.pitch, want.pitch + (still() || drag ? 0 : mouse[1] * 0.07));
-    cam.dist = go(cam.dist, o ? clamp(o.size * lens / max(60, eyeTo.fit * 0.36), 1.9, 6) : want.dist * room());
+    cam.dist = go(cam.dist, o ? clamp(o.size * lens / max(60, min(eyeTo.fit, vh) * 0.3), 1.9, 6) : want.dist * room());
     cam.at = cam.at.map((v, i) => go(v, aim[i]));
     for (const k of ['x', 'y']) eye[k] = go(eye[k], eyeTo[k]);
     for (const i of [...isles.values(), ...gates.values()]) {
@@ -455,7 +442,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     if (!still() && !document.hidden) raf = requestAnimationFrame(frame);
   }
   function wake(ms = 400) {
-    if (dead || canvas.hidden) return;
+    if (dead) return;
     warm = max(warm, performance.now() + ms);
     if (still()) { step(1); paint(); } else if (!raf && !document.hidden) { due = 0; last = performance.now(); raf = requestAnimationFrame(frame); }
   }
@@ -477,7 +464,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     const [x, y] = [e.clientX - b.left, e.clientY - b.top];
     return [...isles.values()].filter((o) => o.hit && !o.leaving && (hypot(x - o.hit[0], y - o.hit[1]) < max(26, o.hit[2] * 1.05) || hypot(x - o.hit[4], (y - o.hit[5]) * 1.7) < o.hit[2] * 1.3)).sort((a, b2) => a.hit[3] - b2.hit[3])[0]?.key ?? null;
   };
-  const point = (key) => { if (hot !== key) { hot = key; canvas.classList.toggle('sp-over', Boolean(key) && key !== focused); over(key); wake(); } };
+  const point = (key) => { if (hot !== key) { hot = key; canvas.classList.toggle('sp-over', Boolean(key)); over(key); wake(); } };
   canvas.addEventListener('pointerdown', (e) => { if (e.button) return; drag = [e.clientX, e.clientY]; moved = 0; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
     if (drag) {
@@ -488,7 +475,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
       wake();
     } else point(find(e));
   });
-  const drop = (e) => { if (drag && moved < 6 && e.type === 'pointerup') { const key = find(e); if (key && key !== focused) open(key); } drag = null; };
+  const drop = (e) => { if (drag && moved < 6 && e.type === 'pointerup') { const key = find(e); if (key !== focused) open(key); } drag = null; };
   canvas.addEventListener('pointerup', drop);
   canvas.addEventListener('pointercancel', drop);
   canvas.addEventListener('pointerleave', () => point(null));
@@ -516,7 +503,6 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
     set,
     avoid(boxes) { taken = boxes; },
     hover: (key) => { hot = isles.has(key) ? key : null; wake(); },
-    has: (key) => isles.has(key),
     // focus flies to one island, or back above all; box is the place on the canvas, as parts of it, the look aims at.
     focus(key, box = { x: 0.5, y: 0.5, fit: 300 }) {
       const back = focused && !key;
@@ -532,9 +518,7 @@ export function space(parent, { reduced = false, open = () => {}, over = () => {
       wake(1800);
     },
     aim(box) { if (['x', 'y', 'fit'].some((k) => abs(eyeTo[k] - box[k]) > 0.004)) { Object.assign(eyeTo, box); wake(900); } },
-    jump() { cam.at = [...(isles.get(focused)?.to ?? want.at)]; for (const k of ['yaw', 'pitch', 'dist']) cam[k] = want[k]; Object.assign(eye, { x: eyeTo.x, y: eyeTo.y }); wake(); },
     pause(on) { paused = Boolean(on); solids.pause(on); near?.pause(on); if (paused) { pulses.length = 0; for (const o of [...isles.values()]) if (o.leaving) isles.delete(o.key); place(); draws(); } wake(); },
-    show(on) { canvas.hidden = !on; if (on) { colors(); fit(); } else if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     destroy() {
       dead = true;
       if (raf) cancelAnimationFrame(raf);

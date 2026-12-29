@@ -1,22 +1,22 @@
-/* The space of the theme "studio": a hologram behind panels that lean towards the middle. Loaded after studio.css, whose
+/* The space a work with several steps opens as (deep.js): a hologram behind panels that lean towards the middle. Loaded after studio.css, whose
    words for state and colour it keeps: red still means only "waits for you". */
-:root[data-theme=studio] .st-view{
+:root[data-theme=studio] .sp-on{
   --scene:#050b14; --bg:#08121e; --surface:#0c1a29; --s5:#16293b; --line:#17293a; --line-2:#1f3a50; --line-3:#2b506c; --ctl:#5f86a0;
   --glow:#4fd8ff; --glow2:#2b7bd6; --clay:#4fd8ff; --clay-hi:#bff3ff; --clay-2:#2f9cc8; --clay-3:#1c6a8c; --on-clay:#04121c; --form-clay-lo:#1c6a8c;
   --wire:#7fb4ff; --done:#8fe08a; --head:#f2fbff; --fg:#cfe6f2; --sec:#b4cfde; --mute:#93b2c4; --tint-2:#0f2a3d; --edge:var(--glow); --ring:var(--head);
-  overflow:clip;
+  background:var(--bg);color:var(--fg);
 }
-.sp-canvas{position:absolute;inset:0 0 auto;width:100%;height:var(--room,100%);z-index:0;cursor:grab;touch-action:pan-y}
-.sp-canvas[hidden]{display:none}
+.sp-canvas{position:absolute;inset:0 0 auto;width:100%;height:100%;z-index:0;cursor:grab;touch-action:pan-y}
 .sp-canvas:active{cursor:grabbing}
 .sp-canvas.sp-over{cursor:pointer}
 .sp-sheet{position:fixed;left:-9999px;top:0;width:3120px;height:260px;pointer-events:none}
 .sp-near{width:620px;height:620px}
-.sp-room{position:relative;flex:none;min-height:max(38rem,calc(100dvh - 2.2rem));pointer-events:none}
-.sp-room>*{pointer-events:none}
-:root[data-theme=studio] .sp-room .st-bar h1{margin:0;font-size:clamp(1.5rem,2.1vw,2.2rem);letter-spacing:-.03em}
-.sp-room .st-switch{pointer-events:auto}
-.sp-side{position:absolute;z-index:2;top:5.4rem;width:clamp(15rem,23%,22rem);display:grid;gap:1rem;perspective:70rem}
+.sp-room{position:relative;overflow:clip;flex:none;min-height:max(38rem,calc(100dvh - 2.2rem));pointer-events:none}
+.sp-room>:not(canvas){pointer-events:none}
+.sp-head{position:relative;z-index:2;padding:1.6rem var(--pad) 0}
+.sp-head>*{pointer-events:auto}
+:root[data-theme=studio] .sp-head h1{margin:.5rem 0 0;width:fit-content;max-width:60%;font-size:clamp(1.7rem,2.5vw,2.8rem);font-weight:800;line-height:1.05;letter-spacing:-.035em;color:var(--head);text-shadow:0 0 1.2rem var(--scene)}
+.sp-side{position:absolute;z-index:2;top:9rem;width:clamp(15rem,23%,22rem);display:grid;gap:1rem;perspective:70rem}
 .sp-left{left:var(--pad)}
 .sp-right{right:var(--pad)}
 .sp-pane{--cut:1rem;pointer-events:auto;min-width:0;padding:1rem 1.1rem 1.1rem;color:var(--fg);background:linear-gradient(135deg,#0a1c2ce0,#0a1c2c99);border:1px solid var(--line-3);
@@ -37,24 +37,24 @@
 .sp-row:is(:hover,.sp-hot){background:color-mix(in srgb,var(--glow) 14%,transparent)}
 .sp-row[data-state=needs] b{color:var(--need-t)}
 .sp-pane .btn{margin-top:.7rem}
+.sp-pane p{margin:.3rem 0 0}
+.sp-pane .st-time{display:block;margin:.5rem 0;font-size:clamp(2.6rem,3.6vw,4rem)}
+:root[data-theme=studio] button.sp-row{width:100%;min-height:0;font:inherit;text-align:left;background:none;border:0;border-radius:0;box-shadow:none;cursor:pointer}
+:root[data-theme=studio] button.sp-row:is(:hover,.sp-hot){background:color-mix(in srgb,var(--glow) 14%,transparent)}
+:root[data-theme=studio] button.sp-row[aria-pressed=true]{background:color-mix(in srgb,var(--glow) 24%,transparent)}
+.sp-row[data-state=needs] i{color:var(--need-t)}
+.sp-row[data-state=done] i{color:var(--done)}
+.sp-row:is([data-state=queued],[data-state=limit]) i{color:var(--wire)}
+.sp-row[data-state=failed] i{color:var(--broke)}
+.sp-right .sp-pane{max-height:calc(100dvh - 13rem);overflow:auto}
+.sp-step .out{max-height:14rem;margin:.6rem 0 0;overflow:auto}
+.sp-red :is(.st,.st-time){color:inherit}
 .sp-red{color:#3a0a0d;background:var(--need);border-color:#ff9aa0;box-shadow:0 0 3rem -1rem var(--need)}
 :root[data-theme=studio] .sp-red h2{margin:.35rem 0 .5rem;font-size:clamp(1.45rem,1.9vw,2rem);font-weight:800;line-height:1.05;letter-spacing:-.03em;color:#140506;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .sp-lead{margin:0;font-weight:600}
 :root[data-theme=studio] .sp-red :is(.st-act,.st-act:hover){margin-top:.9rem;min-height:3.1rem;font-size:1.15rem;color:#fff;background-image:linear-gradient(#000,#000);background-color:#1d0709}
 .st-view[data-light=night] .sp-red{color:#ffdcdc;background:#b3262f}
 :root[data-theme=studio] .st-view[data-light=night] .sp-red h2{color:#fff}
-:root[data-theme=studio] .sp-pane .sp-big{margin:0 0 .4rem;font-size:clamp(2.6rem,4vw,4.2rem);font-weight:800;line-height:.95;letter-spacing:-.05em;color:var(--head)}
-.sp-calm p{margin-bottom:0}
-.sp-down{position:absolute;z-index:2;left:50%;bottom:1rem;translate:-50%;min-height:2.6rem;padding:0 1.1rem;pointer-events:auto!important;font:600 1rem/1 var(--font);color:var(--sec);background:#0a1c2cb3;border:1px solid var(--line-2);cursor:pointer}
-.sp-down::after{content:"";display:inline-block;width:.5em;height:.5em;margin-left:.7em;border:solid;border-width:0 2px 2px 0;rotate:45deg;translate:0 -.18em}
-.sp-down:hover{color:var(--head);border-color:var(--glow)}
-.sp-down[hidden]{display:none}
-/* In a work the words stand over the space; what is behind them must not be taken by them. */
-:root[data-theme=studio] .st-work{min-height:min(36rem,62vh);pointer-events:none}
-.st-work .st-words>*{pointer-events:auto;text-shadow:0 0 1.2rem var(--scene),0 0 .4rem var(--scene)}
-.st-work .st-words .st-act{text-shadow:none}
-.st-decision .st-slot canvas{width:100%;height:100%}
-.st-view :is(.st-day,.st-more,.st-steps,.st-path,.st-map,.st-bar,.st-next){z-index:1}
 @keyframes sp-left{from{opacity:0;transform:rotateY(48deg) translateX(-3rem)}}
 @keyframes sp-right{from{opacity:0;transform:rotateY(-48deg) translateX(3rem)}}
 @media (max-width:1080px){
@@ -62,6 +62,5 @@
   .sp-side{position:relative;inset:auto;width:auto;margin:0 var(--pad) 1rem}
   .sp-left{margin-top:max(24rem,52vh)}
   .sp-side .sp-pane{transform:none}
-  .sp-down{display:none}
 }
 @media (prefers-reduced-motion:reduce){.sp-pane{animation:none!important;transition:none}}

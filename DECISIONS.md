@@ -405,3 +405,8 @@ Every deviation from `AGENTS.md`, `docs/CONVENTIONS.md` or a `PROMPTS/` brief â€
 - Context: the human asked for depth like the menu of a VR headset, to see what passes between the agents. A 3D library is large, needs WebGL beside programs that fill the graphics card, and would be the panel's first dependency.
 - Decision: `space.js` projects lines, rings and lights itself onto a 2D canvas, and the solids of `forms.js` stand in it as pictures. It shows only what the modules' lists say: who sent a work, which agents had it, its state and steps. Light runs for works that go on; a burst means that something changed just now. Panels beside it say the same in words and links.
 - Consequence: the stage of four solids is gone; more than 8 works go to the map. The canvas draws at most 60 pictures a second, 30 at rest, 15 when another program has the focus, none when hidden or stopped, and never more than about 4 million pixels.
+
+## 83. The space is for a work with several steps, not for Home
+- Context: as Home (82) the space made a day with one or two plain works look more complicated than it was, and the human asked for the stage of solids back there.
+- Decision: Home and the page of a plain work are again those of 81. A work with several steps or several agents opens as the space, now with its steps as islands. A step that waits names the steps before it; for one that has begun the order is read from the hours, as the workflows module does not list it.
+- Consequence: the canvas of the space exists only while such a page is open. How it is drawn stays as in 82.

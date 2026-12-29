@@ -197,6 +197,7 @@
   "module.interfaces-web.studio.note.paused": "Paused",
   "module.interfaces-web.studio.note.steps": "step {n} of {total}",
   "module.interfaces-web.studio.view": "View",
+  "module.interfaces-web.studio.view.scene": "Stage",
   "module.interfaces-web.studio.view.map": "Map",
   "module.interfaces-web.studio.works": "Working now: {n}",
   "module.interfaces-web.studio.works.none": "In the queue: {n}",
@@ -290,15 +291,8 @@
   "module.interfaces-web.studio.flow.alone": "will not go on by itself",
   "module.interfaces-web.studio.flow.part": "Part {n}",
   "module.interfaces-web.studio.flow.refused": "refused",
-  "module.interfaces-web.studio.view.space": "Space",
-  "module.interfaces-web.studio.rows": "See also",
-  "module.interfaces-web.studio.passed": "Passed on lately",
-  "module.interfaces-web.studio.passed.order": "order:",
-  "module.interfaces-web.studio.passed.next": "next:",
-  "module.interfaces-web.studio.passed.question": "question:",
-  "module.interfaces-web.studio.passed.result": "result:",
-  "module.interfaces-web.studio.passed.failure": "failed:",
-  "module.interfaces-web.studio.team": "At work",
-  "module.interfaces-web.studio.begin": "Begin",
-  "module.interfaces-web.studio.hidden": "{n} more on the map"
+  "module.interfaces-web.studio.deep.steps": "Steps",
+  "module.interfaces-web.studio.deep.agents": "Who did it",
+  "module.interfaces-web.studio.deep.after": "After: {names}",
+  "module.interfaces-web.studio.deep.all": "Show all"
 }
