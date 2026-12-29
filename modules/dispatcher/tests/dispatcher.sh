@@ -616,4 +616,20 @@ id=$(jq -r .id <<<"$out")
 expect 0 wk run --once
 expect 0 run --json show "$id"
 [[ $(jq -r '"\(.status):\(.attempts | length)"' <<<"$out") == waiting:1 && $(jq -r .reason <<<"$out") == *"already failed this work"* ]] || fail "a fixed model: $out"
+
+# ---- research goes to an agent that reads, never to one without tools ------------------
+mode 'printf "%s|" "$@"'
+pool lim-g
+expect 4 run pick --hint research
+[[ $err == *"tools none, the work needs read"* ]] || fail "a Claude without tools reads nothing: $err"
+printf '[[agents]]\nname = "claude-look"\ndriver = "claude"\naccess = "look"\ntier = "read"\nmodels = ["sonnet"]\nefforts = ["medium"]\n' >>"$root/config/fleet.toml"
+expect 0 run --json enqueue auto --hint research --prompt "Look it up"
+[[ $(jq -r '"\(.agent):\(.attempts[0].entry)"' <<<"$out") == claude-look:claude-look-sonnet-medium ]] || fail "research: $out"
+job=$(jq -r .job <<<"$out")
+expect 0 wk run --once
+[[ $(wk output "$job") == *"|--restricted|"*"|--tools|WebSearch,WebFetch|"* ]] || fail "the reader's flags: $(wk output "$job")"
+expect 0 run --json pick --hint write
+[[ $(jq -r .pick.agent <<<"$out") == claude ]] || fail "writing needs no reader: $out"
+expect 2 wk enqueue claude-look --prompt x --dir "$proj"
+
 echo "✓ dispatcher (capabilities: $([[ $who == gifts ]] && echo "a stand-in" || echo "the real module"))"

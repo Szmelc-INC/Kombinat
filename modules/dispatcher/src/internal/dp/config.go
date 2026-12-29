@@ -192,6 +192,8 @@ func Defaults() Config {
 		entry("codex-full-xhigh", "codex-full", "", "xhigh", 5, 6, 1, "full", []string{"code"}, "Codex at xhigh with full access. Waits for a stamp."),
 		entry("claude-fable", "claude", "claude-fable-5-2", "high", 5, 10, 1, "none", []string{"plan", "review", "code", "research"}, "Fable: the most capable model, costlier than Opus. Turn on (enabled = true) for tier-5 planning and reviews."),
 		entry("claude-full-fable", "claude-full", "claude-fable-5-2", "high", 5, 10, 1, "full", []string{"code"}, "Fable with full access. Off by default, like claude-fable."),
+		entry("claude-look-sonnet-medium", "claude-look", "sonnet", "medium", 3, 3, 2, "read", []string{"research", "summarize", "review"}, "Sonnet with reading tools: the web or the folders of read_dirs, nothing else."),
+		entry("claude-look-opus-medium", "claude-look", "opus", "medium", 4, 6, 2, "read", []string{"research", "review", "plan"}, "Opus with reading tools: the web or the folders of read_dirs, nothing else."),
 	}
 	c.Catalog[14].Enabled, c.Catalog[15].Enabled = off(), off()
 	c.Rules = []Rule{

@@ -355,6 +355,30 @@ good_at = ["code"]
 enabled = false
 note = "Fable with full access. Off by default, like claude-fable."
 
+[[catalog]]
+id = "claude-look-sonnet-medium"
+agent = "claude-look"
+params = { effort = "medium", model = "sonnet" }
+tier = 3
+cost = 3
+speed = 2
+tools = "read"
+where = "cloud"
+good_at = ["research", "summarize", "review"]
+note = "Sonnet with reading tools: the web or the folders of read_dirs, nothing else."
+
+[[catalog]]
+id = "claude-look-opus-medium"
+agent = "claude-look"
+params = { effort = "medium", model = "opus" }
+tier = 4
+cost = 6
+speed = 2
+tools = "read"
+where = "cloud"
+good_at = ["research", "review", "plan"]
+note = "Opus with reading tools: the web or the folders of read_dirs, nothing else."
+
 # Rules bound or steer the choice for the needs they match (every field of when that is set must match):
 #   when.role, when.needs (arrays), when.complexity_min, when.complexity_max (1–5), when.share, when.local_only
 #   min_tier, max_tier (1–5), prefer and avoid (entry ids or agent names), only_where (local, cloud, free)

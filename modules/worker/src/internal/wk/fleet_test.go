@@ -67,6 +67,7 @@ func TestFromFleetTreatsTheAnswerAsData(t *testing.T) {
 		"odd access":       `{"name":"c","command":["x"],"tier":"read","access":"root","found":true}`,
 		"models no driver": `{"name":"c","command":["x"],"tier":"read","access":"read","models":["m"],"found":true}`,
 		"bad model value":  `{"name":"c","driver":"ollama","command":["x"],"tier":"read","access":"read","models":["-rf"],"found":true}`,
+		"odd look":         `{"name":"c","command":["x"],"tier":"read","access":"peek","found":true}`,
 		"no command":       `{"name":"c","command":[],"tier":"read","access":"read","found":true}`,
 		"not json":         `ok`,
 	} {

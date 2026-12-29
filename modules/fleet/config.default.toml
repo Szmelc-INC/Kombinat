@@ -70,7 +70,12 @@ scan_actors = ["cli", "web", "tui"]
 #   kind            test, local, api or harness ("" = from the driver)
 #   driver          echo, claude, codex, gemini or ollama: an adapter of this module; "" = use command
 #   model, effort   passed to the driver's program; letters, digits and ._:/@+- only
-#   access          read (tools off) or full (tools on; needs tier exec and claude, codex or gemini)
+#   access          read (tools off), look (reading tools only, claude only; see read_dirs and web) or full (tools on;
+#                   needs tier exec and claude, codex or gemini)
+#   read_dirs       access look only, default []: the only folders the agent can read; absolute, no links, no whole
+#                   disk or home. On Windows disks under WSL: "/mnt/c/Users/YOU/notes"
+#   web             access look only: whether it searches and reads the web; not given = only when read_dirs is empty,
+#                   because an agent with both can carry what it reads out
 #   command         argv run without a shell, only when driver is ""; the prompt arrives on stdin
 #   tier            read, write or exec; the worker gates the tiers in its gate.tiers
 #   timeout_seconds 0-86400; 0 = the worker's run.timeout_seconds

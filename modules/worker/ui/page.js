@@ -193,7 +193,8 @@ export default async function mount(root, ctx) {
   }
 
   // power says what an agent can do: its tier, full access, and whether each job waits.
-  const power = (a) => [t(a.access === 'full' ? 'ui.access.full' : 'ui.tier.' + a.tier), a.gated && t('ui.gated')].filter(Boolean).join(', ');
+  const ACCESS = { full: 'ui.access.full', look: 'ui.access.look' };
+  const power = (a) => [t(ACCESS[a.access] ?? 'ui.tier.' + a.tier), a.gated && t('ui.gated')].filter(Boolean).join(', ');
 
   // --- Right: one job.
 
@@ -305,6 +306,7 @@ export default async function mount(root, ctx) {
     // where offers the directories the worker named, or says why there are none.
     function where(a) {
       const note = (key) => h('p.small.mute', {}, t(key));
+      if (a.access === 'look') return [note('ui.dir.look')];
       if (a.access !== 'full') return [note('ui.dir.read')];
       const w = reg.workdir;
       if (w.roots.length === 0) return [note('ui.dir.none')];

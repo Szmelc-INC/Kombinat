@@ -354,6 +354,19 @@ func matchAny(globs []string, name string) bool {
 	return false
 }
 
+// reach is what an agent can really touch. The fleet's access "read" says only
+// that the agent changes nothing: codex and gemini still read files then,
+// Claude Code gets no tools at all, and nobody knows about a plain command.
+func (a FleetAgent) reach() string {
+	switch {
+	case a.Access == "full":
+		return "full"
+	case a.Access == "look", a.Driver == "codex", a.Driver == "gemini":
+		return "read"
+	}
+	return "none"
+}
+
 // autoEntry is an entry for an agent the catalog does not know, guessed from its kind.
 func (c Config) autoEntry(a FleetAgent) Entry {
 	e := Entry{ID: "auto-" + a.Name, Agent: a.Name, Source: "auto"}
@@ -387,14 +400,18 @@ func (c Config) autoEntry(a FleetAgent) Entry {
 		e.GoodAt = []string{"chat", "summarize", "write", "translate"}
 		e.Note = "auto: a model behind an API"
 	default: // harness, test
-		if a.Access == "full" {
-			e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 4, 4, 1, "full", "cloud"
+		e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 3, 3, 2, a.reach(), "cloud"
+		switch e.Tools {
+		case "full":
+			e.Tier, e.Cost, e.Speed = 4, 4, 1
 			e.GoodAt = []string{"code"}
 			e.Note = "auto: a harness with full access"
-		} else {
-			e.Tier, e.Cost, e.Speed, e.Tools, e.Where = 3, 3, 2, "read", "cloud"
+		case "read":
 			e.GoodAt = []string{"research", "review", "code", "write", "summarize"}
 			e.Note = "auto: a harness that reads"
+		default:
+			e.GoodAt = []string{"write", "review", "plan", "summarize", "chat"}
+			e.Note = "auto: a harness without tools"
 		}
 	}
 	if t, ok := c.Tiers[a.Name]; ok {
@@ -419,6 +436,10 @@ func (c Config) entries(snap Snapshot) ([]Entry, map[string]FleetAgent) {
 	for _, e := range c.Catalog {
 		if a, ok := agents[e.Agent]; ok {
 			e.Source = "catalog"
+			// A driver without tools at this access has none, whatever the entry says.
+			if e.Tools == "read" && slices.Contains(toolless, a.Driver) && a.reach() == "none" {
+				e.Tools = "none"
+			}
 			out = append(out, e)
 			// Only an entry the agent can take covers it: an agent whose entries all need
 			// params its fleet lists lack still gets an automatic entry without params.
@@ -466,9 +487,14 @@ var (
 	sessionDrivers = []string{"claude"}
 )
 
+// toolless are the drivers whose agents have no tools at the access read.
+var toolless = []string{"claude", "ollama", "echo"}
+
 // driverProblem says why the agent's driver cannot give this work what it asks for ("" = it can).
 func driverProblem(a FleetAgent, o PickOpts) string {
 	switch {
+	case o.Tools && a.Access == "look":
+		return "it only looks (access look) and takes no set of tools"
 	case o.Tools && !slices.Contains(mcpDrivers, a.Driver):
 		return "it cannot take a set of tools (drivers that can: " + strings.Join(mcpDrivers, ", ") + ")"
 	case o.Keep && !slices.Contains(sessionDrivers, a.Driver):
@@ -646,6 +672,10 @@ func (c Config) Choose(snap Snapshot, n Need, o PickOpts) (Pick, error) {
 		}
 		if why == "" {
 			why = c.refusal(e, a, n, rules, lo, hi)
+		}
+		// Files and the web stay closed for work that asks for neither, unless the caller chose the agent.
+		if why == "" && a.Access == "look" && n.Needs == "none" && o.Forced == "" {
+			why = "it reads files or the web, the work does not need it"
 		}
 		if why == "" {
 			if e.Source == "auto" && matchAny(c.Untrusted, a.Name) && slices.Contains(JudgmentRoles, n.Role) && c.Tiers[a.Name] == 0 {

@@ -274,6 +274,10 @@ func (c *cli) show(args []string) error {
 		line("models", dash(strings.Join(a.Models, " ")))
 		line("efforts", dash(strings.Join(a.Efforts, " ")))
 		line("access", a.Access)
+		if a.Access == "look" {
+			line("web", yes(a.looksAtWeb()))
+			line("read_dirs", dash(strings.Join(a.ReadDirs, " ")))
+		}
 		line("tier", a.Tier)
 		shares := "unknown: its module does not say; treat it as yes"
 		if a.SharesPrompts != nil {

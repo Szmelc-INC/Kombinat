@@ -23,8 +23,9 @@ var Tiers = []string{"read", "write", "exec"}
 var Kinds = []string{"test", "local", "api", "harness"}
 
 // Accesses: read keeps the agent's tools off; full turns them on and is
-// always tier exec, so every job waits for a human stamp.
-var Accesses = []string{"read", "full"}
+// always tier exec, so every job waits for a human stamp; look gives reading
+// tools only, for the web or for listed folders (look.go).
+var Accesses = []string{"read", "look", "full"}
 
 // Drivers are the adapters shipped in adapters/; "" means a raw command.
 var Drivers = []string{"echo", "claude", "codex", "gemini", "ollama"}
@@ -59,6 +60,10 @@ type Spec struct {
 	// Effort (the worker's --model and --effort); empty = none.
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
+	// ReadDirs and Web are for access look: the only folders it can read, and
+	// whether it can use the web (nil = only without folders).
+	ReadDirs []string `json:"read_dirs,omitempty"`
+	Web      *bool    `json:"web,omitempty"`
 	// SharesPrompts says that the agent's prompts go to a third party that may
 	// keep them or train on them. nil = nobody said (only an agent of a module's
 	// list): it is then left out of the JSON, never printed as false.
@@ -287,7 +292,7 @@ func (a *Spec) normalize() error {
 		a.Access = "read"
 	}
 	if !slices.Contains(Accesses, a.Access) {
-		return fmt.Errorf("%s: access %q is not read or full", a.Name, a.Access)
+		return fmt.Errorf("%s: access %q is not read, look or full", a.Name, a.Access)
 	}
 	if !slices.Contains(Tiers, a.Tier) {
 		return fmt.Errorf("%s: tier %q is not one of read, write, exec", a.Name, a.Tier)
@@ -307,6 +312,9 @@ func (a *Spec) normalize() error {
 		return fmt.Errorf("%s: driver %q is not one of %s", a.Name, a.Driver, strings.Join(Drivers, ", "))
 	case a.Access == "full" && (a.Driver == "" || a.Driver == "echo" || a.Driver == "ollama"):
 		return fmt.Errorf("%s: access full needs a driver with tools (claude, codex, gemini)", a.Name)
+	}
+	if err := a.checkLook(); err != nil {
+		return err
 	}
 	for _, arg := range a.Command {
 		if arg == "" || strings.ContainsRune(arg, 0) {
