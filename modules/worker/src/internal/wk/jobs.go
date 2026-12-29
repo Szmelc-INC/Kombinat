@@ -123,6 +123,9 @@ func cleanLine(s string, max int) string {
 	return s
 }
 
+// rulesHeading opens the text of prompt.rules at the end of a prompt.
+const rulesHeading = "--- rules of this computer ---"
+
 // TaskPrompt turns a task into the prompt an agent gets: body.prompt
 // verbatim, else the title and body.summary in a fixed frame. Both are data
 // written by humans or agents.
@@ -235,6 +238,14 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	prompt, err := cleanPrompt(r.Prompt, w.Cfg.Queue.PromptMaxBytes)
 	if err != nil {
 		return nil, err
+	}
+	// The computer's rules go to every agent that can change something, once
+	// per conversation, after the prompt, so the stamp shows them.
+	if rules := strings.TrimSpace(w.Cfg.Prompt.Rules); rules != "" && a.Tier != "read" && r.Continue == 0 {
+		prompt += "\n\n" + rulesHeading + "\n" + rules
+		if len(prompt) > w.Cfg.Queue.PromptMaxBytes {
+			return nil, fail(exitUsage, "the prompt with prompt.rules is %d bytes; queue.prompt_max_bytes is %d", len(prompt), w.Cfg.Queue.PromptMaxBytes)
+		}
 	}
 	if title == "" {
 		title = cleanLine(w.Cfg.Scrub(strings.SplitN(prompt, "\n", 2)[0]), 80)

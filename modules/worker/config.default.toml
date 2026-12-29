@@ -72,6 +72,12 @@ module = "sessions"
 # and `list --no-talks` leave them out. They stay in the queue, in plain `list` and under their own link.
 talks = ["module:assistant"]
 
+[prompt]
+# string, default "" (off) — text added after the prompt of every job of a write or exec agent (not to a turn
+# that continues a job), under the line "--- rules of this computer ---"; the approval shows it. At most 4000
+# bytes, and the prompt with it must fit queue.prompt_max_bytes. For example where to keep work files.
+rules = ""
+
 [workdir]
 # array of clean absolute paths, default [] (off) — directories under which a full-access agent may work
 # (`enqueue --dir PATH`); never the Kombinat root, anything inside it or above it. Such a job always waits for an approval.

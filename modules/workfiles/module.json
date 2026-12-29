@@ -1,0 +1,43 @@
+{
+  "name": "workfiles",
+  "display_name": "Work files",
+  "version": "0.1.0",
+  "description": "Deletes, after a number of days (7 by default), the screenshots, previews and debug dumps agents saved in directories they marked with a marker file; never through a link, inside a git repository, in a protected path or a scene file, with a dry run and a log of every removal.",
+  "depends": [],
+  "provides": {
+    "api": [],
+    "events": [
+      "workfiles.marked",
+      "workfiles.unmarked",
+      "workfiles.refused",
+      "workfiles.swept"
+    ],
+    "capabilities": [],
+    "config": [
+      "enabled",
+      "sweep.days",
+      "sweep.dry_run",
+      "scan.roots",
+      "scan.max_depth",
+      "scan.marker",
+      "protect.paths",
+      "protect.patterns",
+      "log.keep_lines"
+    ]
+  },
+  "entrypoints": {
+    "api": false,
+    "cli": true,
+    "ui": false,
+    "worker": false
+  },
+  "locales": ["en", "pl"],
+  "grants": ["schedule"],
+  "schedule": [
+    {
+      "entrypoint": "cli",
+      "args": ["sweep"],
+      "every_seconds": 21600
+    }
+  ]
+}
