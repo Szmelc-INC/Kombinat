@@ -19,7 +19,7 @@ want=$(
 )
 [[ $(wc -l <<<"$want") -gt 80 ]] || fail "no texts found in the page"
 while read -r k; do
-  keys pl | grep -qxF "module.worker.$k" || fail "no text for $k"
+  keys pl | grep -xF "module.worker.$k" >/dev/null || fail "no text for $k"
 done <<<"$want"
 # and no text that nothing asks for
 while read -r k; do

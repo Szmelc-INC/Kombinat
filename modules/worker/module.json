@@ -39,6 +39,7 @@
       "redact.patterns",
       "fleet.module",
       "sessions.module",
+      "page.talks",
       "workdir.roots",
       "workdir.actors",
       "tools.actors",

@@ -121,5 +121,6 @@
   "module.worker.ui.limit.retry": "Spróbuj ponownie, gdy limit się odnowi.",
   "module.worker.ui.now.usage": "Skończył się limit usługi. Zlecenie ruszy samo po {time}.",
   "module.worker.ui.access.look": "czyta internet lub wskazane foldery, nic nie zmienia",
-  "module.worker.ui.dir.look": "Temu agentowi nie wybiera się tutaj folderu. On tylko czyta: internet albo foldery wpisane przy nim w ustawieniach floty. Do ciebie trafia jego pisemna odpowiedź."
+  "module.worker.ui.dir.look": "Temu agentowi nie wybiera się tutaj folderu. On tylko czyta: internet albo foldery wpisane przy nim w ustawieniach floty. Do ciebie trafia jego pisemna odpowiedź.",
+  "module.worker.ui.talks": "Pokaż też rozmowy"
 }

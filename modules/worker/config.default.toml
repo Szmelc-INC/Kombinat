@@ -67,6 +67,11 @@ module = "fleet"
 # "" = nobody is asked: only for a computer where conversations are never opened by hand.
 module = "sessions"
 
+[page]
+# array of actor names, default ["module:assistant"] — the requesters whose jobs are turns of a conversation: the page
+# and `list --no-talks` leave them out. They stay in the queue, in plain `list` and under their own link.
+talks = ["module:assistant"]
+
 [workdir]
 # array of clean absolute paths, default [] (off) — directories under which a full-access agent may work
 # (`enqueue --dir PATH`); never the Kombinat root, anything inside it or above it. Such a job always waits for an approval.

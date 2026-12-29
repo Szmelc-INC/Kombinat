@@ -67,7 +67,9 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
                                                (same agent, directory and requester); --resume SESSION
                                                goes on with a conversation no job started, in its --dir,
                                                only while it is open nowhere else
-  list [--state STATE] [--limit N]             jobs, newest first
+  list [--state STATE] [--limit N] [--no-talks]
+                                               jobs, newest first; --no-talks leaves out the turns of
+                                               conversations (requesters of page.talks)
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
   cancel ID [--reason TEXT]                    drop a waiting job, or stop a running one
@@ -358,12 +360,12 @@ func (c *cli) queued(j *Job) error {
 }
 
 func (c *cli) list(args []string) error {
-	f, pos, err := flags(args, []string{"--state", "--limit"}, nil)
+	f, pos, err := flags(args, []string{"--state", "--limit"}, []string{"--no-talks"})
 	if err != nil {
 		return err
 	}
 	if len(pos) > 0 {
-		return fail(exitUsage, "list takes only --state and --limit")
+		return fail(exitUsage, "list takes only --state, --limit and --no-talks")
 	}
 	state, limit := f["--state"], 50
 	if state != "" && !slices.Contains(States, state) {
@@ -380,6 +382,9 @@ func (c *cli) list(args []string) error {
 	}
 	jobs := []*Job{}
 	for i := len(d.Jobs) - 1; i >= 0 && len(jobs) < limit; i-- {
+		if _, only := f["--no-talks"]; only && c.w.talk(d.Jobs[i]) {
+			continue
+		}
 		if state == "" || d.Jobs[i].State == state {
 			jobs = append(jobs, d.Jobs[i])
 		}
@@ -545,12 +550,15 @@ func (c *cli) status(args []string) error {
 		workers = append(workers, n)
 	}
 	sort.Strings(workers)
-	byState := map[string]int{}
+	byState, talks := map[string]int{}, map[string]int{}
 	for _, s := range States {
-		byState[s] = 0
+		byState[s], talks[s] = 0, 0
 	}
 	for _, j := range d.Jobs {
 		byState[j.State]++
+		if c.w.talk(j) {
+			talks[j.State]++
+		}
 	}
 	type wait struct {
 		ID     int64  `json:"id"`
@@ -585,7 +593,7 @@ func (c *cli) status(args []string) error {
 			runs = append(runs, run{j.ID, j.Agent})
 		}
 	}
-	doc := map[string]any{"workers": workers, "jobs": byState, "running": runs, "waiting": waits, "work_dirs": c.w.workDirs()}
+	doc := map[string]any{"workers": workers, "jobs": byState, "talks": talks, "running": runs, "waiting": waits, "work_dirs": c.w.workDirs()}
 	return c.print(doc, func() {
 		if len(workers) == 0 {
 			fmt.Fprintln(c.out, "workers: none alive (the worker entrypoint runs under kombinat serve with the worker grant)")
