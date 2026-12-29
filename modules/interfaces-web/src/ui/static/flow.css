@@ -1,0 +1,149 @@
+/* The map of the work and the way of one work (flow.js). Everything is measured in --k, the scale flow.js counts from the
+   width. Red (--fl-need) is only for what waits for the human; a failure is a broken wire with a cross, done is green. */
+.st-flow-map,.st-flow-path{
+  --k:1; --pad:32px; --fl-need:var(--signal,#ff3340); --fl-on-need:#0c0c0d; --fl-ok:var(--ok,#8fd0a4); --fl-node:var(--raise); --fl-head:var(--s5);
+  --fl-live:#8f8f96; --fl-wire:#77777d; --fl-mono:var(--font); --fl-sans:var(--font-body,var(--font));
+  position:relative; isolation:isolate; font-family:var(--fl-sans); color:var(--fg); line-height:1.2;
+}
+.st-flow-map :is(a,ol,li),.st-flow-path :is(a,ol,li){text-decoration:none;list-style:none}
+.st-flow-map ol,.st-flow-path ol{margin:0;padding:0}
+.st-flow-map li,.st-flow-path li{margin:0;padding:0}
+.st-flow-lane{position:absolute;top:20px;font:600 calc(13px*var(--k))/1 var(--fl-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.st-flow-empty{position:absolute;inset:0;display:grid;place-items:center;margin:0;font-size:18px;color:var(--mute)}
+.st-flow-empty[hidden]{display:none}
+
+/* Wires and sockets. */
+.st-flow-wires{position:absolute;inset:0;display:block;fill:none;pointer-events:none;overflow:visible}
+.st-flow-over{z-index:2}
+.st-flow-wires path{stroke:var(--fl-wire);stroke-width:2;transition:stroke .35s,stroke-width .2s,opacity .35s}
+.st-flow-wires path[data-w=live]{stroke:var(--fl-live);stroke-width:3}
+.st-flow-wires path[data-w=need]{stroke:var(--fl-need);stroke-width:3}
+.st-flow-wires path[data-w=idle],.st-flow-wires path[data-w=rest]{stroke-dasharray:3 7}
+.st-flow-wires path[data-w=fail]{stroke:var(--sec);stroke-width:2.5}
+.st-flow-wires path.st-flow-on{stroke-width:6}
+.st-flow-wires path.st-flow-on:not([data-w=need]){stroke:var(--head)}
+.st-flow-lit .st-flow-wires path:not(.st-flow-on){opacity:.3}
+.st-flow-lit .st-flow-bead:not(.st-flow-on){visibility:hidden}
+.st-flow-wires circle{fill:var(--bg);stroke:var(--fl-wire);stroke-width:2;transition:fill .35s,stroke .35s}
+.st-flow-wires circle[data-w=live]{fill:var(--fg);stroke:var(--fg)}
+.st-flow-wires circle[data-w=need]{fill:var(--fl-need);stroke:var(--fl-need)}
+/* Light on a wire that leads to an agent who works, and the pulse of its socket. */
+.st-flow-bead{position:absolute;left:-13px;top:-3px;width:26px;height:6px;background:#fff;clip-path:polygon(0 42%,100% 0,100% 100%,0 58%);pointer-events:none;will-change:transform}
+.st-flow-moving .st-flow-bead{visibility:hidden}
+.st-flow-beat{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none}
+.st-flow-beat::after{content:"";position:absolute;left:-7px;top:-7px;width:14px;height:14px;border:2px solid var(--fg);border-radius:50%;animation:st-flow-beat 2.6s ease-out infinite}
+@keyframes st-flow-beat{from{scale:1;opacity:.9}70%,to{scale:2.6;opacity:0}}
+
+/* A node: head with who and the state, body with the solid and the title. */
+.st-flow-node{position:absolute;left:0;top:0;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;transform-origin:0 50%;background:var(--fl-node);border:1px solid var(--line-3);color:var(--fg);transition:border-color .25s}
+a.st-flow-node:hover,.st-flow-node.st-flow-on{border-color:var(--fg);color:var(--fg)}
+.st-flow-node:focus-visible{z-index:3;outline:3px solid var(--head);outline-offset:3px}
+.st-flow-bye .st-flow-node{z-index:-1}
+.st-flow-head{position:relative;z-index:0;display:flex;align-items:center;gap:.6em;flex:none;height:calc(30px*var(--k));padding:0 calc(12px*var(--k));background:var(--fl-head);font:600 calc(13.5px*var(--k))/1 var(--fl-mono);color:var(--sec);white-space:nowrap}
+.st-flow-who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
+.st-flow-word{display:inline-flex;align-items:center;gap:.5em;flex:none}
+.st-flow-mark{display:block;flex:none;width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:2.2}
+.st-flow-mark[data-full]{fill:currentColor;stroke:none}
+.st-flow-fill{position:absolute;inset:0;z-index:-1;background:var(--fg);transform-origin:0 50%}
+.st-flow-node[data-st=working]>.st-flow-head{color:var(--bg)}
+.st-flow-node:is([data-st=queued],[data-st=limit]){border-style:dashed;border-color:var(--ctl)}
+.st-flow-node:is([data-st=queued],[data-st=limit])>.st-flow-head{background:none;border-bottom:1px dashed var(--ctl)}
+.st-flow-node[data-st=done] .st-flow-mark{color:var(--fl-ok)}
+.st-flow-node[data-st=failed]>.st-flow-head{background:none;border-bottom:1px solid var(--sec);color:var(--head)}
+.st-flow-body{display:flex;align-items:center;gap:calc(14px*var(--k));flex:1;min-height:0;padding:0 calc(14px*var(--k)) 0 calc(12px*var(--k))}
+.st-flow-text{display:block;flex:1;min-width:0}
+.st-flow-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:fit-content;max-width:100%;font-weight:650;font-size:calc(19px*var(--k));line-height:1.22;color:var(--head)}
+.st-flow-meta{display:block;margin-top:.35em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:calc(13.5px*var(--k))/1.35 var(--fl-mono);color:var(--mute)}
+.st-flow-pips{display:inline-flex;gap:3px;margin-right:.7em;vertical-align:-1px}
+.st-flow-pips i{width:calc(13px*var(--k));height:calc(9px*var(--k));border:1px solid var(--mute)}
+.st-flow-pips i[data-on]{background:var(--fg);border-color:var(--fg)}
+.st-flow-tight .st-flow-pips{display:none}
+.st-flow-sign{display:block;flex:none}
+/* Smaller sizes when there are many works: one line of title, then a single row. */
+.st-flow-node[data-size=mid] .st-flow-head{height:calc(24px*var(--k));font-size:calc(12.5px*var(--k))}
+.st-flow-node[data-size=mid] .st-flow-title{-webkit-line-clamp:1;font-size:calc(16px*var(--k))}
+.st-flow-node[data-size=mid] .st-flow-meta{margin-top:.1em}
+.st-flow-job[data-size=mini]{flex-direction:row;align-items:center;gap:calc(10px*var(--k));padding-right:calc(12px*var(--k))}
+.st-flow-job[data-size=mini] .st-flow-title{flex:1;-webkit-line-clamp:1;font-size:calc(15.5px*var(--k));font-weight:600}
+.st-flow-job[data-size=mini] .st-flow-meta{flex:0 1 auto;max-width:40%;margin:0}
+.st-flow-flag{display:grid;place-items:center;align-self:stretch;flex:none;width:calc(34px*var(--k));background:var(--fl-head);font-size:calc(14px*var(--k))}
+.st-flow-job[data-size=mini][data-st=working] .st-flow-flag{background:var(--fg);color:var(--bg)}
+
+/* Who sent it. */
+.st-flow-src{flex-direction:row;align-items:center;gap:calc(10px*var(--k));padding:0 calc(13px*var(--k));font-weight:700;font-size:calc(18px*var(--k));line-height:1.15}
+.st-flow-src>span{min-width:0;overflow-wrap:break-word}
+.st-flow-src>.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;width:calc(26px*var(--k));height:calc(26px*var(--k));margin:0}
+.st-flow-src>.st-flow-count{margin-left:auto;font:600 calc(14px*var(--k)) var(--fl-mono);color:var(--mute)}
+.st-flow-count:empty{display:none}
+.st-flow-tight .st-flow-src{flex-direction:column;justify-content:center;gap:3px;padding:0 4px;font-size:14px;text-align:center}
+.st-flow-tight .st-flow-src>.ico{width:20px;height:20px}
+.st-flow-tight .st-flow-src>.st-flow-count{display:none}
+
+/* The question to the human: the one red surface. */
+.st-flow-ask{justify-content:center;gap:.25em;padding:0 calc(16px*var(--k));border:0;background:var(--fl-need);color:var(--fl-on-need)}
+a.st-flow-ask:hover{background:color-mix(in srgb,var(--fl-need) 84%,#fff);color:var(--fl-on-need)}
+.st-flow-ask small{font:700 calc(13px*var(--k))/1.2 var(--fl-mono);white-space:nowrap;color:inherit}
+.st-flow-ask b{display:block;font-size:calc(22px*var(--k));font-weight:800;line-height:1.1;letter-spacing:-.01em;color:inherit}
+.st-flow-ask[data-size=mid] b{font-size:calc(19px*var(--k))}
+.st-flow-ask b span{white-space:nowrap}
+.st-flow-arrow{display:inline-block;width:.9em;height:.9em;margin-left:.4em;vertical-align:-.08em;fill:none;stroke:currentColor;stroke-width:3;animation:st-flow-nudge 3.6s ease-in-out infinite}
+@keyframes st-flow-nudge{0%,70%,100%{translate:0}82%{translate:.35em}}
+.st-flow-tight .st-flow-ask{padding:0 10px}
+.st-flow-tight .st-flow-ask small{font-size:12px}
+.st-flow-tight .st-flow-ask b{font-size:16px}
+
+/* What came out. */
+.st-flow-res{justify-content:center;padding:0 calc(14px*var(--k));background:var(--bg)}
+.st-flow-res .st-flow-word{font:700 calc(16px*var(--k))/1.2 var(--fl-sans);color:var(--head)}
+.st-flow-res[data-st=failed]:not([data-seen]){border-color:var(--sec)}
+.st-flow-res[data-seen] .st-flow-word{color:var(--sec);font-weight:500}
+.st-flow-res[data-size=mini]{flex-direction:row;align-items:center;justify-content:space-between;gap:.6em;padding:0 calc(12px*var(--k))}
+.st-flow-res[data-size=mini] .st-flow-word{font-size:calc(15px*var(--k));font-weight:600}
+.st-flow-res[data-size=mini] .st-flow-meta{margin:0}
+.st-flow-tight .st-flow-res{padding:0 10px}
+.st-flow-tight .st-flow-res[data-size=mini] .st-flow-meta{display:none}
+.st-flow-note,.st-flow-pass{position:absolute;left:0;top:0;white-space:nowrap;font:calc(14px*var(--k))/1.3 var(--fl-mono);color:var(--mute)}
+.st-flow-pass{display:flex;align-items:center;gap:.5em;padding:.3em .6em;background:var(--bg);font-size:calc(13px*var(--k));line-height:1}
+.st-flow-pass .st-flow-mark{color:var(--fl-ok)}
+.st-flow-tight .st-flow-note{font-size:13px}
+
+/* One work. */
+.st-flow-path h2{margin:22px var(--pad) 12px;font:600 13px/1 var(--fl-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.st-flow-road{position:relative}
+.st-flow-road .st-flow-title{font-size:calc(18px*var(--k))}
+.st-flow-road .st-flow-meta{white-space:normal}
+.st-flow-road .st-flow-src{flex-direction:column;justify-content:center;gap:calc(4px*var(--k));padding:0 6px;font-size:calc(16.5px*var(--k));text-align:center}
+.st-flow-wait{display:flex;align-items:center;padding-left:14px}
+.st-flow-axis{position:relative;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);overflow:hidden}
+.st-flow-axis[hidden],.st-flow-path h2[hidden]{display:none}
+.st-flow-row{position:absolute;left:0;right:0;box-sizing:border-box;border-top:1px solid var(--line);display:flex}
+.st-flow-name{display:flex;align-items:center;gap:10px;box-sizing:border-box;padding:0 8px 0 14px;font-weight:650;font-size:16px}
+.st-flow-name>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-flow-name>i{flex:none;width:32px;height:2px;background:repeating-linear-gradient(90deg,var(--ctl) 0 4px,transparent 4px 9px)}
+.st-flow-tight .st-flow-name{gap:6px;padding-left:8px;font-size:14px}
+.st-flow-tight .st-flow-name>i{width:14px}
+.st-flow-tick{position:absolute;top:0;bottom:0;width:1px;background:var(--line-soft)}
+.st-flow-tick span{position:absolute;top:12px;left:7px;font:13px/1 var(--fl-mono);color:var(--mute)}
+.st-flow-strip{position:absolute;display:flex;align-items:center;gap:8px;box-sizing:border-box;padding:0 10px;overflow:hidden;white-space:nowrap;font:600 14.5px/1 var(--fl-mono);border:1px solid var(--ctl);background:var(--fl-head);color:var(--fg)}
+.st-flow-strip>span{min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
+.st-flow-strip .st-flow-mark{width:14px;height:14px}
+.st-flow-strip[data-st=working]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.st-flow-strip[data-st=needs]{background:var(--fl-need);border-color:var(--fl-need);color:var(--fl-on-need)}
+.st-flow-strip:is([data-st=queued],[data-st=limit]){background:var(--surface);border-style:dashed;color:var(--mute)}
+.st-flow-strip[data-st=done] .st-flow-mark{color:var(--fl-ok)}
+/* The torn end of a failed attempt. */
+.st-flow-strip[data-st=failed]{border-color:var(--sec);border-right:0;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 25%,100% 50%,calc(100% - 7px) 75%,100% 100%,0 100%)}
+.st-flow-now{position:absolute;top:0;bottom:0;width:2px;background:var(--head)}
+.st-flow-now span{position:absolute;top:6px;right:8px;padding:6px 9px;background:var(--head);color:var(--bg);font:700 13px/1 var(--fl-mono);white-space:nowrap}
+.st-flow-path .st-flow-log{margin:0 var(--pad) 28px}
+.st-flow-log li{display:grid;grid-template-columns:auto 14px 1fr;gap:12px;align-items:center;padding:7px 0;font-size:16px;border-bottom:1px solid var(--line-soft)}
+.st-flow-log small{margin-left:.8em;font:13px var(--fl-mono);color:var(--mute);overflow-wrap:anywhere}
+.st-flow-log time{min-width:46px;font:14px var(--fl-mono);color:var(--mute)}
+.st-flow-log .st-flow-mark{width:14px;height:14px}
+
+/* Still: the viewer asked for no motion, here or in the system. Hidden: the tab is not looked at. */
+.st-flow-still .st-flow-bead,.st-flow-still .st-flow-beat{display:none}
+.st-flow-still .st-flow-arrow{animation:none}
+.st-flow-still .st-flow-wires *{transition:none}
+.st-flow-hidden *,.st-flow-hidden *::after{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){.st-flow-bead,.st-flow-beat{display:none}}

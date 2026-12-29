@@ -2,7 +2,7 @@
 // on the right, and a form for a new job. Everything goes through this module's cli with --json;
 // titles, answers, errors and agent descriptions are text only.
 const STATES = ['pending_approval', 'queued', 'running', 'done', 'failed', 'cancelled'];
-const MARKS = { pending_approval: 'needs', queued: 'idle', running: 'working', done: 'done', failed: 'failed', cancelled: 'done' };
+const MARKS = { pending_approval: 'needs', queued: 'idle', running: 'working', done: 'done', failed: 'failed', cancelled: 'idle' };
 const FINISHED = ['done', 'failed', 'cancelled'];
 const PAGE = 50;
 const MOST = 200; // jobs in one list: a run's output is capped at 1 MiB

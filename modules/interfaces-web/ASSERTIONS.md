@@ -8,7 +8,7 @@
 - Invariant: the core token is never in an answer to the browser, and no session or code is stored in plain text; check: `tests/interfaces-web.sh`.
 - Invariant: only the listed core routes are forwarded, and only `ui/page.js`, `ui/page.css` and language packs of running modules are served; `MODULE.md` of installed modules goes to sessions as text.
 - Invariant: a page reaches another module only through `ctx.call`, which runs that module's `cli` over the same proxied route as the run form, so the panel's actor and that module's gates apply and nothing new is forwarded.
-- Invariant: Home changes nothing; it only runs the `list` and `talks` reads of other modules, and an idle panel adds no run to the log; check: with Home open and no other work, `kombinat log --tail 1` stays the same.
+- Invariant: Home changes nothing; it only runs the `list` and `talks` reads of other modules, and an idle panel adds no run to the log; check: with Home open and no other work, `kombinat log --tail 1` stays the same. The theme `studio` is the exception: it reads `sessions list` every 45 s while the tab is in sight, and its page of one work can cancel a job, after a question.
 - Invariant: only a page that declares `resume` is loaded before it is opened, and its failure or silence leaves the panel working; check: `go test ./src/ui -run TestBootResumes`.
 - Invariant: module output and event text reach the page only as text, never as HTML.
 - Fallback: on assertion failure — the request is answered with an error and nothing reaches the core; with the core gone the page says so and keeps its last data.

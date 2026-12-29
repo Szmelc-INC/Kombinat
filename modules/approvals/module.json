@@ -1,7 +1,7 @@
 {
   "name": "approvals",
   "display_name": "Approvals",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "The approval queue: work asks for a read, write or exec permission, the human approves or rejects it with a reason, and one approval is good for one piece of work.",
   "depends": [],
   "provides": {

@@ -1,0 +1,41 @@
+// Line icons of the places, drawn on a 24-unit grid with one stroke. A place without its own gets the box of a module.
+import { s } from '/static/lib.js';
+
+const PATHS = {
+  home: 'M4 11 12 4l8 7M6 9.5V20h12V9.5M10 20v-6h4v6',
+  sessions: 'M4 5h16v11h-8l-4 4v-4H4zM8 9h8M8 12h5',
+  approvals: 'M12 3l9 9-9 9-9-9zM8.5 12l2.5 2.5 4.5-5',
+  tasks: 'M4 5h4v4H4zM4 15h4v4H4zM12 7h8M12 17h8',
+  worker: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  assistant: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8zM12 3v5M12 16v5',
+  voice: 'M9 4h6v9H9zM5.5 11.5v1a6.5 6.5 0 0013 0v-1M12 19v2.5M8.5 21.5h7',
+  ask: 'M4 4h16v13h-6l-2 3-2-3H4zM9.6 8.6a2.5 2.5 0 113.4 2.3c-.7.3-1 .7-1 1.4M12 14.4v.1',
+  backup: 'M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6h8v6',
+  memory5: 'M5 5c0-1.1 3.1-2 7-2s7 .9 7 2v14c0 1.1-3.1 2-7 2s-7-.9-7-2zM5 5c0 1.100 3.100 2 7 2s7-.9 7-2M5 12c0 1.100 3.100 2 7 2s7-.9 7-2',
+  workflows: 'M3 4h6v5H3zM15 4h6v5h-6zM15 15h6v5h-6zM9 6.500h6M18 9v6',
+  schedule: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3.500 2.500',
+  proposals: 'M12 3a6 6 0 00-3.500 10.900V17h7v-3.100A6 6 0 0012 3zM9 20.500h6',
+  wiki: 'M12 6c-2-1.700-5-2-8-2v14c3 0 6 .3 8 2 2-1.700 5-2 8-2V4c-3 0-6 .3-8 2zM12 6v14',
+  skills: 'M12 3l2.600 5.800 6.400.7-4.800 4.200 1.400 6.300L12 16.800 6.400 20l1.400-6.300L3 9.500l6.400-.7z',
+  'skill-workshop': 'M4 20l1-4L16 5l3 3L8 19zM13.500 7.500l3 3M4 20h16',
+  workshop: 'M4 9h16v11H4zM8 9V5h8v4M4 14h16M10 14v2.500h4V14',
+  notifications: 'M6 17V10a6 6 0 0112 0v7M4 17h16M10 20.500h4',
+  services: 'M4 4h16v6H4zM4 14h16v6H4zM7.500 7h.1M7.500 17h.1M12 7h5M12 17h5',
+  control: 'M6 4v16M12 4v16M18 4v16M3.500 9h5M9.500 15h5M15.500 7h5',
+  coop: 'M8 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c0-4 2-6 5.500-6s5.500 2 5.500 6M16 11a3 3 0 100-6M16 14c3.500 0 5.500 2 5.500 6',
+  evaluations: 'M4 20V9h4v11M10 20V4h4v16M16 20v-8h4v8M3 20h18',
+  'live-terminal': 'M3 5h18v14H3zM7 9.500l3 2.500-3 2.500M12.500 15H17',
+  discord: 'M4 5h16v12h-7l-4 3v-3H4zM9 10v2M15 10v2',
+  modules: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  log: 'M5 3h14v18H5zM8.500 8h7M8.500 12h7M8.500 16h4',
+  config: 'M4 7h9M17 7h3M4 17h3M11 17h9M13 5h4v4h-4zM7 15h4v4H7z',
+  more: 'M9 6l6 6-6 6',
+  search: 'M10.500 4a6.500 6.500 0 100 13 6.500 6.500 0 000-13zM15.500 15.500L20 20',
+  logout: 'M13 4H5v16h8M10 12h10M16.500 8.500L20 12l-3.500 3.500',
+  still: 'M8 5v14M16 5v14',
+  moving: 'M8 5l11 7-11 7z',
+  box: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9',
+};
+
+export const icon = (name) => s('svg', { class: 'ico', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false' },
+  s('path', { d: PATHS[name] ?? PATHS.box }));

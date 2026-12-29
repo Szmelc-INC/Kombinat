@@ -1,6 +1,6 @@
 // Approvals page of the web interface: the queue on the left, one request with its stamps on the right.
 const STATES = ['pending', 'approved', 'rejected', 'withdrawn', 'claimed', 'expired'];
-const MARKS = { pending: 'working', approved: 'done', claimed: 'done', rejected: 'failed' };
+const MARKS = { pending: 'needs', approved: 'done', claimed: 'done', rejected: 'failed' };
 
 export default async function mount(root, ctx) {
   const { h, t, api, status, panel, guarded, when, onEvents } = ctx;
