@@ -197,6 +197,7 @@
   "module.interfaces-web.studio.note.paused": "Wstrzymane",
   "module.interfaces-web.studio.note.steps": "krok {n} z {total}",
   "module.interfaces-web.studio.view": "Widok",
+  "module.interfaces-web.studio.view.scene": "Scena",
   "module.interfaces-web.studio.view.map": "Mapa",
   "module.interfaces-web.studio.works": "Teraz pracuje: {n}",
   "module.interfaces-web.studio.works.none": "W kolejce: {n}",
@@ -290,15 +291,8 @@
   "module.interfaces-web.studio.flow.alone": "nie ruszy samo",
   "module.interfaces-web.studio.flow.part": "Część {n}",
   "module.interfaces-web.studio.flow.refused": "odmowa",
-  "module.interfaces-web.studio.view.space": "Przestrzeń",
-  "module.interfaces-web.studio.rows": "Jeszcze do zobaczenia",
-  "module.interfaces-web.studio.passed": "Ostatnie przekazania",
-  "module.interfaces-web.studio.passed.order": "zlecenie:",
-  "module.interfaces-web.studio.passed.next": "dalej:",
-  "module.interfaces-web.studio.passed.question": "pytanie:",
-  "module.interfaces-web.studio.passed.result": "wynik:",
-  "module.interfaces-web.studio.passed.failure": "nie udało się:",
-  "module.interfaces-web.studio.team": "W pracy",
-  "module.interfaces-web.studio.begin": "Zacznij",
-  "module.interfaces-web.studio.hidden": "Jeszcze {n} na mapie"
+  "module.interfaces-web.studio.deep.steps": "Kroki",
+  "module.interfaces-web.studio.deep.agents": "Kto to robił",
+  "module.interfaces-web.studio.deep.after": "Po: {names}",
+  "module.interfaces-web.studio.deep.all": "Pokaż całość"
 }
