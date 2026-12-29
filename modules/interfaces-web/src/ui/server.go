@@ -33,8 +33,10 @@ type uiConfig struct {
 		SessionHours int `json:"session_hours"`
 	} `json:"server"`
 	UI struct {
-		Locale       string `json:"locale"`
-		Theme        string `json:"theme"`
+		Locale string `json:"locale"`
+		Theme  string `json:"theme"`
+		// Nav is where the places stand: "top" or "side".
+		Nav          string `json:"nav"`
 		PulseSeconds int    `json:"pulse_seconds"`
 		LogLimit     int    `json:"log_limit"`
 		Control      string `json:"control_module"`

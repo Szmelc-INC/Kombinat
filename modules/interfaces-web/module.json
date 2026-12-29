@@ -1,7 +1,7 @@
 {
   "name": "interfaces-web",
   "display_name": "Web interface",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "The browser panel on 127.0.0.1: what waits for the human and what works now, modules with their lifecycle and runs, the live event log, the merged config, and the pages modules bring.",
   "depends": [],
   "provides": {
@@ -20,6 +20,7 @@
       "server.session_hours",
       "ui.locale",
       "ui.theme",
+      "ui.nav",
       "ui.pulse_seconds",
       "ui.log_limit",
       "ui.control_module",

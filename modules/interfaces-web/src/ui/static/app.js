@@ -31,6 +31,7 @@ async function start() {
     state.resumes = boot.resumes ?? [];
     const theme = store.get('theme') ?? boot.ui.theme;
     document.documentElement.dataset.theme = THEMES.includes(theme) ? theme : 'dark';
+    document.documentElement.dataset.nav = navSide() ? 'side' : 'top';
     await loadModules();
     const locale = store.get('lang') ?? boot.ui.locale;
     await loadTexts(LANGS.includes(locale) ? locale : 'en', runningPages(), state.names);
@@ -208,10 +209,10 @@ function chrome() {
   $('top').hidden = $('statusbar').hidden = false;
   $('skip').textContent = t('skip');
   const link = (p) => h('a', { href: p.hash }, p.name);
-  // Opening one menu closes the other; a choice closes its own.
+  // Opening one menu closes the other; a choice closes its own. In the column they are folds and stay as they are.
   const menu = (cls, props, summary, ...kids) => h('details.' + cls, { ...props, ontoggle: (e) => {
-    if (e.currentTarget.open) for (const m of menus()) if (m !== e.currentTarget) m.open = false;
-  } }, h('summary', {}, summary), h('div.menu-more', { onclick: (e) => { e.currentTarget.parentNode.open = false; } }, ...kids));
+    if (e.currentTarget.open && !column()) for (const m of menus()) if (m !== e.currentTarget) m.open = false;
+  } }, h('summary', {}, summary), h('div.menu-more', { onclick: (e) => { if (!column()) e.currentTarget.parentNode.open = false; } }, ...kids));
   $('top').replaceChildren(
     h('a.brand', { href: '#/' }, 'Kombinat'),
     h('nav', { 'aria-label': t('nav.label') }, places().filter((p) => !p.advanced).map(link), menu('over', { hidden: true }, ''),
@@ -227,6 +228,11 @@ function chrome() {
 
 const menus = () => [...$('top').querySelectorAll('nav details')];
 
+// Where the places stand: the choice of this browser, else ui.nav. column() is also about the width, like side.css.
+const wideEnough = matchMedia('(min-width:900px)');
+const navSide = () => (['top', 'side'].includes(store.get('nav')) ? store.get('nav') : state.ui.nav) === 'side';
+const column = () => document.documentElement.dataset.nav === 'side' && wideEnough.matches;
+
 function markPlace() {
   const here = location.hash || '#/';
   for (const a of $('top').querySelectorAll('nav a')) {
@@ -234,6 +240,7 @@ function markPlace() {
     if (here === hash || (hash !== '#/' && here.startsWith(hash + '/'))) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
+  if (column()) for (const m of menus()) if (m.querySelector('[aria-current]')) m.open = true;
 }
 
 function statusbar() {
@@ -263,7 +270,8 @@ function setTheme(name) {
   fitPlaces();
 }
 
-// Tabs that do not fit in one row go into a menu behind them, the last ones first.
+// Tabs that do not fit in one row go into a menu behind them, the last ones first. In the column the pages put first
+// stand alone and the others are folded; when none is put first, all stand.
 function fitPlaces() {
   const nav = $('top').querySelector('nav');
   if (!nav) return;
@@ -272,6 +280,19 @@ function fitPlaces() {
   const menu = more.querySelector('div');
   more.before(...menu.querySelectorAll('a'));
   more.hidden = true;
+  const summary = more.querySelector('summary');
+  if (column()) {
+    const first = firstPages().map((n) => '#/m/' + n);
+    const rest = [...nav.querySelectorAll(':scope > a')].filter((a) => a.getAttribute('href') !== '#/' && !first.includes(a.getAttribute('href')));
+    if (first.length && rest.length) {
+      more.hidden = false;
+      menu.prepend(...rest);
+    }
+    summary.textContent = t('nav.rest');
+    summary.removeAttribute('title');
+    summary.removeAttribute('aria-label');
+    return;
+  }
   const tabs = [...nav.querySelectorAll(':scope > a')];
   const wide = () => tabs.reduce((n, a) => n + (a.parentNode === nav ? a.offsetWidth : 0), more.offsetWidth + advanced.offsetWidth) > nav.clientWidth;
   while (tabs.length > 1 && wide()) {
@@ -279,7 +300,6 @@ function fitPlaces() {
     menu.prepend(tabs.pop());
   }
   const n = menu.querySelectorAll('a').length;
-  const summary = more.querySelector('summary');
   summary.textContent = `+${n}`;
   summary.title = t('nav.more', { n });
   summary.setAttribute('aria-label', `+${n} ${t('nav.more', { n })}`);
@@ -791,13 +811,14 @@ function settingsPanel(arrange = false) {
   drawFirst();
   showDialog(t('key.settings'), h('div.form', {},
     h('label', {}, t('settings.theme'), pick(theme, THEMES.map((x) => [x, t('settings.theme.' + x)]), setTheme)),
+    h('label', {}, t('settings.nav'), pick(navSide() ? 'side' : 'top', ['top', 'side'].map((x) => [x, t('settings.nav.' + x)]), (v) => { store.set('nav', v); document.documentElement.dataset.nav = v; chrome(); })),
     h('label', {}, t('settings.lang'), pick(lang, [['en', 'English'], ['pl', 'Polski']], async (v) => { if (v !== lang) { await switchLang(); settingsPanel(); } })),
     h('label', {}, t('settings.start'), pick(store.get('start') ?? '#/', places().map((p) => [p.hash, p.name]), (v) => store.set('start', v))),
     h('label', {}, t('settings.pulse'), pick(String(pulseSeconds()), [...new Set([1, 2, 3, 5, 10, 30, 60, state.ui.pulse_seconds])].sort((a, b) => a - b).map((n) => [String(n), `${n} s`]), (v) => { store.set('pulse', v); schedule(); }))),
   h('details.first', { open: arrange }, h('summary', {}, t('settings.first')), h('p.small.mute', {}, t('settings.first.help')), list),
   h('p.small.mute', {}, t('settings.help')),
   h('div.inline', {}, go('#/config', t('nav.config')), go('#/modules', t('nav.modules')), h('button.btn', { type: 'button', onclick: keysPanel }, t('key.keys')),
-    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'lang', 'start', 'pulse', 'binds', 'first', 'advanced', 'seen', 'home.more']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
+    h('button.btn.danger', { type: 'button', onclick: guarded(async () => { for (const k of ['theme', 'nav', 'lang', 'start', 'pulse', 'binds', 'first', 'advanced', 'seen', 'home.more']) store.del(k); closeDialog(); await start(); }) }, t('settings.reset'))));
   $('dialog').dataset.panel = 'settings';
   if (arrange) list.querySelector('button')?.focus();
 }
@@ -837,7 +858,7 @@ document.addEventListener('keydown', (e) => {
   }
   const key = keyName(e);
   const menu = menus().find((m) => m.open);
-  if (key === 'Escape' && menu) {
+  if (key === 'Escape' && menu && !column()) {
     menu.open = false;
     return menu.querySelector('summary').focus();
   }
@@ -861,6 +882,7 @@ $('skip').addEventListener('click', (e) => { e.preventDefault(); $('main').focus
 window.addEventListener('hashchange', () => (location.hash.startsWith('#login=') ? start() : route()));
 // The row of tabs is measured again when the window or the fonts change; a click elsewhere closes its menu.
 addEventListener('resize', fitPlaces);
+wideEnough.addEventListener('change', () => { for (const m of menus()) m.open = false; if (!$('top').hidden) { fitPlaces(); markPlace(); } });
 document.fonts.addEventListener('loadingdone', fitPlaces);
-addEventListener('click', (e) => { for (const m of menus()) if (!m.contains(e.target)) m.open = false; });
+addEventListener('click', (e) => { if (!column()) for (const m of menus()) if (!m.contains(e.target)) m.open = false; });
 start().catch((err) => showError(err instanceof ApiError ? err : new ApiError(0, String(err.message ?? err))));
