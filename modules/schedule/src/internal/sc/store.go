@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 )
 
@@ -137,10 +136,10 @@ func (s Store) Update(fn func(d *storeDoc) (bool, error)) error {
 		return err
 	}
 	defer lf.Close()
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
+	if err := flockEx(lf); err != nil {
 		return fmt.Errorf("lock %s: %w", lockFile, err)
 	}
-	defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN)
+	defer funlock(lf)
 	d := &storeDoc{NextID: 1}
 	b, err := os.ReadFile(s.path(storeFile))
 	switch {
