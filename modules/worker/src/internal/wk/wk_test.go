@@ -106,6 +106,26 @@ func TestConfigRefusals(t *testing.T) {
 	}
 }
 
+// A PID comes back after a restart: the job of the worker that had it before
+// must not pass for one of this process.
+func TestWorkerNameIsNotReused(t *testing.T) {
+	first, again := workerName(), workerName()
+	if first == again {
+		t.Fatalf("one process ID gave %s twice", first)
+	}
+	w := testWorker(t, t.TempDir(), again, "")
+	if _, err := w.Enqueue(EnqueueRequest{Agent: "echo", Prompt: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Store.Update(func(d *storeDoc) (bool, error) {
+		d.Jobs[0].State, d.Jobs[0].Worker = StateRunning, first
+		return true, nil
+	})
+	if failed := w.Sweep(); len(failed) != 1 {
+		t.Fatalf("the job of %s stays running for %s: %+v", first, again, failed)
+	}
+}
+
 // A dead worker's running job fails; a live worker's stays.
 func TestSweep(t *testing.T) {
 	dir := t.TempDir()

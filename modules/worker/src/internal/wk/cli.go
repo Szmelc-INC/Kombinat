@@ -1,6 +1,7 @@
 package wk
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,8 +100,17 @@ func setup(stderr io.Writer) (*Worker, error) {
 		actor = "local"
 	}
 	return &Worker{Cfg: cfg, Store: Store{Dir: os.Getenv("KOMBINAT_DATA")}, Bus: NewBus(), Actor: actor, RawActor: raw,
-		Name: fmt.Sprintf("w%d", os.Getpid()),
+		Name: workerName(),
 		Logf: func(f string, a ...any) { fmt.Fprintf(stderr, "worker: "+f+"\n", a...) }}, nil
+}
+
+// workerName names this process: its PID and a random part. A PID comes back
+// after a restart of the computer, and a worker with the name of a dead one
+// would take that one's running jobs for its own and never sweep them.
+func workerName() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b) // never fails: crypto/rand stops the program instead
+	return fmt.Sprintf("w%d-%x", os.Getpid(), b)
 }
 
 // Main is the cli entrypoint.

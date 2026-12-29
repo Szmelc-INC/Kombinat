@@ -234,7 +234,7 @@ for ((step = 0; step < 100; step++)); do
   sleep 0.1
 done
 [[ $(job 14 state) == "done" ]] || fail "the supervised worker did not run job 14: $(run --json show 14); $(cat "$root/var/log/modules/worker.log" 2>/dev/null)"
-[[ $(job 14 worker) =~ ^w[0-9]+$ ]] || fail "worker name: $(job 14 worker)"
+[[ $(job 14 worker) =~ ^w[0-9]+-[0-9a-f]{8}$ ]] || fail "worker name: $(job 14 worker)"
 expect 0 run status
 [[ $out == "workers: w"* ]] || fail "status must list the live worker: $out"
 expect 0 run enqueue hang --prompt x
