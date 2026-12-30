@@ -624,7 +624,7 @@ out=false
 case $dir in */locked) out=true ;; esac
 [ ! -e "@ROOT@/cards.locked" ] || out=true
 case $dir in
-  */game*) jq -nc --arg d "$dir" --argjson out "$out" '{ok: true, op: "rules", data: {project: "game", title: "Game", excluded: $out, excluded_by: $d, text: "Never run git here."}}' ;;
+  */game*) jq -nc --arg d "$dir" --argjson out "$out" '{ok: true, op: "rules", data: {project: "game", title: "Game", excluded: $out, excluded_by: (if $out then "game" else "" end), closed: (if $out then $d else "" end), text: "Never run git here."}}' ;;
   *) echo '{"ok": true, "op": "rules", "data": {"project": "", "excluded": false, "text": ""}}' ;;
 esac
 EOF
@@ -650,12 +650,12 @@ expect 0 run --json enqueue coder --prompt again --dir "$proj/game"
 two=$(jq -r .id <<<"$out")
 ap=$(jq -r .approval <<<"$out")
 expect 5 run enqueue coder --prompt x --dir "$proj/game/art/locked"
-[[ $err == *"the project game excludes"* ]] || fail "a directory the card excludes: $err"
+[[ $err == *"the project game closes $proj/game/art/locked"* ]] || fail "a directory the card excludes: $err"
 # excluded after the stamp: the job does not run; its retry has the rules once
 touch "$root/cards.locked"
 approve "$ap"
 expect 0 run run --once
-[[ $(job "$two" state) == failed && $(job "$two" error) == *"excludes"* ]] || fail "excluded after the stamp: $(run --json show "$two")"
+[[ $(job "$two" state) == failed && $(job "$two" error) == *"closes"* ]] || fail "excluded after the stamp: $(run --json show "$two")"
 rm "$root/cards.locked"
 expect 0 run --json retry "$two"
 [[ $(run --json show "$(jq -r .id <<<"$out")" | jq -r .prompt | grep -c 'rules of this project') == 1 ]] || fail "a retry must not double the rules"

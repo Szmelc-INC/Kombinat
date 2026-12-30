@@ -7,6 +7,7 @@ type card struct {
 	Project    string `json:"project"`
 	Excluded   bool   `json:"excluded"`
 	ExcludedBy string `json:"excluded_by"`
+	Closed     string `json:"closed"` // the folder ExcludedBy, a project, keeps agents out of
 	Text       string `json:"text"`
 }
 
@@ -23,7 +24,7 @@ func (w *Worker) cardOf(dir string) (card, error) {
 		return card{}, fail(exitConfig, "the rules of the project in %s cannot be read (projects.module = %s): %v", dir, m, err)
 	}
 	if c.Excluded {
-		return c, fail(exitConfig, "agents stay out of %s: the project %s excludes %s", dir, c.Project, c.ExcludedBy)
+		return c, fail(exitConfig, "agents stay out of %s: the project %s closes %s", dir, c.ExcludedBy, c.Closed)
 	}
 	return c, nil
 }
