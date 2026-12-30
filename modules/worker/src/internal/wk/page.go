@@ -181,6 +181,10 @@ func (w *Worker) Retry(id int64) (*Job, error) {
 		if err != nil {
 			return nil, fail(exitConflict, "the prompt of job %d is gone: %v", id, err)
 		}
+		// Enqueue adds the rules again, as they are now.
+		if j.AskedBytes > 0 && j.AskedBytes < len(b) {
+			b = b[:j.AskedBytes]
+		}
 		r.Prompt = string(b)
 	}
 	return w.Enqueue(r)

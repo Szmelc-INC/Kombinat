@@ -90,6 +90,15 @@ roots = []
 # a run by hand without the core counts as the human.
 actors = ["cli", "web", "tui"]
 
+# array of clean absolute paths, default [] — directories inside the roots in which no agent works.
+exclude = []
+
+[projects]
+# string, default "" (off) — the module with a card per project, for example "projects": the rules of the project a job's
+# directory belongs to go into its prompt, and the directories the card excludes are refused. When that module cannot
+# answer, a job with a directory does not run.
+module = ""
+
 [tools]
 # array of actor names, default ["cli", "web", "tui"] — the actors (KOMBINAT_ACTOR) that may name a set
 # (`enqueue --tools SET`); a run by hand without the core counts as the human.

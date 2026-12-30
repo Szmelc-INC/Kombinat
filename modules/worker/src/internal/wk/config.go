@@ -87,6 +87,10 @@ type Config struct {
 	Sessions struct {
 		Module string `json:"module"`
 	} `json:"sessions"`
+	// Projects names the module that keeps a card per project; "" = none.
+	Projects struct {
+		Module string `json:"module"`
+	} `json:"projects"`
 	Page struct {
 		// Talks are the requesters whose jobs are turns of a conversation, not work.
 		Talks []string `json:"talks"`
@@ -95,8 +99,9 @@ type Config struct {
 		Rules string `json:"rules"`
 	} `json:"prompt"`
 	Workdir struct {
-		Roots  []string `json:"roots"`
-		Actors []string `json:"actors"`
+		Exclude []string `json:"exclude"`
+		Roots   []string `json:"roots"`
+		Actors  []string `json:"actors"`
 	} `json:"workdir"`
 	Tools struct {
 		Actors  []string     `json:"actors"`
@@ -127,6 +132,7 @@ func Defaults() Config {
 	c.Sessions.Module = "sessions"
 	c.Page.Talks = []string{"module:assistant"}
 	c.Workdir.Roots, c.Workdir.Actors = []string{}, []string{"cli", "web", "tui"}
+	c.Workdir.Exclude = []string{}
 	c.Tools.Actors = []string{"cli", "web", "tui"}
 	c.Tools.Servers = []ToolServer{{Command: []string{}, Env: []string{}}}
 	c.Agents = []Agent{{Name: "echo", Command: []string{"cat"}, Adapter: "cat", Tier: "read", TimeoutSeconds: 60, PassEnv: []string{}}}
@@ -217,6 +223,14 @@ func (c *Config) check() error {
 	}
 	if c.Sessions.Module != "" && !nameRe.MatchString(c.Sessions.Module) {
 		return bad("sessions.module", "%q must be a module name or \"\"", c.Sessions.Module)
+	}
+	if c.Projects.Module != "" && !nameRe.MatchString(c.Projects.Module) {
+		return bad("projects.module", "%q must be a module name or \"\"", c.Projects.Module)
+	}
+	for _, x := range c.Workdir.Exclude {
+		if !filepath.IsAbs(x) || filepath.Clean(x) != x || x == "/" {
+			return bad("workdir.exclude", "%q must be a clean absolute path other than /", x)
+		}
 	}
 	for _, a := range c.Page.Talks {
 		if a == "" || strings.ContainsAny(a, " \t\n") {

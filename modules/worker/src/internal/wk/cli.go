@@ -454,6 +454,7 @@ func (c *cli) show(args []string) error {
 		if j.Continues != 0 {
 			line("continues", fmt.Sprintf("job %d", j.Continues))
 		}
+		line("project", j.Project)
 		line("session", j.Session)
 		line("resumes", j.Resumes)
 		if j.Task != 0 {
