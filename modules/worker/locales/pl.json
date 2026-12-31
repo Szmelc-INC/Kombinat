@@ -132,7 +132,7 @@
   "module.worker.run.gives": "Dzięki niej etapy wypisane niżej ruszają bez kolejnych pytań: pierwszy raz, ponownie po błędzie albo po Twoich uwagach, a następne, gdy przyjdzie ich kolej. Wyniki etapów nadal akceptujesz Ty, tak jak dotąd.",
   "module.worker.run.holds": "Zgoda jest ważna {time} od zatwierdzenia. Zleceń najwyżej: {jobs}.",
   "module.worker.run.only": "Obejmuje tylko to, co tu widzisz. Inny agent, model, katalog, zestaw narzędzi albo polecenie zapyta Cię znowu.",
-  "module.worker.run.ends": "Kończy się od razu, gdy zatrzymasz albo usuniesz przebieg lub odwołasz zgodę, a także gdy przebieg się zakończy.",
+  "module.worker.run.ends": "Kończy się od razu, gdy zatrzymasz albo usuniesz przebieg lub odwołasz zgodę, a także gdy przebieg dojdzie do końca.",
   "module.worker.run.steps": "ETAPY",
   "module.worker.run.agent": "Agent {agent}, model {model}, wysiłek {effort} ({may})",
   "module.worker.run.default": "domyślny agenta",
