@@ -322,6 +322,9 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 				if _, err := w.RefreshApprovals(); err != nil {
 					w.Logf("approvals: %v", err)
 				}
+				if err := w.RefreshRuns(); err != nil {
+					w.Logf("approvals of runs: %v", err)
+				}
 			}
 		}
 		// 4. Claim while the limits allow.
@@ -350,6 +353,19 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 				} else {
 					w.stamped(c.job.ID)
 				}
+			}
+			if c.refused == "" && c.job.Run != "" {
+				// Asking the modules above took a moment, in which the human may have ended it.
+				if d, err := w.Store.Read(); err != nil {
+					c.refused = err.Error()
+				} else if _, err := w.runCovers(d, &c.job); err != nil {
+					c.refused, c.uncovered = err.Error(), true
+				}
+			}
+			if c.uncovered {
+				w.finish(c.job.ID, result{cancelled: c.refused, uncovered: true})
+				fmt.Fprintf(logOut, "job %d: not started: %s\n", c.job.ID, c.refused)
+				continue
 			}
 			if c.refused != "" {
 				w.finish(c.job.ID, result{err: c.refused})

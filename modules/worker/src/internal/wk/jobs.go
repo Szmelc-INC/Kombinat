@@ -34,6 +34,12 @@ func (w *Worker) emit(action string, j *Job, summary string, extra map[string]an
 	if j.Approval != 0 {
 		p["approval"] = j.Approval
 	}
+	if j.CoveredBy != 0 {
+		p["covered_by"] = j.CoveredBy
+	}
+	if j.Run != "" {
+		p["run"], p["step"] = j.Run, j.Step
+	}
 	for k, v := range extra {
 		p[k] = v
 	}
@@ -90,6 +96,10 @@ type EnqueueRequest struct {
 	// Resume goes on with a conversation of the agent's program that no job
 	// of the worker started, in the directory it belongs to (Dir).
 	Resume string
+	// RunStamp is the approval of a whole run under which the job wants to
+	// start, as the step Step of the run Run (runstamp.go).
+	RunStamp  int64
+	Run, Step string
 }
 
 // gated reports whether a job waits for an approval: its tier is gated, it
@@ -187,7 +197,54 @@ func TaskPrompt(t task) string {
 	return b.String()
 }
 
+// prepared is what a job runs, before its prompt and its conversation.
+type prepared struct {
+	agent   Agent // its tier already that of its tools
+	servers []ToolServer
+	dir     string
+	command []string
+}
+
+// prepare turns what a request names, an agent with a model, an effort, a
+// directory and tools, into what runs, and refuses what this caller may not ask
+// for. A job and the approval of a whole run go through it alike.
+func (w *Worker) prepare(a Agent, model, effort, dir, tools string) (prepared, error) {
+	p := prepared{agent: a}
+	err := checkParams(a, model, effort)
+	if err != nil {
+		return p, err
+	}
+	if p.servers, err = w.pickTools(a, tools); err != nil {
+		return p, err
+	}
+	if tools != "" {
+		// A server is a program that may do anything, whatever the agent's own
+		// tier: the job asks as exec, which no policy stamps by itself unless
+		// the human turned stamps off for exec.
+		p.agent.Tier = "exec"
+	}
+	if dir != "" {
+		switch {
+		case a.Access != "full":
+			return p, fail(exitUsage, "--dir: agent %s is not a full-access fleet agent; it runs in an empty directory", a.Name)
+		case !w.Human():
+			return p, fail(exitConfig, "--dir: actor %s may not choose a directory (workdir.actors)", w.Actor)
+		}
+		if p.dir, err = w.CheckDir(dir); err != nil {
+			return p, err
+		}
+	}
+	p.command = withParams(a.Command, model, effort)
+	if len(p.servers) > 0 {
+		p.command = append(p.command, "--mcp-config", mcpConfig(p.servers))
+	}
+	return p, nil
+}
+
 func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
+	if r.RunStamp != 0 && (r.Resume != "" || r.Task != 0) {
+		return nil, fail(exitUsage, "--run-stamp goes with a prompt of its own, not with --task or --resume")
+	}
 	a, note, err := w.LookupAgent(r.Agent)
 	if err != nil {
 		return nil, err
@@ -222,32 +279,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		}
 		session = newSession()
 	}
-	if err := checkParams(a, r.Model, r.Effort); err != nil {
-		return nil, err
-	}
-	servers, err := w.pickTools(a, r.Tools)
+	p, err := w.prepare(a, r.Model, r.Effort, r.Dir, r.Tools)
 	if err != nil {
 		return nil, err
 	}
-	if r.Tools != "" {
-		// A server is a program that may do anything, whatever the agent's own
-		// tier: the job asks as exec, which no policy stamps by itself unless
-		// the human turned stamps off for exec.
-		a.Tier = "exec"
-	}
-	dir := ""
-	if r.Dir != "" {
-		switch {
-		case a.Access != "full":
-			return nil, fail(exitUsage, "--dir: agent %s is not a full-access fleet agent; it runs in an empty directory", a.Name)
-		case !w.Human():
-			return nil, fail(exitConfig, "--dir: actor %s may not choose a directory (workdir.actors)", w.Actor)
-		}
-		if dir, err = w.CheckDir(r.Dir); err != nil {
-			return nil, err
-		}
-	}
-	about, err := w.cardOf(dir)
+	a, servers := p.agent, p.servers
+	about, err := w.cardOf(p.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -307,18 +344,22 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 	}
 	j := &Job{Agent: a.Name, Adapter: a.Adapter, Tier: a.Tier, Task: r.Task, OwnPrompt: r.Task != 0 && !r.TaskText, Title: title, Priority: r.Priority,
 		State: StateQueued, RequestedBy: w.Actor, PromptBytes: len(prompt), AskedBytes: asked, Created: now(),
-		Command: withParams(a.Command, r.Model, r.Effort), TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
-		Source: a.Source, Dir: dir, Project: about.Project, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue, Resumes: resumes}
-	if len(servers) > 0 {
-		j.Command = append(j.Command, "--mcp-config", mcpConfig(servers))
-	}
-	switch {
+		Command: p.command, TimeoutSeconds: a.TimeoutSeconds, PassEnv: a.PassEnv,
+		Source: a.Source, Dir: p.dir, Project: about.Project, Model: r.Model, Effort: r.Effort, Tools: r.Tools, Session: session, Continues: r.Continue, Resumes: resumes}
+	switch { // last in the argv: baseCommand takes them off again
 	case r.Continue != 0 || r.Resume != "":
 		j.Command = append(j.Command, "--resume", session)
 	case session != "":
 		j.Command = append(j.Command, "--session-id", session)
 	}
 	gated := w.gated(j)
+	if r.RunStamp != 0 {
+		// Under the approval of its run or not at all: the store update below decides.
+		gated, j.CoveredBy, j.Run, j.Step = false, r.RunStamp, r.Run, r.Step
+		if before != nil && before.Run != "" && before.Run != j.Run {
+			return nil, uncovered(j, "job %d, whose conversation it goes on with, belongs to run %s", before.ID, before.Run)
+		}
+	}
 	if gated && before != nil {
 		if by := w.covers(before, j); by != 0 {
 			gated, j.CoveredBy, j.StampUntil = false, by, before.StampUntil
@@ -354,6 +395,16 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 					return false, fail(exitConflict, "--resume: job %d holds conversation %s already: continue job %d", x.ID, r.Resume, latestTurn(d, x).ID)
 				}
 			}
+		}
+		if j.Run != "" {
+			s, err := w.runCovers(d, j)
+			if err != nil {
+				return false, err
+			}
+			if s.Jobs >= s.MaxJobs {
+				return false, uncovered(j, "all %d jobs of approval %d are used up", s.MaxJobs, s.Approval)
+			}
+			s.Jobs++
 		}
 		j.ID = d.NextID
 		d.NextID++
@@ -549,6 +600,8 @@ type claimed struct {
 	prompt string
 	// refused is set when the job cannot start; it is failed with this text.
 	refused string
+	// uncovered: what refused it is only that the approval of its run ended.
+	uncovered bool
 }
 
 // claim takes the next queued job that fits the limits, counted over every
@@ -582,6 +635,10 @@ func (w *Worker) claim() (*claimed, error) {
 					sessErr = fmt.Sprintf("cannot continue job %d: the directory its conversation ran in is gone", j.Continues)
 				}
 			}
+			var runErr error
+			if j.Run != "" {
+				_, runErr = w.runCovers(d, j)
+			}
 			switch {
 			case !ok:
 				c.refused = fmt.Sprintf("agent %s is no longer configured", j.Agent)
@@ -591,7 +648,9 @@ func (w *Worker) claim() (*claimed, error) {
 				c.refused = fmt.Sprintf("directory %s changed since the job was queued: %s", j.Dir, dirErr)
 			case sessErr != "":
 				c.refused = sessErr
-			case w.gated(j) && j.Approval == 0 && (j.CoveredBy == 0 || w.Cfg.Gate.ConversationMinutes == 0):
+			case runErr != nil:
+				c.refused, c.uncovered = runErr.Error(), true
+			case j.Run == "" && w.gated(j) && j.Approval == 0 && (j.CoveredBy == 0 || w.Cfg.Gate.ConversationMinutes == 0):
 				c.refused = fmt.Sprintf("tier %s now waits for an approval, and this job has none", j.Tier)
 			default:
 				c.agent = a
@@ -617,6 +676,7 @@ type result struct {
 	stderr    string
 	err       string
 	cancelled string
+	uncovered bool      // it never started: the approval of its run ended
 	limit     *limitHit // a usage limit ended the run
 }
 
@@ -643,6 +703,9 @@ func (w *Worker) finish(id int64, r result) {
 			}
 		default:
 			x.State = StateDone
+		}
+		if r.uncovered {
+			x.Started, x.StampEnded = "", true
 		}
 		if r.output != "" && r.limit == nil { // a limit's line is the error, not an answer
 			out := w.Cfg.Scrub(r.output)

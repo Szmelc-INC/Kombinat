@@ -15,7 +15,7 @@ diff <(keys en) <(keys pl) >/dev/null || fail "en.json and pl.json hold differen
 want=$(
   grep -oE "'ui\.[a-z_.]*[a-z]'" "$page" | tr -d "'"
   printf 'ui.%s\n' state.{all,pending_approval,queued,running,"done",failed,cancelled} tier.{read,write,exec} \
-    now.{slots,agent,adapter,dir,next,nobody,usage} error.{time,empty,exit,gone,rejected,expired,stopped,dir}
+    now.{slots,agent,adapter,dir,next,nobody,usage} error.{time,empty,exit,gone,rejected,expired,stopped,dir,uncovered}
 )
 [[ $(wc -l <<<"$want") -gt 80 ]] || fail "no texts found in the page"
 while read -r k; do
@@ -29,5 +29,8 @@ done < <(keys en | grep -F '.ui.')
 while read -r k; do
   grep -qxF "ui.now.$k" <<<"$want" || fail "the page does not know the reason $k"
 done < <(sed -n '/^func (w \*Worker) waitReason/,/^}/s/.*return "\([a-z]\{1,\}\)".*/\1/p' "$here/src/internal/wk/jobs.go")
+# the approval of a whole run is written from texts of its own, and from the words for a tier
+used=$(grep -oE '"run\.[a-z.]*[a-z]"' "$here/src/internal/wk/runstamp.go" | tr -d '"' | sort -u)
+diff <(echo "$used") <(keys en | sed -n 's/^module\.worker\.\(run\.\)/\1/p' | sort -u) >/dev/null || fail "the texts of a run's approval and those in the packs differ"
 if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write' "$page"; then fail "the page writes HTML"; fi
 echo "✓ worker page"

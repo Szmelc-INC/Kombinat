@@ -193,6 +193,25 @@ func (b *Bus) approvalStates(requester string) (map[int64]string, error) {
 	return m, nil
 }
 
+// approvalStamp is one entry of a request's history; approvals takes Actor from
+// the core, By from whoever stamped.
+type approvalStamp struct {
+	Verdict string `json:"verdict"`
+	By      string `json:"by"`
+	Actor   string `json:"actor"`
+	Reason  string `json:"reason"`
+	At      string `json:"created_at"`
+}
+
+func (b *Bus) approvalShow(id int64) (approval, []approvalStamp, error) {
+	var out struct {
+		Request approval        `json:"request"`
+		Stamps  []approvalStamp `json:"stamps"`
+	}
+	err := b.Call("approvals", map[string]any{"op": "show", "id": id}, &out)
+	return out.Request, out.Stamps, err
+}
+
 func (b *Bus) approvalClaim(id int64, tier, digest, by string) error {
 	return b.Call("approvals", map[string]any{"op": "claim", "id": id, "tier": tier, "digest": digest, "by": by}, nil)
 }

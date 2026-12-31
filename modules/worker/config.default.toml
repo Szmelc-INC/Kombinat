@@ -50,6 +50,13 @@ recheck_seconds = 60
 # earlier one in it, same agent and directory; 0 = each message waits for its own stamp. Jobs of modules and agents, and
 # jobs with tools, always wait.
 conversation_minutes = 0
+# integer 0-43200, default 0 — minutes for which one approval may cover all the jobs of a whole run of another module, such
+# as a workflow: the human sees every step with its agent, model, directory and tools at once, and a job that differs from
+# them is refused. It also has a number of jobs, and it ends with the run or when it is taken back. 0 = every job asks.
+run_minutes = 0
+# array of actor names, default ["module:workflows"] — who may ask for such an approval; who gives it is `gates.human_actors`
+# of the approvals module.
+run_actors = ["module:workflows"]
 
 [tasks]
 # boolean, default true — move a job's task through queued, running, done, failed (and planned on cancel) in the tasks module.
