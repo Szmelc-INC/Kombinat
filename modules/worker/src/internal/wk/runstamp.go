@@ -226,6 +226,9 @@ var (
 	hiddenRe = regexp.MustCompile(`[\x{80}-\x{9f}\x{ad}\x{61c}\x{180e}\x{200b}-\x{200f}\x{2028}-\x{202e}\x{2060}-\x{206f}\x{feff}\x{e0000}-\x{e007f}]`)
 )
 
+// quoteMarks would let a title end its own quotation in the sentence that names it.
+var quoteMarks = strings.NewReplacer(`"`, "'", "„", "'", "“", "'", "”", "'", "«", "'", "»", "'")
+
 // seen makes one line of a text the way approvals takes it.
 func seen(s string, max int) string { return cleanLine(hiddenRe.ReplaceAllString(s, ""), max) }
 
@@ -256,7 +259,7 @@ func readPlan(in io.Reader) (RunPlan, error) {
 	case p.Locale != "" && !packRe.MatchString(p.Locale):
 		return bad("locale %q is no language", p.Locale)
 	}
-	if p.Title = seen(p.Title, 90); p.Title == "" {
+	if p.Title = seen(quoteMarks.Replace(p.Title), 90); p.Title == "" {
 		p.Title = p.Run
 	}
 	known := map[string]bool{}

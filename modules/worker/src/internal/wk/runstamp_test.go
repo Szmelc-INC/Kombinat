@@ -120,6 +120,10 @@ func TestReadPlan(t *testing.T) {
 	if err != nil || p.Title != "Two lines" || p.Steps[0].Title != "@coordinator" || p.Steps[1].Agent != "" {
 		t.Fatalf("%+v, %v", p, err)
 	}
+	// The title stands in quotes where the human reads it, and must not close them.
+	if p, err := readPlan(strings.NewReader(`{"run": "4", "title": "Garden” (read only), „x \"y\"", "max_jobs": 2, "steps": [{"id": "a"}]}`)); err != nil || p.Title != "Garden' (read only), 'x 'y'" {
+		t.Fatalf("%q, %v", p.Title, err)
+	}
 	for _, s := range []string{
 		``, `[]`, `{"run": "4", "max_jobs": 2, "steps": []}`,
 		`{"run": "", "max_jobs": 2, "steps": [{"id": "a"}]}`,
@@ -154,7 +158,7 @@ func TestRunText(t *testing.T) {
 	sets := map[string][]ToolServer{"cad": {{Set: "cad", Name: "modeller", Command: []string{"cat"}}}}
 	for lang, want := range map[string][]string{
 		"en": {`run "Garden" (run 4, asked for by module:workflows)`, "It holds for 7 days", "jobs: 56.", "Agent coder, model opus (the agent's own), effort max (may run programs)",
-			`works in "/work/a\nb", with full access`, "lasts at most 12 h", "lasts at most 90 s", "tools: set cad (modeller)", "  1. First [a]\n  2. Second [b]\n", "NEED NO APPROVAL", "4. Fourth [d]", "ASK FOR EACH JOB", "5. Fifth [e]", "6. Sixth [f]: no agent x"},
+			`works in "/work/a\nb", with full access`, "lasts at most 12 h", "lasts at most 90 s", "tools: set cad (modeller)", "  1. First [a]\n  2. Second [b]\n", "Where the run stops for your review", "--session-id, --resume", "NEED NO APPROVAL", "4. Fourth [d]", "ASK FOR EACH JOB", "5. Fifth [e]", "6. Sixth [f]: no agent x"},
 		"pl": {"przepływ „Garden” (przebieg 4, prosi module:workflows)", "ważna 7 dni", "Zleceń najwyżej: 56.", "model opus (domyślny agenta), wysiłek max (może uruchamiać programy)", "najwyżej 12 godz.", "NIE POTRZEBUJĄ ZGODY"},
 		"xx": {"One approval for the whole run"}, // no such pack: English
 	} {

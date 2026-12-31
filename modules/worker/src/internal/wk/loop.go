@@ -354,6 +354,14 @@ func (w *Worker) Loop(once bool, logOut io.Writer) (int, error) {
 					w.stamped(c.job.ID)
 				}
 			}
+			if c.refused == "" && c.job.Run != "" {
+				// Asking the modules above took a moment, in which the human may have ended it.
+				if d, err := w.Store.Read(); err != nil {
+					c.refused = err.Error()
+				} else if _, err := w.runCovers(d, &c.job); err != nil {
+					c.refused, c.uncovered = err.Error(), true
+				}
+			}
 			if c.uncovered {
 				w.finish(c.job.ID, result{cancelled: c.refused, uncovered: true})
 				fmt.Fprintf(logOut, "job %d: not started: %s\n", c.job.ID, c.refused)

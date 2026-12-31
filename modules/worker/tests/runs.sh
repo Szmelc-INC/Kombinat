@@ -60,6 +60,23 @@ exit "$(printf '%s' "$res" | jq -r '.data.exit_code // 70')"
 EOF
   chmod +x "$root/modules/$m/src/cli.sh"
 done
+# A stand-in for the projects module, which the worker asks right before it starts a job: while its file
+# "end" names an approval, that one is taken back before the answer comes.
+sed 's/"api": false/"api": true/; s/"cli": true/"cli": false/' "$root/modules/other/module.json" | jq '.name = "cards" | .display_name = "cards"' >"$root/cards.json"
+cp -R "$root/modules/other" "$root/modules/cards"
+mv "$root/cards.json" "$root/modules/cards/module.json"
+sed -i 's/^name: other$/name: cards/' "$root/modules/cards/SKILL.md"
+rm "$root/modules/cards/src/cli.sh"
+cat >"$root/modules/cards/src/api.sh" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+if [ -s "$KOMBINAT_DATA/end" ]; then
+  jq -nc --arg ap "$(cat "$KOMBINAT_DATA/end")" '{entrypoint: "cli", args: ["runstamp", "end", $ap]}' |
+    curl -sS --unix-socket "$KOMBINAT_BUS" -H 'Content-Type: application/json' --data-binary @- http://bus/modules/worker/run >/dev/null
+fi
+echo '{"ok": true, "op": "rules", "data": {"project": "", "excluded": false, "text": ""}}'
+EOF
+chmod +x "$root/modules/cards/src/api.sh"
 # a made-up claude: answers with where it ran, its flags and what it heard in the conversation so far
 cat >"$root/fakebin/claude" <<'EOF'
 #!/bin/sh
@@ -94,9 +111,9 @@ name = "plain"
 driver = "echo"
 tier = "read"
 EOF
-printf '[modules]\ngrants = ["worker:*", "fleet:*", "workflows:*", "other:*"]\n' >"$root/config/core.toml"
+printf '[modules]\ngrants = ["worker:*", "fleet:*", "workflows:*", "other:*", "cards:*"]\n' >"$root/config/core.toml"
 "$bin" module check >/dev/null 2>&1 || fail "module check: $("$bin" module check 2>&1)"
-for m in worker approvals fleet workflows other; do "$bin" module enable "$m" >/dev/null 2>&1 || fail "enable $m"; done
+for m in worker approvals fleet workflows other cards; do "$bin" module enable "$m" >/dev/null 2>&1 || fail "enable $m"; done
 
 said=""
 as() { "$bin" module run --stdin "$1" -- "${@:2}" <<<"$said"; } # as MODULE OTHER ARGS...
@@ -289,6 +306,20 @@ expect 0 as workflows worker --json runstamp end --run 7 --reason stopped
 denied "ended: taken back by module:workflows: stopped" step "${draft[@]}"
 expect 0 as workflows worker --json runstamp end --run 7
 [[ $(jq -c .ended <<<"$out") == '[]' ]] || fail "ending twice is nothing: $out"
+
+# taken back after the job was claimed, while the worker still asks for the project's rules: it does not start
+ask
+approve "$ap"
+expect 0 run run --once
+expect 0 step "${draft[@]}"
+late=$(jq -r .id <<<"$out")
+printf '[projects]\nmodule = "cards"\n' >>"$root/config/worker.local.toml"
+mkdir -p "$root/var/modules/cards"
+echo "$ap" >"$root/var/modules/cards/end"
+expect 0 run run --once
+[[ $(run --json show "$late" | jq -r '"\(.state):\(.stamp_ended):\(.started_at)"') == cancelled:true:null && $(stamp '"\(.state):\(.end)"') == ended:taken ]] || fail "a job whose approval ended right before its start: $(run --json show "$late")"
+rm "$root/var/modules/cards/end"
+runs 60
 
 # the human says no: the reason is there for the run, and nothing starts
 ask
