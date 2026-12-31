@@ -74,6 +74,10 @@ type Config struct {
 		// ConversationMinutes is how long one stamp covers the human's own next
 		// messages in the same conversation; 0 = every message needs its own.
 		ConversationMinutes int `json:"conversation_minutes"`
+		// RunMinutes is how long one stamp may cover all the jobs of a run that
+		// a module of RunActors asks for; 0 = every job needs its own.
+		RunMinutes int      `json:"run_minutes"`
+		RunActors  []string `json:"run_actors"`
 	} `json:"gate"`
 	Tasks struct {
 		Sync bool `json:"sync"`
@@ -126,6 +130,7 @@ func Defaults() Config {
 	c.Run.LimitWaitMinutes, c.Run.LimitWaitActors = 30, []string{"cli", "web", "tui"}
 	c.Queue.PromptMaxBytes, c.Queue.MaxActive, c.Queue.KeepFinished = 12000, 100, 500
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
+	c.Gate.RunActors = []string{"module:workflows"}
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
@@ -171,6 +176,7 @@ func (c *Config) check() error {
 		{"queue.keep_finished", c.Queue.KeepFinished, 0, 100000},
 		{"gate.recheck_seconds", c.Gate.RecheckSeconds, 5, 3600},
 		{"gate.conversation_minutes", c.Gate.ConversationMinutes, 0, 1440},
+		{"gate.run_minutes", c.Gate.RunMinutes, 0, 43200},
 	}
 	for _, r := range ranges {
 		if r.v < r.lo || r.v > r.h {
@@ -196,6 +202,11 @@ func (c *Config) check() error {
 	}
 	if !nameRe.MatchString(c.Gate.Requester) {
 		return bad("gate.requester", "%q must be a lowercase name", c.Gate.Requester)
+	}
+	for _, a := range c.Gate.RunActors {
+		if a == "" || strings.ContainsAny(a, " \t\n") {
+			return bad("gate.run_actors", "%q is not an actor name", a)
+		}
 	}
 	re, err := regexp.Compile(c.Run.LimitPattern)
 	if err != nil || c.Run.LimitPattern == "" {

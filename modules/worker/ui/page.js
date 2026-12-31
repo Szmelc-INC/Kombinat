@@ -10,7 +10,7 @@ const MOST = 200; // jobs in one list: a run's output is capped at 1 MiB
 const ERRORS = [
   [/^time limit exceeded/, 'time'], [/^the agent returned no answer/, 'empty'], [/^the adapter exited/, 'exit'],
   [/^(abandoned:|the worker stopped)/, 'gone'], [/^approval \d+ is rejected/, 'rejected'], [/^approval \d+ is expired/, 'expired'],
-  [/^(?:cancelled|stopped) by/, 'stopped'], [/^directory .* changed since/, 'dir'],
+  [/^(?:cancelled|stopped) by/, 'stopped'], [/^directory .* changed since/, 'dir'], [/^the approval of run /, 'uncovered'],
 ];
 
 export default async function mount(root, ctx) {
@@ -231,7 +231,9 @@ export default async function mount(root, ctx) {
         j.wall_ms > 0 && row(t('ui.took'), span(j.wall_ms)),
         row(t('ui.sizes'), t('ui.sizes.of', { asked: size(j.prompt_bytes), got: size(j.output_bytes ?? 0) }))),
         fold(t('ui.technical'), facts(
-          j.approval > 0 && row(t('ui.approval'), '#' + j.approval), j.worker && row(t('ui.worker'), j.worker),
+          j.approval > 0 && row(t('ui.approval'), '#' + j.approval),
+          j.covered_by > 0 && row(t('ui.covered'), t(j.run ? 'ui.covered.run' : 'ui.covered.talk', { n: j.covered_by, run: j.run ?? '' })),
+          j.worker && row(t('ui.worker'), j.worker),
           j.exit_code !== undefined && row(t('ui.exit'), String(j.exit_code)),
           j.command?.length > 0 && row(t('ui.command'), j.command.join(' ')),
           (j.notes ?? []).length > 0 && row(t('ui.notes'), j.notes.map((n) => h('div', {}, n)))),

@@ -22,6 +22,8 @@ const (
 	exitNotFound = 3
 	exitConflict = 4
 	exitConfig   = 5
+	// exitUncovered: the approval of a whole run does not cover the job.
+	exitUncovered = 6
 )
 
 type failure struct {
@@ -57,6 +59,7 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
   agents                                       the worker's own agents (used when the fleet cannot answer)
   enqueue AGENT (--prompt TEXT | --stdin | --task ID, or a text and --task ID) [--title TEXT] [--priority N]
           [--model M] [--effort E] [--dir PATH] [--tools SET] [--keep-session] [--continue JOB] [--resume SESSION]
+          [--run-stamp APPROVAL --run RUN --step STEP]
                                                queue a job for an agent of the fleet registry; a gated
                                                tier asks approvals first; --model/--effort pick from the
                                                agent's allow-lists; --dir runs a full-access agent there
@@ -66,7 +69,13 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
                                                the conversation so that --continue JOB can go on with it
                                                (same agent, directory and requester); --resume SESSION
                                                goes on with a conversation no job started, in its --dir,
-                                               only while it is open nowhere else
+                                               only while it is open nowhere else; --run-stamp starts the
+                                               job under the approval of a whole run or not at all
+  runstamp ask --stdin                         one approval for all the jobs of a run, asked for by a
+                                               module of gate.run_actors; the plan is JSON on stdin
+  runstamp show APPROVAL | list [--run RUN]    what the approvals of runs cover, and what became of them
+  runstamp end (APPROVAL | --run RUN) [--reason TEXT]
+                                               take it back; its waiting jobs are cancelled
   list [--state STATE] [--limit N] [--no-talks]
                                                jobs, newest first; --no-talks leaves out the turns of
                                                conversations (requesters of page.talks)
@@ -81,7 +90,8 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
 
   --json before the command prints JSON. The supervised loop (grant worker) runs under
   kombinat serve; --stdin reads the prompt through kombinat module run --stdin worker -- ...
-  Exit codes: 0 ok, 1 internal, 2 usage, 3 not found, 4 conflict, 5 config.
+  Exit codes: 0 ok, 1 internal, 2 usage, 3 not found, 4 conflict, 5 config, 6 the approval of
+  the run does not cover the job.
 `
 
 type cli struct {
@@ -199,6 +209,8 @@ func (c *cli) dispatch(cmd string, args []string) error {
 		return c.retry(args)
 	case "registry":
 		return c.registry(args)
+	case "runstamp":
+		return c.runstamp(args)
 	case "status":
 		return c.status(args)
 	case "run":
@@ -297,7 +309,7 @@ func (c *cli) agents(args []string) error {
 }
 
 func (c *cli) enqueue(args []string) error {
-	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority", "--model", "--effort", "--dir", "--tools", "--continue", "--resume"}, []string{"--stdin", "--keep-session"})
+	f, pos, err := flags(args, []string{"--prompt", "--task", "--title", "--priority", "--model", "--effort", "--dir", "--tools", "--continue", "--resume", "--run-stamp", "--run", "--step"}, []string{"--stdin", "--keep-session"})
 	if err != nil {
 		return err
 	}
@@ -305,10 +317,18 @@ func (c *cli) enqueue(args []string) error {
 		return fail(exitUsage, "enqueue needs one agent name")
 	}
 	r := EnqueueRequest{Agent: pos[0], Prompt: f["--prompt"], Title: f["--title"], Model: f["--model"], Effort: f["--effort"], Dir: f["--dir"], Tools: f["--tools"], KeepSession: f["--keep-session"] != "", Resume: f["--resume"]}
-	for _, k := range []string{"--model", "--effort", "--dir", "--tools", "--resume"} {
+	for _, k := range []string{"--model", "--effort", "--dir", "--tools", "--resume", "--run", "--step"} {
 		if v, ok := f[k]; ok && v == "" {
 			return fail(exitUsage, "%s needs a value", k)
 		}
+	}
+	if s, ok := f["--run-stamp"]; ok != (f["--run"] != "") || ok != (f["--step"] != "") {
+		return fail(exitUsage, "--run-stamp, --run and --step go together")
+	} else if ok {
+		if r.RunStamp, err = parseID(s); err != nil {
+			return err
+		}
+		r.Run, r.Step = f["--run"], f["--step"]
 	}
 	sources := 0
 	for _, k := range []string{"--prompt", "--stdin"} {
@@ -463,7 +483,9 @@ func (c *cli) show(args []string) error {
 		if j.Approval != 0 {
 			line("approval", strconv.FormatInt(j.Approval, 10))
 		}
-		if j.CoveredBy != 0 {
+		if j.Run != "" {
+			line("covered by", fmt.Sprintf("approval %d of the whole run %s, as its step %s", j.CoveredBy, j.Run, j.Step))
+		} else if j.CoveredBy != 0 {
 			line("covered by", fmt.Sprintf("approval %d of this conversation", j.CoveredBy))
 		}
 		line("stamp until", j.StampUntil)

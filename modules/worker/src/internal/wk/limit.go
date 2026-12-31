@@ -124,10 +124,11 @@ func resetTime(line string, now time.Time) time.Time {
 // waitsForLimit reports whether the worker itself queues a job again when a
 // limit stopped it: work of a task, or a job the human queued by hand. A
 // dispatch is the dispatcher's to send again, and a module that asked for an
-// answer at once gets the failure. A stamp is worth one run and a saved
-// conversation holds the unanswered turn, so jobs with either are not repeated.
+// answer at once gets the failure. A stamp is worth one run, that of a whole run
+// counts each of its jobs, and a saved conversation holds the unanswered turn, so
+// jobs with one of these are not repeated.
 func (w *Worker) waitsForLimit(j *Job) bool {
-	return j.RequestedBy != "module:dispatcher" && j.Approval == 0 && j.Session == "" && j.Dir == "" &&
+	return j.RequestedBy != "module:dispatcher" && j.Approval == 0 && j.CoveredBy == 0 && j.Session == "" && j.Dir == "" &&
 		(j.Task != 0 || slices.Contains(w.Cfg.Run.LimitWaitActors, j.RequestedBy)) && j.LimitTries < limitTriesMax
 }
 

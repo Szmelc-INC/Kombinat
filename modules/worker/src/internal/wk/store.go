@@ -40,12 +40,17 @@ type Job struct {
 	RequestedBy string `json:"requested_by"`
 	Approval    int64  `json:"approval,omitempty"`
 	Digest      string `json:"digest,omitempty"`
-	// CoveredBy is the approval of an earlier job of the same conversation this
-	// job runs under; StampUntil is until when that approval covers more of
-	// them (gate.conversation_minutes).
-	CoveredBy   int64  `json:"covered_by,omitempty"`
-	StampUntil  string `json:"stamp_until,omitempty"`
-	PromptBytes int    `json:"prompt_bytes"`
+	// CoveredBy is the approval this job runs under without one of its own: that
+	// of an earlier job of the same conversation, and StampUntil is until when it
+	// covers more of them (gate.conversation_minutes); or, with Run and Step, that
+	// of a whole run (runstamp.go).
+	CoveredBy  int64  `json:"covered_by,omitempty"`
+	StampUntil string `json:"stamp_until,omitempty"`
+	Run        string `json:"run,omitempty"`
+	Step       string `json:"step,omitempty"`
+	// StampEnded: the approval of its run ended before the job started.
+	StampEnded  bool `json:"stamp_ended,omitempty"`
+	PromptBytes int  `json:"prompt_bytes"`
 	// AskedBytes is how much of the prompt the requester wrote; rules follow it.
 	AskedBytes  int    `json:"asked_bytes,omitempty"`
 	Worker      string `json:"worker,omitempty"`
@@ -105,9 +110,6 @@ func (j *Job) snapshotPayload(p map[string]any) map[string]any {
 	if j.Continues != 0 {
 		p["continues"] = j.Continues
 	}
-	if j.CoveredBy != 0 {
-		p["covered_by"] = j.CoveredBy
-	}
 	return p
 }
 
@@ -122,8 +124,9 @@ func (j *Job) Active() bool {
 }
 
 type storeDoc struct {
-	NextID int64  `json:"next_id"`
-	Jobs   []*Job `json:"jobs"`
+	NextID    int64       `json:"next_id"`
+	Jobs      []*Job      `json:"jobs"`
+	RunStamps []*RunStamp `json:"run_stamps,omitempty"`
 }
 
 func (d *storeDoc) find(id int64) *Job {
