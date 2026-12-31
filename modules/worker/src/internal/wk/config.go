@@ -78,6 +78,9 @@ type Config struct {
 		// a module of RunActors asks for; 0 = every job needs its own.
 		RunMinutes int      `json:"run_minutes"`
 		RunActors  []string `json:"run_actors"`
+		// HumanActors are the places the one human works from: what one of them
+		// started, another may continue. Never a module (DECISIONS.md 88).
+		HumanActors []string `json:"human_actors"`
 	} `json:"gate"`
 	Tasks struct {
 		Sync bool `json:"sync"`
@@ -131,6 +134,7 @@ func Defaults() Config {
 	c.Queue.PromptMaxBytes, c.Queue.MaxActive, c.Queue.KeepFinished = 12000, 100, 500
 	c.Gate.Tiers, c.Gate.Requester, c.Gate.RecheckSeconds = []string{"exec"}, "worker", 60
 	c.Gate.RunActors = []string{"module:workflows"}
+	c.Gate.HumanActors = []string{"cli", "web", "tui"}
 	c.Tasks.Sync = true
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
@@ -206,6 +210,12 @@ func (c *Config) check() error {
 	for _, a := range c.Gate.RunActors {
 		if a == "" || strings.ContainsAny(a, " \t\n") {
 			return bad("gate.run_actors", "%q is not an actor name", a)
+		}
+	}
+	for _, a := range c.Gate.HumanActors {
+		// A colon stands only in the names of programs: module:NAME, core:schedule.
+		if a == "" || strings.ContainsAny(a, " \t\n:") {
+			return bad("gate.human_actors", "%q is not a place the human works from, such as cli, web or tui; a module never is", a)
 		}
 	}
 	re, err := regexp.Compile(c.Run.LimitPattern)

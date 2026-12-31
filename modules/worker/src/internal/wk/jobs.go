@@ -109,7 +109,8 @@ func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" 
 // covers returns the approval under which the human's next message in the
 // conversation of prev runs without a stamp of its own, or 0. Only the human's
 // own messages count, never those of a module or an agent, and a job with
-// tools always asks.
+// tools always asks. A stamp stays with the place it was given for: the first
+// message from another one (gate.human_actors) asks anew.
 func (w *Worker) covers(prev, j *Job) int64 {
 	until, err := time.Parse(time.RFC3339, prev.StampUntil)
 	left := time.Until(until)
@@ -385,7 +386,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			return false, fail(exitConflict, "%d jobs are active; queue.max_active is %d", active, w.Cfg.Queue.MaxActive)
 		}
 		if r.Continue != 0 { // again under the lock: two callers may continue one job at once
-			if _, err := d.continuable(r.Continue); err != nil {
+			if _, err := w.continuable(d, r.Continue); err != nil {
 				return false, err
 			}
 		}
@@ -432,13 +433,17 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			detail += fmt.Sprintf("tools: set %s, MCP servers the agent may use for anything they can do:\n%s", j.Tools, toolLines(servers))
 		}
 		if j.Continues != 0 {
-			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)\n", j.Continues, j.Session)
+			detail += fmt.Sprintf("continues: the conversation of job %d (session %s)", j.Continues, j.Session)
+			if before.RequestedBy != j.RequestedBy {
+				detail += fmt.Sprintf(", which came from %s; this message comes from %s", before.RequestedBy, j.RequestedBy)
+			}
+			detail += "\n"
 		}
 		if j.Resumes != "" && j.Continues == 0 {
 			detail += fmt.Sprintf("resumes: the conversation %s of the agent's program, which no job of the worker started; it was open nowhere when the job was queued and is looked at again right before the start\n", j.Resumes)
 		}
 		if n := w.Cfg.Gate.ConversationMinutes; n > 0 && w.Human() && j.Session != "" && j.Tools == "" {
-			detail += fmt.Sprintf("covers: what you write in this conversation in the next %d minutes needs no stamp of its own\n", n)
+			detail += fmt.Sprintf("covers: what you write in this conversation in the next %d minutes from the same place (%s) needs no stamp of its own\n", n, j.RequestedBy)
 		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)

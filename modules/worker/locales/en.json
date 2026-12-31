@@ -150,5 +150,12 @@
   "module.worker.run.days": "{n} days",
   "module.worker.run.hours": "{n} h",
   "module.worker.run.minutes": "{n} min",
-  "module.worker.run.seconds": "{n} s"
+  "module.worker.run.seconds": "{n} s",
+  "module.worker.ui.reply.workflows": "This is a stage of a workflow, so it cannot go on from here: the workflow would lose track of it. Write your remarks on the Workflows page: when you accept the stage (“Ask for changes”), or as a note for the whole project (“Add the note”).",
+  "module.worker.ui.reply.open": "Open Workflows",
+  "module.worker.ui.reply.module": "The module {who} leads this conversation, so it cannot go on from here. Write to it on its own page, or give an agent a new job.",
+  "module.worker.ui.reply.other": "This conversation was started from “{who}”, which is not on the list of your own places. Give an agent a new job, or add that place to gate.human_actors in config/worker.local.toml.",
+  "module.worker.ui.reply.later": "This conversation already has a newer job, and only that one can be tried again. Look for it in the list.",
+  "module.worker.ui.reply.active": "A newer job of this conversation waits or works already. Try again when it has finished.",
+  "module.worker.ui.reply.gone": "There is no way back into this conversation: what was saved of it is gone, or its folder changed. Give an agent a new job."
 }

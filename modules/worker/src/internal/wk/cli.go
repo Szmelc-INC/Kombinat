@@ -29,11 +29,14 @@ const (
 type failure struct {
 	code int
 	msg  string
+	why  string // one word for a page, where a page has a text for it
 }
 
 func (f failure) Error() string { return f.msg }
 
-func fail(code int, format string, a ...any) error { return failure{code, fmt.Sprintf(format, a...)} }
+func fail(code int, format string, a ...any) error {
+	return failure{code: code, msg: fmt.Sprintf(format, a...)}
+}
 
 func exitCode(err error) int {
 	var f failure
@@ -67,10 +70,11 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
                                                --tools gives the agent a configured set of MCP servers
                                                (humans only, always approved first); --keep-session saves
                                                the conversation so that --continue JOB can go on with it
-                                               (same agent, directory and requester); --resume SESSION
-                                               goes on with a conversation no job started, in its --dir,
-                                               only while it is open nowhere else; --run-stamp starts the
-                                               job under the approval of a whole run or not at all
+                                               (same agent, directory and requester, or both of them in
+                                               gate.human_actors); --resume SESSION goes on with a
+                                               conversation no job started, in its --dir, only while it
+                                               is open nowhere else; --run-stamp starts the job under
+                                               the approval of a whole run or not at all
   runstamp ask --stdin                         one approval for all the jobs of a run, asked for by a
                                                module of gate.run_actors; the plan is JSON on stdin
   runstamp show APPROVAL | list [--run RUN]    what the approvals of runs cover, and what became of them
@@ -409,7 +413,7 @@ func (c *cli) list(args []string) error {
 			jobs = append(jobs, d.Jobs[i])
 		}
 	}
-	return c.print(jobs, func() {
+	return c.print(c.w.views(d, jobs), func() {
 		if len(jobs) == 0 {
 			fmt.Fprintln(c.out, "no jobs")
 			return
@@ -444,15 +448,19 @@ func (c *cli) show(args []string) error {
 	if err != nil {
 		return err
 	}
-	j, err := c.job(id)
+	d, err := c.w.Store.Read()
 	if err != nil {
 		return err
 	}
+	j := d.find(id)
+	if j == nil {
+		return fail(exitNotFound, "no job %d", id)
+	}
 	prompt, _ := os.ReadFile(c.w.Store.promptFile(id))
 	doc := struct {
-		*Job
+		jobView
 		Prompt string `json:"prompt"`
-	}{j, string(prompt)}
+	}{c.w.views(d, []*Job{j})[0], string(prompt)}
 	return c.print(doc, func() {
 		fmt.Fprintf(c.out, "job %d — %s\n", j.ID, j.Title)
 		line := func(k, v string) {

@@ -150,5 +150,12 @@
   "module.worker.run.days": "{n} dni",
   "module.worker.run.hours": "{n} godz.",
   "module.worker.run.minutes": "{n} min",
-  "module.worker.run.seconds": "{n} s"
+  "module.worker.run.seconds": "{n} s",
+  "module.worker.ui.reply.workflows": "To etap przepływu pracy (harmonogramu), więc nie da się go stąd kontynuować: przepływ straciłby rachubę. Uwagi wpisz na stronie Przepływy pracy: przy odbiorze etapu („Poproś o poprawki”) albo jako uwagę do całego projektu („Dodaj uwagę”).",
+  "module.worker.ui.reply.open": "Otwórz Przepływy pracy",
+  "module.worker.ui.reply.module": "Tę rozmowę prowadzi moduł {who}, więc nie da się jej stąd kontynuować. Napisz do niego na jego stronie albo złóż nowe zlecenie.",
+  "module.worker.ui.reply.other": "Tę rozmowę zaczęto z miejsca „{who}”, którego nie ma na liście Twoich miejsc. Złóż nowe zlecenie albo dopisz to miejsce do gate.human_actors w config/worker.local.toml.",
+  "module.worker.ui.reply.later": "W tej rozmowie jest już nowsze zlecenie i tylko je można powtórzyć. Znajdziesz je na liście.",
+  "module.worker.ui.reply.active": "W tej rozmowie nowsze zlecenie już czeka albo pracuje. Spróbuj ponownie, gdy się skończy.",
+  "module.worker.ui.reply.gone": "Do tej rozmowy nie da się wrócić: jej zapis zniknął albo zmienił się jej folder. Złóż nowe zlecenie."
 }
