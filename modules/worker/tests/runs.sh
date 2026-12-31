@@ -315,6 +315,11 @@ runs 60
 printf '[gate]\ntiers = ["write"]\n' >"$root/config/approvals.local.toml"
 ask . 5
 [[ $err == *"only the human may approve a whole run"* ]] || fail "a policy stamp must not cover a run: $err"
+
+# a run whose text approvals does not take whole is refused for good, never shown in part
+printf '[request]\ndetail_max_bytes = 500\n' >"$root/config/approvals.local.toml"
+ask . 2
+[[ $err == *"detail is longer than 500 bytes"* ]] || fail "a run too big for one request: $err"
 rm "$root/config/approvals.local.toml"
 [[ $(run --json runstamp list | jq '[.[] | select(.state != "ended")] | length') == 0 ]] || fail "nothing may stay open"
 
