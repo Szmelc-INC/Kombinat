@@ -50,6 +50,17 @@ export class ApiError extends Error {
   }
 }
 
+// A page stays open over updates, and the window of the desktop program has no key to load it again. So when another
+// process of the panel answers, the page loads itself anew, but never over words that were typed and not sent.
+let server = '';
+export const typed = (root = document) => [...root.querySelectorAll('textarea, input, dialog[open], [contenteditable=true]')].some((el) =>
+  (el.tagName === 'DIALOG' || (el.tagName === 'INPUT' && !['text', 'search', 'number', 'password'].includes(el.type) ? false : (el.value ?? el.textContent ?? '') !== (el.defaultValue ?? ''))));
+function fresh(now) {
+  if (!now) return;
+  server ||= now;
+  if (now !== server && !typed()) location.reload();
+}
+
 export async function call(method, path, body) {
   const headers = { Authorization: 'Bearer ' + (store.get('session') ?? '') };
   if (method !== 'GET') headers['Content-Type'] = 'application/json';
@@ -59,6 +70,7 @@ export async function call(method, path, body) {
   } catch {
     throw new ApiError(0, t('error.server'));
   }
+  fresh(res.headers.get('X-Kombinat-Panel'));
   let doc;
   try {
     doc = await res.json();

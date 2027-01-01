@@ -15,12 +15,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"kombinat/interfaces-web/src/auth"
 )
 
 //go:embed static
 var staticFS embed.FS
+
+// started names this process to the page, which loads itself again when another one answers (lib.js).
+var started = strconv.FormatInt(time.Now().UnixNano(), 36)
 
 // maxBody caps a request body, like the core does.
 const maxBody = 1 << 20
@@ -97,6 +101,7 @@ func guard(port int, next http.Handler) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
+		h.Set("X-Kombinat-Panel", started)
 		if !hosts[r.Host] {
 			fail(w, http.StatusForbidden, "foreign Host header")
 			return
