@@ -209,7 +209,8 @@ const (
 	whyUnsaved   = "unsaved"
 	whyActive    = "active"
 	whyUnstarted = "unstarted"
-	whyLater     = "later" // a later job went on with it
+	whyLater     = "later"    // a later job went on with it
+	whySettings  = "settings" // the caller may choose no directory, or no tools
 )
 
 func refuse(why, format string, a ...any) error {
@@ -304,6 +305,10 @@ func (w *Worker) reply(j *Job, turns []*Job) *Reply {
 	var f failure
 	if errors.As(w.goesOn(j, turns), &f) {
 		return &Reply{Why: f.why}
+	}
+	// The directory and the tools go along, and prepare asks who may choose them.
+	if j.Dir != "" && !w.Human() || j.Tools != "" && !w.listed(w.Cfg.Tools.Actors) {
+		return &Reply{Why: whySettings}
 	}
 	r := &Reply{OK: true, Gated: w.gated(j)}
 	if r.Gated && w.covers(j, j) != 0 { // the next message as this one was

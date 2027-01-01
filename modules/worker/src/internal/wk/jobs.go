@@ -107,10 +107,11 @@ type EnqueueRequest struct {
 func (w *Worker) gated(j *Job) bool { return w.Cfg.Gated(j.Tier) || j.Dir != "" || j.Tools != "" }
 
 // covers returns the approval under which the human's next message in the
-// conversation of prev runs without a stamp of its own, or 0. Only the human's
-// own messages count, never those of a module or an agent, and a job with
-// tools always asks. A stamp stays with the place it was given for: the first
-// message from another one (gate.human_actors) asks anew.
+// conversation of prev runs without a stamp of its own, or 0. Only messages of
+// an actor of workdir.actors count, so those of a module do when the human put
+// it there, and a job with tools always asks. A stamp stays with the actor it
+// was given for: the first message from another place of the human
+// (gate.human_actors) asks anew.
 func (w *Worker) covers(prev, j *Job) int64 {
 	until, err := time.Parse(time.RFC3339, prev.StampUntil)
 	left := time.Until(until)
@@ -443,7 +444,11 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			detail += fmt.Sprintf("resumes: the conversation %s of the agent's program, which no job of the worker started; it was open nowhere when the job was queued and is looked at again right before the start\n", j.Resumes)
 		}
 		if n := w.Cfg.Gate.ConversationMinutes; n > 0 && w.Human() && j.Session != "" && j.Tools == "" {
-			detail += fmt.Sprintf("covers: what you write in this conversation in the next %d minutes from the same place (%s) needs no stamp of its own\n", n, j.RequestedBy)
+			if slices.Contains(w.Cfg.Gate.HumanActors, j.RequestedBy) {
+				detail += fmt.Sprintf("covers: what you write in this conversation in the next %d minutes from the same place (%s) needs no stamp of its own\n", n, j.RequestedBy)
+			} else {
+				detail += fmt.Sprintf("covers: what %s sends in this conversation in the next %d minutes needs no stamp of its own\n", j.RequestedBy, n)
+			}
 		}
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)

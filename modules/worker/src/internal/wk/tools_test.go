@@ -179,13 +179,27 @@ func TestAnotherPlace(t *testing.T) {
 		}
 		want := Reply{Why: whyRequester}
 		switch {
-		case same && c.to != "api": // api is in neither list: it has its own jobs, and a stamp for each
+		case c.to == "api" && same: // its own job, but it may choose no directory
+			want = Reply{Why: whySettings}
+		case same:
 			want = Reply{OK: true, Until: until}
 		case c.ok:
 			want = Reply{OK: true, Gated: true}
 		}
 		if got := w.reply(j, []*Job{j}); *got != want {
 			t.Errorf("reply of a job of %s to %s: %+v, want %+v", c.from, c.to, *got, want)
+		}
+	}
+	// the directory and the tools go along, so who may choose neither gets no box
+	for _, c := range []struct{ cfg, tools, why string }{
+		{`{"workdir": {"actors": ["cli"]}}`, "", whySettings},
+		{`{"tools": {"actors": ["cli"]}}`, "cad", whySettings},
+		{`{"tools": {"actors": ["cli"]}}`, "", ""},
+	} {
+		x := testWorker(t, t.TempDir(), "w", c.cfg)
+		x.Actor, x.RawActor = "web", "web"
+		if got := x.reply(&Job{ID: 1, State: StateDone, Started: "x", Session: "s", Dir: "/p", Tools: c.tools, RequestedBy: "cli"}, nil); got.Why != c.why || got.OK != (c.why == "") {
+			t.Errorf("%s with tools %q: %+v", c.cfg, c.tools, *got)
 		}
 	}
 	// a module's own turn is refused as such whatever else is wrong with it

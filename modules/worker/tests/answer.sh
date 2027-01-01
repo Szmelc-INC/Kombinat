@@ -217,6 +217,8 @@ no='{"ok":false,"why":"requester"}'
 expect 0 flow enqueue coder --prompt stage --dir "$proj/app" --keep-session
 queued pending_approval
 [[ $(reply web "$id") == "$no" ]] || fail "a stage that waits is still the module's: $(reply web "$id")"
+# the module stands in workdir.actors, so its stamp covers its own next turn, and the request says whose
+[[ $(detail "$ap") == *"covers: what module:workflows sends in this conversation"* ]] || fail "the stamp of a module must not speak of the human: $(detail "$ap")"
 stamped
 expect 0 flow enqueue coder --continue "$id" --prompt remarks
 [[ $(jq -r .requested_by <<<"$out") == module:workflows ]] || fail "the module goes on with its own job: $out"
