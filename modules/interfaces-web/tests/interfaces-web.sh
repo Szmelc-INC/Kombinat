@@ -54,7 +54,7 @@ url=$(jq -r .url "$data/ui.json")
 [[ $url == http://127.0.0.1:* ]] || fail "url: $url"
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [[ $(code "$url/") == 200 ]] || fail "index"
-for f in app.js home.js lib.js szmelc.css panel.css signal.css side.css flow.css studio.css space.css icons.js work.js forms.js flow.js space.js deep.js studio.js signal-sans-latin.woff2 signal-mono-latin-ext.woff2 icon.svg; do [[ $(code "$url/static/$f") == 200 ]] || fail "static/$f"; done
+for f in app.js home.js lib.js szmelc.css panel.css signal.css side.css flow.css studio.css space.css icons.js work.js forms.js flow.js space.js deep.js agent.js studio.js signal-sans-latin.woff2 signal-mono-latin-ext.woff2 icon.svg; do [[ $(code "$url/static/$f") == 200 ]] || fail "static/$f"; done
 # A place for the tabs that does not exist stops a server before it takes the address.
 cp "$root/config/interfaces-web.local.toml" "$root/kept.toml"
 printf '[server]\nport = 0\n[ui]\nnav = "left"\n' >"$root/config/interfaces-web.local.toml"

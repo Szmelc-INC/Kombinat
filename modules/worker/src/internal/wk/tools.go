@@ -282,6 +282,7 @@ type jobView struct {
 	*Job
 	Reply *Reply `json:"reply,omitempty"`
 	Takes *Takes `json:"takes,omitempty"`
+	Told  int    `json:"told,omitempty"` // messages it got
 }
 
 func (w *Worker) views(d *storeDoc, jobs []*Job) []jobView {
@@ -297,6 +298,7 @@ func (w *Worker) views(d *storeDoc, jobs []*Job) []jobView {
 		if j.Session != "" {
 			v.Reply = w.reply(j, turns[j.Session])
 		}
+		v.Told = len(w.Store.messages(j))
 		if j.Active() {
 			t := w.takes(j)
 			v.Takes = &t

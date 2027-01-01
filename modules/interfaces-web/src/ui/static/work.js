@@ -179,7 +179,7 @@ export function works(got, now = Date.now(), opened = [], hours = 24) {
     if (r.status === 'draft') continue;
     const mine = (parts.get(r.id) ?? []).sort(old);
     const active = r.status === 'running' ? mine.filter((u) => !ENDED.includes(u.state)) : [];
-    const attempts = mine.flatMap((u) => u.attempts);
+    const attempts = mine.flatMap((u) => u.attempts.map((a) => ({ ...a, title: u.title })));
     const current = (active.find((u) => u.state === 'working') ?? active[0] ?? mine.at(-1))?.attempts.at(-1);
     const asks = ['running', 'paused'].includes(r.status) ? (r.waits ?? []).filter((w) => w && w.what !== 'draft').map((w) => (w.what === 'stamp'
       ? { ...stamp(w.approval, null, w.title ?? '', got), href: has('approvals') ? page('approvals') : page('workflows') }
@@ -196,7 +196,7 @@ export function works(got, now = Date.now(), opened = [], hours = 24) {
       state: { running: limit ? 'limit' : all('queued') ? 'queued' : 'working', done: 'done', failed: 'failed' }[r.status] ?? 'stopped', paused: r.status === 'paused',
       created: ms(r.created_at), start: ms(r.started_at), end: ms(r.finished_at), since: asks.length || r.status === 'paused' ? ms(r.changed_at) : undefined,
       until: limit ? Math.min(...active.map((u) => u.until ?? Infinity)) : null, resumes: limit, steps: { done: r.done ?? 0, total: r.total ?? 0 },
-      approval: asks.find((x) => x.kind === 'approval')?.id ?? null, attempts, why: r.error ?? '', asks, href: page('workflows') });
+      approval: asks.find((x) => x.kind === 'approval')?.id ?? null, attempts, why: r.error ?? '', asks, changed: r.changed_at ?? '', href: page('workflows') });
     if (out.at(-1).until === Infinity) out.at(-1).until = null;
   }
 
@@ -441,16 +441,16 @@ export function reader(app, onChange = () => {}) {
 // --- One work's words, asked only when the human goes in: at most three runs, and none for what is known already.
 
 const STEPS = { ready: 'queued', sending: 'queued', pending: 'queued', checking: 'working', start: 'needs', review: 'needs', gate: 'needs', done: 'done', skipped: 'stopped', cancelled: 'stopped' };
-export const stepState = (s, runs = true) => (s.status === 'running' ? (s.job?.state === 'pending_approval' ? 'needs' : 'working') : s.status === 'failed' ? (runs ? 'needs' : 'failed') : STEPS[s.status] ?? 'queued');
+export const stepState = (s, runs = true) => (s.status === 'running' ? ({ pending_approval: 'needs', queued: 'queued' }[s.job?.state] ?? 'working') : s.status === 'failed' ? (runs ? 'needs' : 'failed') : s.status === 'ready' && s.limit_until ? 'limit' : STEPS[s.status] ?? 'queued');
 
 const details = new Map();
 
-// detail answers {steps, asked, answer, cut, approval, missing}. missing names what did not answer, so nothing is claimed.
+// detail answers {steps, run, asked, answer, cut, approval, missing}. missing names what did not answer, so nothing is claimed.
 export async function detail(work) {
   const last = work.attempts.findLast((a) => a.job);
-  const id = [work.key, work.state, work.since, work.steps?.done, last?.job, last?.state, work.approval].join(' ');
+  const id = [work.key, work.state, work.since, work.steps?.done, last?.job, last?.state, work.approval, work.changed].join(' ');
   if (details.has(id)) return details.get(id);
-  const out = { steps: [], asked: '', answer: '', cut: false, approval: null, missing: [] };
+  const out = { steps: [], run: null, asked: '', answer: '', cut: false, approval: null, missing: [] };
   const part = async (name, fn) => { try { await fn(pageContext(name)); } catch { if (!out.missing.includes(name)) out.missing.push(name); } };
   const json = async (ctx, ...args) => {
     const r = await ctx.cli('--json', ...args.map(String));
@@ -462,9 +462,11 @@ export async function detail(work) {
     work.run && part('workflows', async (ctx) => {
       const r = await ctx.api({ op: 'get', id: work.run });
       out.answer = r.output ?? '';
+      out.run = { id: r.id, status: r.status, project: Boolean(r.project) };
       out.steps = (r.steps ?? []).map((s) => ({ path: s.path, title: s.title, kind: s.kind, section: s.section ?? '', depth: s.depth ?? 0, state: stepState(s, ['running', 'paused'].includes(r.status)), status: s.status, round: s.round ?? 0,
-        agent: s.agent ?? '', job: s.job?.worker_job || (s.job?.module === 'worker' ? s.job.id : null) || null, start: ms(s.started_at), end: ms(s.finished_at),
-        waitsFor: s.waits_for ?? [], why: s.error ?? '', asked: s.prompt ?? '', answer: s.report ?? '', cut: Boolean(s.cut) }));
+        agent: s.agent || s.job?.agent || '', job: s.job?.worker_job || (s.job?.module === 'worker' ? s.job.id : null) || null, start: ms(s.started_at), end: ms(s.finished_at),
+        waitsFor: s.waits_for ?? [], why: s.error ?? '', asked: s.prompt ?? '', answer: s.report ?? '', cut: Boolean(s.cut),
+        until: ms(s.limit_until), reopens: Boolean(s.reopens), said: s.said ?? [], tries: s.tries ?? [] }));
     }),
     !work.run && last && part('worker', async (ctx) => { out.asked = (await json(ctx, 'show', last.job)).prompt ?? ''; }),
     !work.run && last?.state === 'done' && part('worker', async (ctx) => {

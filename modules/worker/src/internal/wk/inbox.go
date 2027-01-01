@@ -257,7 +257,19 @@ func (c *cli) messages(args []string) error {
 		return err
 	}
 	ms := c.w.Store.messages(j)
-	return c.print(map[string]any{"job": id, "state": j.State, "messages": ms, "takes": c.w.takes(j)}, func() {
+	return c.print(struct {
+		Job       int64     `json:"job"`
+		Agent     string    `json:"agent"`
+		Model     string    `json:"model,omitempty"`
+		State     string    `json:"state"`
+		Session   string    `json:"session,omitempty"`
+		Started   string    `json:"started_at,omitempty"`
+		Finished  string    `json:"finished_at,omitempty"`
+		Limit     bool      `json:"limit,omitempty"`
+		NotBefore string    `json:"not_before,omitempty"`
+		Messages  []Message `json:"messages"`
+		Takes     Takes     `json:"takes"`
+	}{id, j.Agent, j.Model, j.State, j.Session, j.Started, j.Finished, j.Limit, j.NotBefore, ms, c.w.takes(j)}, func() {
 		if len(ms) == 0 {
 			fmt.Fprintf(c.out, "no messages to job %d\n", id)
 		}

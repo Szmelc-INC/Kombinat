@@ -102,7 +102,9 @@ if [[ -n ${KOMBINAT_INBOX:-} && $access != read ]]; then
   if windows_claude; then
     # The Windows program runs its hooks there, so this one comes back: //wsl.localhost/NAME/ names this system.
     distro=$(wslpath -m /) && distro=${distro%/} && distro=${distro##*/}
-    hook=(wsl.exe -d "$distro" -u "$(id -un)" -e "${hook[@]}")
+    # It does so in Git Bash, which turns an argument /home/... into C:/Program Files/Git/home/...; one that starts with
+    # two slashes it leaves alone, and here both mean the same.
+    hook=(wsl.exe -d "$distro" -u "$(id -un)" -e bash "/$here/claude-inbox.sh" "/$KOMBINAT_INBOX" "$mark")
   fi
   printf -v line '%q ' "${hook[@]}"
   args+=(--settings "$(jq -cn --arg c "${line% }" '[{matcher: "*", hooks: [{type: "command", command: $c, timeout: 20}]}] | {hooks: {PostToolUse: ., PostToolUseFailure: .}}')")

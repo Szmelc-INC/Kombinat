@@ -1,6 +1,8 @@
 // The page of a work that has several steps or passed through several agents: a space with the human as the core in the
 // middle, each step an island around it and light along what passes from one to the next. space.js draws; this file says
-// what is there and writes the same beside it. A work of one step has the plain page in studio.js.
+// what is there and writes the same beside it. A click on a step opens what its agent says, with a box to write to it: agent.js.
+// A work of one step has the plain page in studio.js.
+import { agentPane, turns } from '/static/agent.js';
 import { h, t } from '/static/lib.js';
 import { space } from '/static/space.js';
 
@@ -12,7 +14,7 @@ export const deep = (w) => (w.shape === 'flow' ? (w.steps?.total ?? 2) > 1 : new
 // stepsOf gives the steps of a workflow, or the attempts of a job that went from agent to agent, each with those before it.
 export function stepsOf(w, info) {
   const list = w.shape === 'flow' ? (info?.steps ?? []).filter((s) => !s.depth)
-    : w.attempts.map((a, i) => ({ path: 'try' + i, title: a.agent, agent: a.model ?? '', kind: 'agent', state: a.state, start: a.start, end: a.end, waitsFor: [], why: a.error ?? '', answer: '' }));
+    : w.attempts.map((a, i) => ({ path: 'try' + i, title: a.agent, agent: a.model ?? '', kind: 'agent', state: a.state, start: a.start, end: a.end, waitsFor: [], why: a.error ?? '', answer: '', job: a.job, status: '' }));
   return list.map((s, i) => {
     const earlier = list.slice(0, i);
     // What still waits names its steps. For what has begun the hours tell: the last one before it that had ended, so
@@ -24,7 +26,7 @@ export function stepsOf(w, info) {
   });
 }
 
-// deepPlace: tools are the writers of studio.js {fill, name, ask, sent, timeOf, ago, span, title, stop, more, read}.
+// deepPlace: tools are the writers of studio.js {fill, name, ask, sent, timeOf, ago, span, title, stop, more, read, borrow}.
 export function deepPlace(key, tools) {
   const { fill } = tools;
   const el = h('article.st-start.sp-on');
@@ -45,11 +47,16 @@ export function deepPlace(key, tools) {
   let measured = 0;
   let scene = null;
 
+  const agent = agentPane({ fill, borrow: tools.borrow, title: tools.title, close: () => pick(null) });
+
   const rows = () => [...list.querySelectorAll('[data-work]')];
   function pick(path) {
+    const left = picked;
     picked = path && path !== picked ? path : null;
     draw();
     scene.focus(picked, box());
+    if (agent.el.isConnected) agent.focus();
+    else if (!picked) rows().find((r) => r.dataset.work === left)?.focus({ preventScroll: true });
   }
 
   // box is the middle of what the panels leave free, as parts of the canvas.
@@ -98,7 +105,14 @@ export function deepPlace(key, tools) {
     }))]);
 
     const s = steps.find((x) => x.path === picked);
-    if (s) {
+    const all = w.shape === 'flow' ? info?.steps ?? [] : steps;
+    const talks = Boolean(s) && turns(s, all, w.attempts, w.title).length > 0;
+    left.classList.toggle('ag-on', talks);
+    if (talks) {
+      if (!agent.el.isConnected) left.append(agent.el);
+      agent.show({ work: w, run: w.shape === 'flow' ? info?.run : null, step: s, all });
+    } else if (agent.el.isConnected) agent.hide();
+    if (s && !talks) {
       fill(one, [s.path, s.state, s.why, s.answer, s.start, s.end], () => [h('h2', {}, s.title), h('p.sp-lead', {}, h('span.st.' + s.state, {}, word(s)), who(s) ? ` · ${who(s)}` : ''),
         s.after.length > 0 && h('p', {}, t('studio.deep.after', { names: steps.filter((x) => s.after.includes(x.path)).map((x) => x.title).join(', ') })),
         s.why && h('p', {}, s.why), s.answer && h('pre.out', { tabIndex: 0 }, s.answer), h('button.btn', { type: 'button', onclick: () => pick(null) }, t('studio.deep.all'))]);
@@ -121,7 +135,8 @@ export function deepPlace(key, tools) {
   scene = space(room, { reduced: tools.reduced, far: true, open: (path) => pick(path), over: (path) => { for (const r of rows()) r.classList.toggle('sp-hot', r.dataset.work === path); } });
   sized.observe(room);
   sized.observe(left);
-  const escape = (e) => { if (e.key === 'Escape' && picked && !e.defaultPrevented) pick(null); };
-  el.addEventListener('keydown', escape);
-  return { key, el, deep: true, draw, still: () => scene.pause(tools.quiet()), stop: () => { cancelAnimationFrame(measured); sized.disconnect(); scene.destroy(); } };
+  // Esc closes the step from anywhere on the page, but not from a panel of the whole window or a picture over it.
+  const escape = (e) => { if (e.key === 'Escape' && picked && !e.defaultPrevented && el.isConnected && (e.target === document.body || el.contains(e.target))) pick(null); };
+  document.addEventListener('keydown', escape);
+  return { key, el, deep: true, draw, still: () => scene.pause(tools.quiet()), stop: () => { cancelAnimationFrame(measured); document.removeEventListener('keydown', escape); sized.disconnect(); agent.stop(); scene.destroy(); } };
 }

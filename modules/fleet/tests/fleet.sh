@@ -88,7 +88,9 @@ expect 0 env PATH="$root/fakebin:$PATH" KOMBINAT_INBOX="$root/box" "$ad/claude.s
 expect 0 env PATH="$root/fakebin:$PATH" KOMBINAT_INBOX="$root/box" "$ad/claude.sh" --access full
 [[ $out == *'|--settings|{"hooks":{"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash '*"claude-inbox.sh $root/box "* && -e $root/box/open ]] || fail "the hook: $out"
 expect 0 wcl env KOMBINAT_INBOX="$root/box" "$ad/claude.sh" --access full
-[[ $out == *'"command":"wsl.exe -d Box -u '*" -e bash "*"claude-inbox.sh $root/box "* ]] || fail "the hook of a Windows claude: $out"
+[[ $out == *'"command":"wsl.exe -d Box -u '*" -e bash //"*"claude-inbox.sh /$root/box "* ]] || fail "the hook of a Windows claude: $out"
+# Git Bash, where that program runs its hooks, would turn an argument with one leading slash into a path of its own
+[[ ! $(grep -o '"command":"wsl.exe[^"]*"' <<<"$out" | head -1) =~ \ /[^/] ]] || fail "a path that Git Bash would change: $out"
 inbox() { printf '%s' "$1" | bash "$ad/claude-inbox.sh" "$root/box" m1; }
 printf 'one "quoted" $(x)' >"$root/box/0001.msg"
 printf 'two' >"$root/box/0002.msg"
