@@ -203,32 +203,118 @@ func newSession() string {
 
 func (s Store) sessionDir(id string) string { return s.path("sessions", id) }
 
-// continuable returns the job whose conversation may go on: it ran, it is
-// over, it saved its conversation and no later job used that since.
-func (d *storeDoc) continuable(id int64) (*Job, error) {
-	j := d.find(id)
+// Why a conversation cannot go on, in one word.
+const (
+	whyRequester = "requester" // it is a module's, an agent's or somebody else's
+	whyUnsaved   = "unsaved"
+	whyActive    = "active"
+	whyUnstarted = "unstarted"
+	whyLater     = "later"    // a later job went on with it
+	whySettings  = "settings" // the caller may choose no directory, or no tools
+)
+
+func refuse(why, format string, a ...any) error {
+	return failure{code: exitConflict, msg: "--continue: " + fmt.Sprintf(format, a...), why: why}
+}
+
+// mayContinue reports whether the caller may go on with a job by who asked for
+// it: the same actor, or both are places of the one human. A module or an agent
+// is in no such list, so it never goes on with the human's job, nor the human
+// with its: a stage continued behind its workflow would leave that with a state
+// that is not true.
+func (w *Worker) mayContinue(j *Job) bool {
+	human := w.Cfg.Gate.HumanActors
+	return j.RequestedBy == w.Actor || slices.Contains(human, j.RequestedBy) && slices.Contains(human, w.Actor)
+}
+
+// goesOn tells why the caller may not continue j, or nil: j is the caller's, it
+// ran, it is over, it saved its conversation and no later job used that since.
+// jobs holds at least the jobs of that conversation.
+func (w *Worker) goesOn(j *Job, jobs []*Job) error {
 	switch {
-	case j == nil:
-		return nil, fail(exitNotFound, "--continue: no job %d", id)
+	case !w.mayContinue(j):
+		return refuse(whyRequester, "job %d was queued by %s, and only its requester may continue it (you are %s)", j.ID, j.RequestedBy, w.Actor)
 	case j.Session == "":
-		return nil, fail(exitConflict, "--continue: job %d kept no conversation (it was queued without --keep-session)", id)
+		return refuse(whyUnsaved, "job %d kept no conversation (it was queued without --keep-session)", j.ID)
 	case j.Active():
-		return nil, fail(exitConflict, "--continue: job %d is not finished (%s)", id, j.State)
+		return refuse(whyActive, "job %d is not finished (%s)", j.ID, j.State)
 	case j.Started == "":
-		return nil, fail(exitConflict, "--continue: job %d never ran, so there is nothing to continue", id)
+		return refuse(whyUnstarted, "job %d never ran, so there is nothing to continue", j.ID)
 	}
-	for _, x := range d.Jobs {
-		if x.Session != j.Session || x.ID <= id {
+	for _, x := range jobs {
+		if x.Session != j.Session || x.ID <= j.ID {
 			continue
 		}
 		if x.Active() {
-			return nil, fail(exitConflict, "--continue: job %d continues job %d already (%s)", x.ID, id, x.State)
+			return refuse(whyActive, "job %d continues job %d already (%s)", x.ID, j.ID, x.State)
 		}
 		if x.Started != "" {
-			return nil, fail(exitConflict, "--continue: job %d went on with this conversation after job %d: continue job %d", x.ID, id, x.ID)
+			return refuse(whyLater, "job %d went on with this conversation after job %d: continue job %d", x.ID, j.ID, x.ID)
 		}
 	}
-	return j, nil
+	return nil
+}
+
+// continuable returns the job whose conversation the caller may go on with.
+func (w *Worker) continuable(d *storeDoc, id int64) (*Job, error) {
+	j := d.find(id)
+	if j == nil {
+		return nil, fail(exitNotFound, "--continue: no job %d", id)
+	}
+	return j, w.goesOn(j, d.Jobs)
+}
+
+// Reply says whether the caller may write on in the conversation of a job, as
+// far as the queue alone can tell, so that a page offers it only then: the
+// directory and the saved conversation are looked at when the message comes.
+type Reply struct {
+	OK  bool   `json:"ok"`
+	Why string `json:"why,omitempty"` // whyRequester and so on
+	// Gated: the next message waits for an approval. Until: it does not, for the
+	// approval of an earlier one of the same caller covers it until then.
+	Gated bool   `json:"gated,omitempty"`
+	Until string `json:"until,omitempty"`
+}
+
+// jobView is a job as list and show print it: with a reply when it kept its
+// conversation.
+type jobView struct {
+	*Job
+	Reply *Reply `json:"reply,omitempty"`
+}
+
+func (w *Worker) views(d *storeDoc, jobs []*Job) []jobView {
+	turns := map[string][]*Job{}
+	for _, x := range d.Jobs {
+		if x.Session != "" {
+			turns[x.Session] = append(turns[x.Session], x)
+		}
+	}
+	out := make([]jobView, 0, len(jobs))
+	for _, j := range jobs {
+		v := jobView{Job: j}
+		if j.Session != "" {
+			v.Reply = w.reply(j, turns[j.Session])
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (w *Worker) reply(j *Job, turns []*Job) *Reply {
+	var f failure
+	if errors.As(w.goesOn(j, turns), &f) {
+		return &Reply{Why: f.why}
+	}
+	// The directory and the tools go along, and prepare asks who may choose them.
+	if j.Dir != "" && !w.Human() || j.Tools != "" && !w.listed(w.Cfg.Tools.Actors) {
+		return &Reply{Why: whySettings}
+	}
+	r := &Reply{OK: true, Gated: w.gated(j)}
+	if r.Gated && w.covers(j, j) != 0 { // the next message as this one was
+		r.Gated, r.Until = false, j.StampUntil
+	}
+	return r
 }
 
 // latestTurn is the newest job of the conversation x belongs to.
@@ -288,13 +374,11 @@ func (w *Worker) earlier(r *EnqueueRequest, a Agent) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	j, err := d.continuable(r.Continue)
+	j, err := w.continuable(d, r.Continue)
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case j.RequestedBy != w.Actor:
-		return nil, fail(exitConflict, "--continue: job %d was queued by %s, and only its requester may continue it (you are %s)", j.ID, j.RequestedBy, w.Actor)
 	case j.Agent != a.Name:
 		return nil, fail(exitConflict, "--continue: job %d ran agent %s, not %s", j.ID, j.Agent, a.Name)
 	case !slices.Contains(sessionDrivers, a.Driver):

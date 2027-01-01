@@ -12,6 +12,29 @@ const ERRORS = [
   [/^(abandoned:|the worker stopped)/, 'gone'], [/^approval \d+ is rejected/, 'rejected'], [/^approval \d+ is expired/, 'expired'],
   [/^(?:cancelled|stopped) by/, 'stopped'], [/^directory .* changed since/, 'dir'], [/^the approval of run /, 'uncovered'],
 ];
+// Why the worker refuses to go on with a conversation: the words of its cli, and its own word for them (reply.why).
+const REFUSALS = [
+  [/^--continue: job \d+ was queued by ([^ ,]+)/, 'requester'], [/^--continue: .* went on with this conversation/, 'later'],
+  [/^--continue: .*(?:is not finished|continues job \d+ already)/, 'active'], [/^--(?:dir|tools): actor .* may not choose/, 'settings'],
+  [/^--continue: .*(?:is gone \(or was never saved\)$|the directory (?:of job \d+ changed|job \d+ ran in is gone))/, 'gone'],
+];
+const PLACES = ['cli', 'web', 'tui']; // where the human works from; only these are worth a hint at the setting
+
+// blocked tells why a finished job cannot be tried again by this reader, or null: a turn of a conversation is
+// tried again by going on with it, which not everybody may.
+export function blocked(j) {
+  const goesOn = j.continues > 0 || (j.resumes && j.started_at);
+  return goesOn && ['requester', 'later', 'active', 'settings'].includes(j.reply?.why) ? { why: j.reply.why, by: j.requested_by } : null;
+}
+
+// refusal reads the same out of the words of a refused retry; null = other words, to be shown as they are.
+export function refusal(message, by) {
+  for (const [re, why] of REFUSALS) {
+    const m = re.exec(message);
+    if (m) return { why, by: m[1] ?? by };
+  }
+  return null;
+}
 
 export default async function mount(root, ctx) {
   const { h, t, run, status, panel, guarded, when, toast, onEvents } = ctx;
@@ -260,12 +283,31 @@ export default async function mount(root, ctx) {
     return h('div.well.wk-note', {}, plain && p(t('ui.error.' + plain)), h('p.small.mute.wk-text', {}, j.error));
   }
 
+  // whyNot says in the reader's words why a conversation cannot go on from here, and what to do instead.
+  function whyNot({ why, by }) {
+    if (why === 'later') return t('ui.reply.later');
+    if (why === 'active') return t('ui.reply.active');
+    if (why === 'gone') return t('ui.reply.gone');
+    if (why === 'settings') return t('ui.reply.settings');
+    if (by === 'module:workflows') return t('ui.reply.workflows');
+    if (by.startsWith('module:')) return t('ui.reply.module', { who: by.slice(7) });
+    return t(PLACES.includes(by) ? 'ui.reply.place' : 'ui.reply.other', { who: by });
+  }
+
   function actions(j) {
     if (FINISHED.includes(j.state)) {
       const foreign = j.requested_by.startsWith('module:');
+      const no = blocked(j);
+      if (no) {
+        return h('div.wk-actions', {}, h('p.small.mute', {}, whyNot(no)),
+          no.why === 'requester' && no.by === 'module:workflows' && h('a.btn', { href: '#/m/workflows', 'data-k': 'workflows' }, t('ui.reply.open')));
+      }
       return h('div.wk-actions', {},
         sure('', t(j.state === 'done' ? 'ui.again' : 'ui.retry'), t('ui.retry.sure', { agent: j.agent }), async () => {
-          const r = await cli(['retry', j.id]);
+          const r = await cli(['retry', j.id]).catch((err) => {
+            const why = refusal(err.message, j.requested_by);
+            throw why ? new Error(whyNot(why)) : err;
+          });
           toast(t(r.state === 'pending_approval' ? 'ui.did.approval' : 'ui.did', { id: r.id }));
           await reveal(r.id, r.state);
         }),

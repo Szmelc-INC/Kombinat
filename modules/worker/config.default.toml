@@ -47,8 +47,8 @@ requester = "worker"
 # integer 5-3600, default 60 — how often waiting approvals are checked when no stamp event woke the worker.
 recheck_seconds = 60
 # integer 0-1440, default 0 — minutes in which the human's own next messages in a conversation run under the stamp of an
-# earlier one in it, same agent and directory; 0 = each message waits for its own stamp. Jobs of modules and agents, and
-# jobs with tools, always wait.
+# earlier one in it, same agent, directory and actor; 0 = each message waits for its own stamp. Jobs with tools always wait, and so
+# do jobs of an actor outside `workdir.actors`; a module listed there is covered in its own conversations like the human.
 conversation_minutes = 0
 # integer 0-43200, default 0 — minutes for which one approval may cover all the jobs of a whole run of another module, such
 # as a workflow: the human sees every step with its agent, model, directory and tools at once, and a job that differs from
@@ -57,6 +57,11 @@ run_minutes = 0
 # array of actor names, default ["module:workflows"] — who may ask for such an approval; who gives it is `gates.human_actors`
 # of the approvals module.
 run_actors = ["module:workflows"]
+# array of actor names, default ["cli", "web", "tui"] — the places the one human works from: a conversation started from one
+# of them may go on from another (`--continue`). A stamp stays with the place it was given for, so the first message from
+# another one asks anew. Never a module: a name with a colon is refused. Not `api` either, unless no agent holds the shared
+# token. Who may choose a directory is `workdir.actors`.
+human_actors = ["cli", "web", "tui"]
 
 [tasks]
 # boolean, default true — move a job's task through queued, running, done, failed (and planned on cancel) in the tasks module.

@@ -33,4 +33,11 @@ done < <(sed -n '/^func (w \*Worker) waitReason/,/^}/s/.*return "\([a-z]\{1,\}\)
 used=$(grep -oE '"run\.[a-z.]*[a-z]"' "$here/src/internal/wk/runstamp.go" | tr -d '"' | sort -u)
 diff <(echo "$used") <(keys en | sed -n 's/^module\.worker\.\(run\.\)/\1/p' | sort -u) >/dev/null || fail "the texts of a run's approval and those in the packs differ"
 if grep -nE 'innerHTML|outerHTML|insertAdjacentHTML|document\.write' "$page"; then fail "the page writes HTML"; fi
+# the page at work, when a JavaScript runtime is there
+if command -v node >/dev/null; then
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cp "$page" "$tmp/page.mjs"
+  node "$here/tests/page.test.mjs" "$tmp/page.mjs" || fail "the page at work"
+fi
 echo "✓ worker page"
