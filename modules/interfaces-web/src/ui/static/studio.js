@@ -323,7 +323,7 @@ export function studio(root, app) {
   function reading(there, take) {
     let asked = '';
     return async (w) => {
-      const sign = [w.key, w.state, w.since, w.steps?.done, w.attempts.length].join(' ');
+      const sign = [w.key, w.state, w.since, w.steps?.done, w.attempts.length, w.changed].join(' ');
       if (asked === sign) return;
       asked = sign;
       const got = await detail(w);
@@ -340,7 +340,7 @@ export function studio(root, app) {
 
   // The page of a work with several steps or agents is a space of its own: deep.js.
   function deepWork(key) {
-    const made = deepPlace(key, { fill, name, ask, timeOf, ago, span, stops, moreSign, more: moreOf, from: fromOf, title: app.title, reduced: wish.matches, quiet: () => quiet,
+    const made = deepPlace(key, { fill, name, ask, timeOf, ago, span, stops, moreSign, more: moreOf, from: fromOf, title: app.title, borrow: app.borrow, reduced: wish.matches, quiet: () => quiet,
       work: (k) => works().find((x) => x.key === k), stop: (w) => app.guarded(() => stop(w)), sent: (w) => t('studio.sent', { who: fromOf(w), at: at(w.created) }),
       read: (w, take) => { taken = take; if (w.once) reader.see(w); read(w); } });
     let taken = null;

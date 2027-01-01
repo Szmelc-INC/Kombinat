@@ -152,6 +152,11 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 	}
 	cmd := exec.Command(c.agent.Command[0], c.agent.Command[1:]...)
 	cmd.Dir, cmd.Env = workdir, adapterEnv(c.agent, workdir, scratch, c.job.ID)
+	if box, err := w.openBox(c.job.ID); err != nil {
+		return nil, err
+	} else if box != "" {
+		cmd.Env = append(cmd.Env, "KOMBINAT_INBOX="+box)
+	}
 	cmd.Stdin = strings.NewReader(c.prompt)
 	out := &capped{max: w.Cfg.Run.OutputMaxBytes}
 	errTail := &tail{max: 2000}
@@ -162,6 +167,7 @@ func (w *Worker) start(c *claimed, done chan<- finished) (*running, error) {
 		os.RemoveAll(scratch)
 		return nil, err
 	}
+	w.Store.handed(c.job.ID, c.added)
 	r := &running{id: c.job.ID, pgid: cmd.Process.Pid, stopped: make(chan struct{})}
 	limit := time.Duration(c.agent.TimeoutSeconds) * time.Second
 	timer := time.AfterFunc(limit, func() { r.stop(fmt.Sprintf("time limit exceeded (%d s)", c.agent.TimeoutSeconds)) })

@@ -93,7 +93,16 @@ type Config struct {
 	} `json:"fleet"`
 	Sessions struct {
 		Module string `json:"module"`
+		// Keep saves the conversation of every full-access agent that can, so that the human can read it.
+		Keep bool `json:"keep"`
 	} `json:"sessions"`
+	// Messages are what the human writes to a job after it was queued (inbox.go).
+	Messages struct {
+		Live      bool     `json:"live"`
+		Actors    []string `json:"actors"`
+		MaxBytes  int      `json:"max_bytes"`
+		MaxPerJob int      `json:"max_per_job"`
+	} `json:"messages"`
 	// Projects names the module that keeps a card per project; "" = none.
 	Projects struct {
 		Module string `json:"module"`
@@ -139,6 +148,7 @@ func Defaults() Config {
 	c.Redact.Patterns = []string{}
 	c.Fleet.Module = "fleet"
 	c.Sessions.Module = "sessions"
+	c.Messages.Actors, c.Messages.MaxBytes, c.Messages.MaxPerJob = []string{"web", "tui"}, 4000, 20
 	c.Page.Talks = []string{"module:assistant"}
 	c.Workdir.Roots, c.Workdir.Actors = []string{}, []string{"cli", "web", "tui"}
 	c.Workdir.Exclude = []string{}
@@ -181,6 +191,8 @@ func (c *Config) check() error {
 		{"gate.recheck_seconds", c.Gate.RecheckSeconds, 5, 3600},
 		{"gate.conversation_minutes", c.Gate.ConversationMinutes, 0, 1440},
 		{"gate.run_minutes", c.Gate.RunMinutes, 0, 43200},
+		{"messages.max_bytes", c.Messages.MaxBytes, 1, 8000},
+		{"messages.max_per_job", c.Messages.MaxPerJob, 0, 200},
 	}
 	for _, r := range ranges {
 		if r.v < r.lo || r.v > r.h {
@@ -212,10 +224,12 @@ func (c *Config) check() error {
 			return bad("gate.run_actors", "%q is not an actor name", a)
 		}
 	}
-	for _, a := range c.Gate.HumanActors {
-		// A colon stands only in the names of programs: module:NAME, core:schedule.
-		if a == "" || strings.ContainsAny(a, " \t\n:") {
-			return bad("gate.human_actors", "%q is not a place the human works from, such as cli, web or tui; a module never is", a)
+	for key, list := range map[string][]string{"gate.human_actors": c.Gate.HumanActors, "messages.actors": c.Messages.Actors} {
+		for _, a := range list {
+			// A colon stands only in the names of programs: module:NAME, core:schedule.
+			if a == "" || strings.ContainsAny(a, " \t\n:") {
+				return bad(key, "%q is not a place the human works from, such as cli, web or tui; a module never is", a)
+			}
 		}
 	}
 	re, err := regexp.Compile(c.Run.LimitPattern)

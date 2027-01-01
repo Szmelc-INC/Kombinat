@@ -277,10 +277,12 @@ type Reply struct {
 }
 
 // jobView is a job as list and show print it: with a reply when it kept its
-// conversation.
+// conversation, and with takes while it can still get a message.
 type jobView struct {
 	*Job
 	Reply *Reply `json:"reply,omitempty"`
+	Takes *Takes `json:"takes,omitempty"`
+	Told  int    `json:"told,omitempty"` // messages it got
 }
 
 func (w *Worker) views(d *storeDoc, jobs []*Job) []jobView {
@@ -295,6 +297,11 @@ func (w *Worker) views(d *storeDoc, jobs []*Job) []jobView {
 		v := jobView{Job: j}
 		if j.Session != "" {
 			v.Reply = w.reply(j, turns[j.Session])
+		}
+		v.Told = len(w.Store.messages(j))
+		if j.Active() {
+			t := w.takes(j)
+			v.Takes = &t
 		}
 		out = append(out, v)
 	}

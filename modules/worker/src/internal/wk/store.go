@@ -218,6 +218,7 @@ func (s Store) prune(d *storeDoc, keep int) {
 		drop[j.ID] = true
 		os.Remove(s.promptFile(j.ID))
 		os.Remove(s.outFile(j.ID))
+		os.RemoveAll(s.box(j.ID))
 	}
 	kept := d.Jobs[:0]
 	used := map[string]bool{}

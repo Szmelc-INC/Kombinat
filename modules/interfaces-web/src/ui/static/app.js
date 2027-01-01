@@ -469,7 +469,7 @@ function homeDetails() {
 }
 
 function studioView(root, key = '') {
-  state.scene = studio(root, { ...about, reader: state.reader, runs: (n) => runningPages().includes(n), confirm: confirmDialog, guarded, refresh, details: homeDetails });
+  state.scene = studio(root, { ...about, reader: state.reader, runs: (n) => runningPages().includes(n), confirm: confirmDialog, guarded, refresh, details: homeDetails, borrow });
   state.scene.go(key);
   stillness();
   return () => { state.scene?.stop(); state.scene = null; };
@@ -637,6 +637,19 @@ async function mountPage(body, name) {
     throw err;
   }
   return () => { stops.forEach((f) => f()); undo?.(); };
+}
+
+// borrow loads the page of a running module for a part it offers to this panel, such as the reader of sessions, with its
+// styles, which then stay. null = the module does not run.
+async function borrow(name) {
+  if (!runningPages().includes(name)) return null;
+  const href = pageFile(name, 'page.css');
+  if (![...document.head.querySelectorAll('link')].some((l) => l.dataset.borrowed === href)) {
+    const css = h('link', { rel: 'stylesheet', href });
+    css.dataset.borrowed = href;
+    document.head.append(css);
+  }
+  return import(pageFile(name));
 }
 
 const RESUME_MS = 10000;

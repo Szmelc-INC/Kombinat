@@ -65,6 +65,43 @@ expect 0 cl --resume "$id" --check
 expect 0 cl --resume "$id"
 [[ $out == *"|--resume|$id|--restricted|--tools||"* && $out != *no-session* ]] || fail "claude resume: $out"
 expect 2 "$ad/echo.sh" --resume "$id"
+# under WSL a Windows claude saves in the profile of the Windows user, whatever this side's directory is
+win=$root/win other=89abcdef-89ab-4cde-8f01-23456789abcd
+mkdir -p "$win/bin" "$win/home/.claude/projects/y"
+echo '{}' >"$win/home/.claude/projects/y/$other.jsonl"
+printf '#!/bin/sh\n# exec claude.exe\nprintf "%%s|" "$@"\n' >"$win/bin/claude"
+printf '#!/bin/sh\nprintf "%%s\\r\\n" "C:\\Users\\me"\n' >"$win/cmd"
+cat >"$win/bin/wslpath" <<EOS
+#!/bin/sh
+case \$2 in *cmd.exe) echo "$win/cmd" ;; *me) echo "$win/home" ;; /) echo //wsl.localhost/Box/ ;; *) exit 1 ;; esac
+EOS
+chmod 755 "$win/bin/claude" "$win/bin/wslpath" "$win/cmd"
+wcl() { env PATH="$win/bin:$PATH" CLAUDE_CONFIG_DIR="$root/cc" "$@"; }
+expect 0 wcl "$ad/claude.sh" --resume "$other" --check
+expect 0 wcl "$ad/claude.sh" --resume "$id" --check
+expect 4 wcl "$ad/claude.sh" --resume "${other/8/7}" --check
+expect 4 cl --resume "$other" --check
+# a box for messages: one hook of this run, which a Windows claude sends back here; none without a box or without tools
+mkdir "$root/box"
+expect 0 env PATH="$root/fakebin:$PATH" KOMBINAT_INBOX="$root/box" "$ad/claude.sh" --access read
+[[ $out != *--settings* && ! -e $root/box/open ]] || fail "an agent without tools gets no hook: $out"
+expect 0 env PATH="$root/fakebin:$PATH" KOMBINAT_INBOX="$root/box" "$ad/claude.sh" --access full
+[[ $out == *'|--settings|{"hooks":{"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"bash '*"claude-inbox.sh $root/box "* && -e $root/box/open ]] || fail "the hook: $out"
+expect 0 wcl env KOMBINAT_INBOX="$root/box" "$ad/claude.sh" --access full
+[[ $out == *'"command":"wsl.exe -d Box -u '*" -e bash //"*"claude-inbox.sh /$root/box "* ]] || fail "the hook of a Windows claude: $out"
+# Git Bash, where that program runs its hooks, would turn an argument with one leading slash into a path of its own
+[[ ! $(grep -o '"command":"wsl.exe[^"]*"' <<<"$out" | head -1) =~ \ /[^/] ]] || fail "a path that Git Bash would change: $out"
+inbox() { printf '%s' "$1" | bash "$ad/claude-inbox.sh" "$root/box" m1; }
+printf 'one "quoted" $(x)' >"$root/box/0001.msg"
+printf 'two' >"$root/box/0002.msg"
+expect 0 inbox '{"hook_event_name":"PostToolUse","agent_id":"sub"}'
+[[ -z $out ]] || fail "an agent of the agent got the message: $out"
+expect 0 inbox 'not json'
+[[ -z $out && -e $root/box/0001.msg ]] || fail "a broken input took a message"
+expect 0 inbox '{"hook_event_name":"PostToolUseFailure"}'
+[[ $(jq -r '.hookSpecificOutput | .hookEventName + .additionalContext' <<<"$out") == PostToolUseFailure*'one "quoted" $(x)'*two*m1* ]] || fail "the hook's answer: $out"
+expect 0 inbox '{"hook_event_name":"PostToolUse"}'
+[[ -z $out && -e $root/box/0002.got ]] || fail "a message is handed over once: $out"
 expect 2 "$ad/codex.sh" --mcp-config '{"mcpServers":{"a":{}}}'
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/ollama.sh" --access full --model m
 expect 2 env PATH="$root/fakebin:$PATH" "$ad/gemini.sh" --effort high
