@@ -187,6 +187,11 @@ func (w *Worker) Retry(id int64) (*Job, error) {
 		}
 		r.Prompt = string(b)
 	}
+	for _, m := range w.Store.messages(j) {
+		if r.Continue == 0 || m.State != msgRead { // what it was told stands in the conversation that goes on
+			r.Added = append(r.Added, m.Text)
+		}
+	}
 	return w.Enqueue(r)
 }
 

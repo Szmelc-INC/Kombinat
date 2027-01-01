@@ -85,6 +85,10 @@ const help = `worker — claims queued agent jobs and runs them within limits; a
                                                conversations (requesters of page.talks)
   show ID                                      one job with its prompt
   output ID                                    the stored answer, as text
+  tell ID (--text TEXT | --stdin)              write to the agent of a job that waits or runs: it gets the
+                                               message with its prompt, or after the step it is at
+                                               (messages.live); only for actors of messages.actors
+  messages ID                                  what was written to a job: sent, read or unread
   cancel ID [--reason TEXT]                    drop a waiting job, or stop a running one
   retry ID                                     queue a finished job once more, checked and stamped anew
   registry                                     the agents a job may name and the directories it may run in
@@ -209,6 +213,10 @@ func (c *cli) dispatch(cmd string, args []string) error {
 		return c.output(args)
 	case "cancel":
 		return c.cancel(args)
+	case "tell":
+		return c.tell(args)
+	case "messages":
+		return c.messages(args)
 	case "retry":
 		return c.retry(args)
 	case "registry":
@@ -459,8 +467,9 @@ func (c *cli) show(args []string) error {
 	prompt, _ := os.ReadFile(c.w.Store.promptFile(id))
 	doc := struct {
 		jobView
-		Prompt string `json:"prompt"`
-	}{c.w.views(d, []*Job{j})[0], string(prompt)}
+		Prompt   string    `json:"prompt"`
+		Messages []Message `json:"messages"`
+	}{c.w.views(d, []*Job{j})[0], string(prompt), c.w.Store.messages(j)}
 	return c.print(doc, func() {
 		fmt.Fprintf(c.out, "job %d — %s\n", j.ID, j.Title)
 		line := func(k, v string) {
@@ -525,6 +534,9 @@ func (c *cli) show(args []string) error {
 			fmt.Fprintf(c.out, "\n--- stderr (tail) ---\n%s\n", j.StderrTail)
 		}
 		fmt.Fprintf(c.out, "\n--- prompt ---\n%s\n", prompt)
+		for _, m := range doc.Messages {
+			fmt.Fprintf(c.out, "\n--- message %d, %s ---\n%s\n", m.ID, m.State, m.Text)
+		}
 	})
 }
 

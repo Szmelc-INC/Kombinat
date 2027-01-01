@@ -82,6 +82,22 @@ module = "fleet"
 # open somewhere, before `enqueue --resume` and again right before such a job starts; no answer refuses the job.
 # "" = nobody is asked: only for a computer where conversations are never opened by hand.
 module = "sessions"
+# boolean, default false — save the conversation of every full-access agent that can (as `enqueue --keep-session` does), so
+# that the human can read it while the agent works and after. It changes the agent's command line by --session-id.
+keep = false
+
+[messages]
+# boolean, default false — the human may write to an agent while it works: the worker gives its adapter a box
+# (KOMBINAT_INBOX), and one that can hands over what is in it after each step of the agent (the fleet's claude.sh, by a
+# hook of Claude Code, for look and full access). Messages to a job that still waits need no live: they go with its prompt.
+live = false
+# array of actor names, default ["web", "tui"] — who may write to a job. Never a module: a name with a colon is refused. An
+# agent with a shell acts as `cli`, so with cli here an agent could write to another job.
+actors = ["web", "tui"]
+# integer 1-8000, default 4000 — the longest message.
+max_bytes = 4000
+# integer 0-200, default 20 — messages one job may get; 0 = off.
+max_per_job = 20
 
 [page]
 # array of actor names, default ["module:assistant"] — the requesters whose jobs are turns of a conversation: the page

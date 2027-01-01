@@ -96,6 +96,8 @@ type EnqueueRequest struct {
 	// Resume goes on with a conversation of the agent's program that no job
 	// of the worker started, in the directory it belongs to (Dir).
 	Resume string
+	// Added are messages of the human that go along from an earlier job (retry).
+	Added []string
 	// RunStamp is the approval of a whole run under which the job wants to
 	// start, as the step Step of the run Run (runstamp.go).
 	RunStamp  int64
@@ -275,7 +277,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 			return nil, err
 		}
 		session, resumes, before = prev.Session, prev.Resumes, prev
-	} else if r.KeepSession {
+	} else if r.KeepSession || (r.Resume == "" && w.Cfg.Sessions.Keep && a.Access == "full" && slices.Contains(sessionDrivers, a.Driver)) {
 		if !slices.Contains(sessionDrivers, a.Driver) {
 			return nil, fail(exitUsage, "--keep-session: agent %s cannot continue a conversation (drivers that can: %s)", a.Name, strings.Join(sessionDrivers, ", "))
 		}
@@ -413,6 +415,12 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		if err := os.WriteFile(w.Store.promptFile(j.ID), []byte(prompt), 0o600); err != nil {
 			return false, err
 		}
+		_ = os.RemoveAll(w.Store.box(j.ID))
+		for _, text := range r.Added {
+			if _, err := w.Store.put(j, text); err != nil {
+				return false, err
+			}
+		}
 		d.Jobs = append(d.Jobs, j)
 		return true, nil
 	})
@@ -453,6 +461,9 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 		if j.Task != 0 {
 			detail += fmt.Sprintf("task: %d\n", j.Task)
 		}
+		if len(r.Added) > 0 {
+			detail += fmt.Sprintf("messages: %d that the human wrote to an earlier job go along, after the prompt\n", len(r.Added))
+		}
 		detail += "\n--- prompt on stdin ---\n" + prompt
 		with := ""
 		if j.Tools != "" {
@@ -470,6 +481,7 @@ func (w *Worker) Enqueue(r EnqueueRequest) (*Job, error) {
 				}
 				d.Jobs = kept
 				os.Remove(w.Store.promptFile(j.ID))
+				os.RemoveAll(w.Store.box(j.ID))
 				return true, nil
 			})
 			return nil, fmt.Errorf("asking approvals: %w", err)
@@ -608,6 +620,7 @@ type claimed struct {
 	job    Job
 	agent  Agent
 	prompt string
+	added  []Message // of the human, already in the prompt
 	// refused is set when the job cannot start; it is failed with this text.
 	refused string
 	// uncovered: what refused it is only that the approval of its run ended.
@@ -668,7 +681,8 @@ func (w *Worker) claim() (*claimed, error) {
 				if err != nil {
 					c.refused = "the prompt file is gone: " + err.Error()
 				}
-				c.prompt = string(b)
+				c.added = w.Store.messages(j)
+				c.prompt = string(b) + added(c.added)
 			}
 			return true, nil
 		}
@@ -726,6 +740,7 @@ func (w *Worker) finish(id int64, r result) {
 			}
 		}
 		x.CancelBy = ""
+		w.Store.closeBox(id)
 		w.Store.prune(d, w.Cfg.Queue.KeepFinished)
 		j = *x
 		return true, nil
